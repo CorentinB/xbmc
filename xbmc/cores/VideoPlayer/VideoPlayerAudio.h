@@ -91,6 +91,7 @@ protected:
   bool m_audioSourceLogged{false};
 
   double m_audioClock;
+  bool m_hasAudioTimestamp{false};
 
   CAudioSinkAE m_audioSink; // audio output device
   CDVDClock* m_pClock; // dvd master clock
