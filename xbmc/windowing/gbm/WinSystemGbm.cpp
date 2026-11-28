@@ -16,6 +16,7 @@
 
 #include "cores/VideoPlayer/VideoReferenceClock.h"
 #include "drm/DRMAtomic.h"
+#include "drm/DRMDepthHandoff.h"
 #ifdef HAVE_DVBRIDGE
 #include "drm/DVBridgeState.h"
 #include "utils/DVBridgeDiagnosticLog.h"
@@ -44,6 +45,8 @@
 #include <vector>
 #include <mutex>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <string.h>
 
 #ifndef HAVE_HDR_OUTPUT_METADATA
@@ -90,6 +93,94 @@ constexpr const char* BROADCAST_RGB_LIMITED = "Limited 16:235";
 constexpr const char* COLOR_FORMAT = "color format";
 
 constexpr const char* MAX_BPC = "max bpc";
+
+std::filesystem::path ExternalDepthHandoffPath()
+{
+  const char* path = std::getenv("KODI_DRM_HANDOFF_FILE");
+  return path ? std::filesystem::path(path) : std::filesystem::path{};
+}
+
+std::string ExternalDepthSink(int fd, CDRMConnector* connector)
+{
+  if (!connector || !connector->IsConnected() || !drmIsMaster(fd))
+    return {};
+
+  // The DRM object ID alone is not stable across GPUs or connector replacement.
+  const auto edid = connector->GetEDID(true);
+  if (edid.size() < 128 || edid.size() % 128 != 0)
+    return {};
+
+  char* device = drmGetDeviceNameFromFd2(fd);
+  const auto card = device ? std::filesystem::path(device).filename() : std::filesystem::path{};
+  std::free(device);
+  if (card.empty())
+    return {};
+
+  std::error_code error;
+  const auto gpu = std::filesystem::canonical("/sys/class/drm" / card / "device", error);
+  if (error)
+    return {};
+  const auto driver = std::filesystem::canonical(gpu / "driver", error);
+  if (error)
+    return {};
+
+  return gpu.string() + ' ' + driver.string() + ' ' + connector->GetName() + ' ' +
+         std::to_string(connector->GetId()) + ' ' +
+         StringUtils::ToHexadecimal(
+             {reinterpret_cast<const char*>(edid.data()), edid.size()});
+}
+
+void SaveExternalMaxBpc(int fd,
+                        CDRMConnector* connector,
+                        std::optional<uint64_t> inherited,
+                        const std::string& originalSink)
+{
+  const auto path = ExternalDepthHandoffPath();
+  std::error_code error;
+  if (path.empty() || !std::filesystem::is_regular_file(path, error) || !connector ||
+      !inherited || *inherited <= 8 || originalSink.empty() ||
+      connector->IsPropertyImmutable(MAX_BPC).value_or(true) ||
+      connector->ReadPropertyValue(MAX_BPC) != inherited)
+    return;
+
+  // Save the value that was actually returned to the driver, not a failed request.
+  if (ExternalDepthSink(fd, connector) == originalSink &&
+      SaveExternalDepth(path, originalSink, *inherited))
+    CLog::Log(LOGDEBUG, "Saved HDMI max bpc {} for external session", *inherited);
+}
+
+void RestoreExternalMaxBpc(int fd, CDRMConnector* connector)
+{
+  const auto path = ExternalDepthHandoffPath();
+  std::error_code error;
+  if (path.empty() || !std::filesystem::is_regular_file(path.string() + ".return", error))
+    return;
+
+  const bool writable = connector && !connector->IsPropertyImmutable(MAX_BPC).value_or(true);
+  const auto current = writable ? connector->ReadPropertyValue(MAX_BPC) : std::nullopt;
+  const auto limits = writable ? connector->GetRangePropertyLimits(MAX_BPC) : std::nullopt;
+  const auto ceiling =
+      TakeExternalDepth(path, writable ? ExternalDepthSink(fd, connector) : std::string{},
+                        current.value_or(0), limits.value_or(std::pair<uint64_t, uint64_t>{}));
+  if (!ceiling)
+    return;
+
+  // Only the selected connector, while Kodi owns DRM. Confirm the accepted value
+  // before the existing Auto depth logic captures it.
+  const bool written = connector->SetProperty(MAX_BPC, *ceiling);
+  const auto actual = connector->ReadPropertyValue(MAX_BPC);
+  if (!written || actual != ceiling)
+  {
+    // SetProperty updates the cache before readback. Never let Auto inherit an
+    // unverified request when the connector inventory disappeared.
+    connector->CachePropertyValue(connector->GetPropertyId(MAX_BPC),
+                                  actual.value_or(*current));
+    CLog::Log(LOGWARNING, "Failed to recover HDMI max bpc {} after external session", *ceiling);
+    return;
+  }
+  CLog::Log(LOGINFO, "Recovered HDMI max bpc {} after external session", *ceiling);
+}
+
 // indexed by the "Maximum bit depth" setting, 0 is Auto
 constexpr std::array<uint64_t, 4> MAX_BPC_VALUES{0, 8, 10, 12};
 
@@ -176,6 +267,7 @@ bool CWinSystemGbm::InitWindowSystem()
   }
 
   m_defaultMaxBpc.reset();
+  m_externalDepthSink.clear();
   m_DRM = std::make_shared<CDRMAtomic>();
 
   if (!m_DRM->InitDrm())
@@ -280,9 +372,16 @@ bool CWinSystemGbm::InitWindowSystem()
     const bool supported = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM) && connector &&
                            connector->SupportsProperty(MAX_BPC);
 
+    // Only consume a handoff after the selected atomic DRM device has been acquired.
+    RestoreExternalMaxBpc(m_DRM->GetFileDescriptor(), supported ? connector : nullptr);
+
     // only once, after a cycle the property holds what Kodi wrote
     if (supported && !m_defaultMaxBpc)
+    {
       m_defaultMaxBpc = connector->GetPropertyValue(MAX_BPC);
+      if (!ExternalDepthHandoffPath().empty())
+        m_externalDepthSink = ExternalDepthSink(m_DRM->GetFileDescriptor(), connector);
+    }
 
     bpcSetting->SetVisible(supported);
   }
@@ -315,6 +414,7 @@ bool CWinSystemGbm::DestroyWindowSystem()
           !connector->SetProperty(MAX_BPC, *m_defaultMaxBpc))
         CLog::Log(LOGWARNING, "Failed to restore inherited max bpc {}", *m_defaultMaxBpc);
     }
+    SaveExternalMaxBpc(m_DRM->GetFileDescriptor(), connector, m_defaultMaxBpc, m_externalDepthSink);
   }
 
   CLog::Log(LOGDEBUG, "CWinSystemGbm::{} - deinitialized DRM", __FUNCTION__);
