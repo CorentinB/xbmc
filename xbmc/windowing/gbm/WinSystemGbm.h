@@ -275,6 +275,7 @@ private:
   bool m_bpcProbe{false};
   //! The "max bpc" the connector had before Kodi wrote to it
   std::optional<uint64_t> m_defaultMaxBpc;
+  std::string m_externalDepthSink;
 
   //! Bits per component of the video that is playing, 0 when there is none
   std::atomic<int> m_contentBits{0};
