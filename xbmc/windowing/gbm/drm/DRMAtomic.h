@@ -100,6 +100,7 @@ private:
   bool PrepareHDR10Plus(int& flags, bool& frameMetadata);
   bool RemoveRejectedHDR10Plus(int& flags);
   int TestAtomicFrame(int& flags, bool frameMetadata);
+  bool TryCommitInitialVrr(int flags);
   std::optional<std::array<uint8_t, 31>> m_hdr10plusPacket;
   uint64_t m_hdr10plusGeneration{}, m_hdr10plusRejectedGeneration{}, m_hdr10plusRejectedEdid{};
   bool m_hdr10plusActive{};

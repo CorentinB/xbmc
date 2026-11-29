@@ -252,6 +252,40 @@ bool CDRMAtomic::PrepareSDRRestore(int& flags)
   return true;
 }
 
+bool CDRMAtomic::TryCommitInitialVrr(int flags)
+{
+  if (!m_crtc || !m_crtc->HasPropertyInventory())
+    return false;
+
+  const auto property = m_crtc->GetPropertyId("VRR_ENABLED");
+  if (!property)
+    return false;
+
+  const auto inherited = m_crtc->ReadPropertyValue("VRR_ENABLED");
+  if (!inherited || *inherited > 1)
+    return false;
+  m_crtc->CachePropertyValue(property, *inherited);
+  if (*inherited == 0)
+    return false;
+
+  // Kodi uses fixed refresh. Take over the CRTC in the existing GUI modeset,
+  // but keep the original request available if the driver rejects the reset.
+  std::unique_ptr<drmModeAtomicReq, decltype(&drmModeAtomicFree)> request(
+      drmModeAtomicDuplicate(m_req->Get()), drmModeAtomicFree);
+  if (!request || drmModeAtomicAddProperty(request.get(), m_crtc->GetId(), property, 0) < 0 ||
+      drmModeAtomicCommit(m_fd, request.get(), flags | DRM_MODE_ATOMIC_TEST_ONLY, nullptr) < 0 ||
+      drmModeAtomicCommit(m_fd, request.get(), flags, nullptr) < 0)
+  {
+    CLog::Log(LOGWARNING, "Inherited VRR reset rejected on CRTC {}; continuing with the original modeset",
+              m_crtc->GetId());
+    return false;
+  }
+
+  m_crtc->CachePropertyValue(property, 0);
+  CLog::Log(LOGINFO, "Disabled inherited VRR on CRTC {}", m_crtc->GetId());
+  return true;
+}
+
 bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer, bool strict,
                                 bool* lldvTestRejected)
 {
@@ -402,6 +436,14 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     return reject("properties", EINVAL);
   }
 
+  if (!m_committedMode.clock && m_active && rendered && !videoLayer && !strict &&
+      (flags & DRM_MODE_ATOMIC_ALLOW_MODESET) &&
+      TryCommitInitialVrr(flags))
+  {
+    FinishRequest(true);
+    return true;
+  }
+
   const bool auditCommit = strict && DVBRIDGE::DiagnosticsEnabled() &&
       (!m_dvCommitReported || m_dvLastCommitRestore != m_dvRestoring);
   auto ret = TestAtomicFrame(flags, frameMetadata);
@@ -414,6 +456,11 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     {
       if (lldvTestRejected && !m_req->sdrRestore)
         *lldvTestRejected = testError == EINVAL || testError == EOPNOTSUPP;
+      return reject("atomic-test", testError);
+    }
+    if (m_atomicRequestQueue.size() == 1)
+    {
+      CLog::LogF(LOGERROR, "initial test commit failed: {}", strerror(testError));
       return reject("atomic-test", testError);
     }
     CLog::LogF(LOGERROR,
