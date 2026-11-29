@@ -143,6 +143,7 @@ protected:
 #ifdef HAVE_DVBRIDGE
   bool NativeSDRBT2020Committed() const { return m_nativeSDRSubmitted; }
   std::pair<uint64_t, std::string> SDRBT2020OutputKey() const;
+  std::optional<uint64_t> ConvertedSDRBT2020Yuv422() const;
 
   struct DVOutputTiming
   {
@@ -155,7 +156,9 @@ protected:
 #endif
   virtual bool ConnectorPreferencesAllowed() const { return true; }
   void DeferConnectorPreferences();
-  void ApplyColorspace();
+  void ApplyColorspace(std::optional<bool> yuv = {});
+  void SetColorimetryForOutput(const VideoPicture* videoPicture, bool nativeSDRShader,
+                              std::optional<bool> yuv);
   bool CanKeepHDR10Signal(const VideoPicture& picture) const;
   bool PresentHDR10Handoff(const VideoPicture& picture);
   virtual std::optional<bool> TransportLimitedColor() const { return {}; }

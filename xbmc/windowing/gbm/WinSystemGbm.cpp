@@ -1528,6 +1528,12 @@ bool CWinSystemGbm::SetVideoOutput(const VideoPicture* videoPicture)
 
 void CWinSystemGbm::SetColorimetry(const VideoPicture* videoPicture, bool nativeSDRShader)
 {
+  SetColorimetryForOutput(videoPicture, nativeSDRShader, {});
+}
+
+void CWinSystemGbm::SetColorimetryForOutput(const VideoPicture* videoPicture, bool nativeSDRShader,
+                                           std::optional<bool> yuv)
+{
   const bool nativeSDR = nativeSDRShader && videoPicture &&
                          videoPicture->hdrType == StreamHdrType::HDR_TYPE_NONE &&
                          videoPicture->color_transfer != AVCOL_TRC_SMPTE2084 &&
@@ -1568,7 +1574,7 @@ void CWinSystemGbm::SetColorimetry(const VideoPicture* videoPicture, bool native
 
   m_colorimetry = colorimetry;
 
-  ApplyColorspace();
+  ApplyColorspace(yuv);
 }
 
 std::optional<uint64_t> CWinSystemGbm::NativeSDRBT2020Colorspace() const
@@ -1704,7 +1710,7 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
   return true;
 }
 
-void CWinSystemGbm::ApplyColorspace()
+void CWinSystemGbm::ApplyColorspace(std::optional<bool> yuvOverride)
 {
   m_queuedColorspace.reset();
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
@@ -1716,7 +1722,7 @@ void CWinSystemGbm::ApplyColorspace()
     return;
 
   const KODI::UTILS::Colorimetry colorimetry = m_colorimetry;
-  const bool yuv = IsYuvRequested();
+  const bool yuv = yuvOverride ? *yuvOverride : IsYuvRequested();
   m_scanoutYuv = yuv;
 
   // The DRM Colorspace connector property controls what colorimetry tag the
@@ -2148,11 +2154,34 @@ std::pair<uint64_t, std::string> CWinSystemGbm::SDRBT2020OutputKey() const
   return {m_lldvEdidGeneration, m_currentModeId};
 }
 
+std::optional<uint64_t> CWinSystemGbm::ConvertedSDRBT2020Yuv422() const
+{
+  // An RGB framebuffer remains the renderer's input to AMD's limited-range YCbCr CSC.
+  if (!SDRBT2020DeepColorSupported() || !SDRBT2020MaxBpc() || !m_DRM ||
+      !m_DRM->HasQuirk(QUIRK_AMD_HDR10_HDMI_AUTO_FORMAT) || !m_info ||
+      !m_info->SupportsYCbCr422() ||
+      !m_info->SupportsColorimetry(KODI::UTILS::Colorimetry::BT2020_YCC))
+    return {};
+  const auto format = GetColorFormat();
+  if (format != ColorFormat::YUV422 &&
+      (format != ColorFormat::AUTO || !m_info->HDMIWithoutRGBDeepColor()))
+    return {};
+  auto* connector = m_DRM->GetConnector();
+  if (!connector || !connector->IsConnected() || connector->GetType() != "HDMI-A" ||
+      connector->IsPropertyImmutable(COLOR_FORMAT).value_or(true) ||
+      connector->IsPropertyImmutable(BROADCAST_RGB).value_or(true) ||
+      !connector->GetPropertyValue(COLOR_FORMAT) || !connector->GetPropertyValue(BROADCAST_RGB) ||
+      !connector->GetPropertyEnumValue("Colorspace", "BT2020_YCC"))
+    return {};
+  return connector->GetPropertyEnumValue(COLOR_FORMAT, "YUV 4:2:2");
+}
+
 CWinSystemGbm::SDRBT2020Support CWinSystemGbm::GetSDRBT2020Support(bool nativeFormat) const
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
-  const auto target = nativeFormat && IsYuvRequested() ? KODI::UTILS::Colorimetry::BT2020_YCC :
-                                                        KODI::UTILS::Colorimetry::BT2020_RGB;
+  const bool yuv = nativeFormat ? IsYuvRequested() : ConvertedSDRBT2020Yuv422().has_value();
+  const auto target = yuv ? KODI::UTILS::Colorimetry::BT2020_YCC :
+                            KODI::UTILS::Colorimetry::BT2020_RGB;
   if (!connector || !connector->IsConnected() || !connector->GetType().starts_with("HDMI") ||
       connector->IsPropertyImmutable("Colorspace").value_or(true) ||
       !connector->GetPropertyEnumValue("Colorspace", ColorimetryMap.at(target)))

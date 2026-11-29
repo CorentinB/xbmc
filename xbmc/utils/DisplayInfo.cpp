@@ -96,6 +96,8 @@ void CDisplayInfo::Parse()
       case DI_EDID_EXT_CEA:
       {
         const di_edid_cta* cta = di_edid_ext_get_cta(extension);
+        if (const auto* flags = di_edid_cta_get_flags(cta))
+          m_ycbcr422 |= flags->ycc422;
 
         const di_cta_data_block* const* blocks = di_edid_cta_get_data_blocks(cta);
         for (const di_cta_data_block* block = *blocks; block != nullptr; block = *(++blocks))
@@ -104,6 +106,16 @@ void CDisplayInfo::Parse()
 
           switch (cta_tag)
           {
+            case DI_CTA_DATA_BLOCK_VENDOR_HDMI:
+            {
+              if (const auto* hdmi = di_cta_data_block_get_vendor_hdmi(block))
+              {
+                m_hdmiVendorBlock = true;
+                m_rgbDeepColor |= hdmi->supports_dc_30bit || hdmi->supports_dc_36bit ||
+                                 hdmi->supports_dc_48bit;
+              }
+              break;
+            }
             case DI_CTA_DATA_BLOCK_HDR10PLUS:
             {
               if (const auto* hdr = di_cta_data_block_get_hdr10plus(block))

@@ -630,6 +630,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
   {
     if (!m_dvFrame) return;
     const auto failWideSDR = [this]() {
+      m_convertedSDRYuv422 = false;
       CLog::Log(LOGWARNING, "CB1 SDR: BT.2020 HDMI output rejected; rendering BT.709 instead");
       m_sdrBT2020Rejected = true;
       m_dvActivating = m_dvSuperseded = true;
@@ -652,19 +653,24 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     const auto* output = m_sdrConversion && m_dvBridge ? m_dvBridge->HDR10Output() : nullptr;
     const auto gamut = output && output->container.primaries == PL_COLOR_PRIM_BT_2020 ?
         DVBRIDGE_GAMUT_BT2020 : DVBRIDGE_GAMUT_BT709;
-    bool depthChange = false;
+    bool transportChange = false;
     if (output && SDRBT2020DeepColorSupported())
     {
       const auto* connector = m_DRM->GetConnector();
       const bool wide = gamut == DVBRIDGE_GAMUT_BT2020;
       const auto maximum = wide ? SDRBT2020MaxBpc() : std::nullopt;
-      depthChange = connector->GetPropertyValue(SDR_BT2020_DEEP_COLOR) !=
-                        std::optional<uint64_t>{wide ? 1u : 0u} ||
-                    (wide && connector->GetPropertyValue("max bpc") != maximum);
-      if (depthChange)
+      const auto format = m_DRM->HasQuirk(QUIRK_AMD_HDR10_HDMI_AUTO_FORMAT) ?
+          connector->GetPropertyEnumValue(
+              "color format", m_convertedSDRYuv422 ? "YUV 4:2:2" : "RGB") :
+          std::nullopt;
+      transportChange = (format && connector->GetPropertyValue("color format") != format) ||
+                        connector->GetPropertyValue(SDR_BT2020_DEEP_COLOR) !=
+                            std::optional<uint64_t>{wide ? 1u : 0u} ||
+                        (wide && connector->GetPropertyValue("max bpc") != maximum);
+      if (transportChange)
         m_DRM->RequestModeset();
     }
-    const bool signalChange = output && (m_sdrSignal != gamut || depthChange);
+    const bool signalChange = output && (m_sdrSignal != gamut || transportChange);
     bool signalRejected = false;
     if (m_dvFrame && m_dvBridge && m_dvBridge->ResolveHDR10(UseLimitedColor()))
     {
@@ -690,10 +696,13 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
           signal.color_space = wide ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
           signal.colorBits = GetOutputBitDepth();
           SetHDR(nullptr);
-          SetColorimetry(&signal); // Set after clearing HDR so the SDR commit retains the selected tag.
+          // Set after clearing HDR so the SDR commit retains the selected tag.
+          SetColorimetryForOutput(&signal, false,
+              m_convertedSDRYuv422 ? std::optional{true} : std::nullopt);
           const auto* connector = drm->GetConnector();
           signalReady = !wide || (connector && m_queuedColorspace &&
-              m_queuedColorspace == connector->GetPropertyEnumValue("Colorspace", "BT2020_RGB"));
+              m_queuedColorspace == connector->GetPropertyEnumValue(
+                  "Colorspace", m_convertedSDRYuv422 ? "BT2020_YCC" : "BT2020_RGB"));
         }
         const bool valid = drm && bo && signalReady &&
             (m_sdrConversion || (drm->GetConnector()->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ?
@@ -3081,13 +3090,14 @@ std::optional<bool> CWinSystemGbmGLESContext::TransportLimitedColor() const
 bool CWinSystemGbmGLESContext::StageCB1ConnectorPreferences(bool restore)
 {
   m_cb1RestoringPreferences = restore;
+  m_convertedSDRYuv422 = false;
   // A quick switch may have captured the movie's native HDR metadata.
   // Stage GUI signaling on each stop restore, including an NVIDIA head restart.
   if (restore && m_dvStopPending)
     SetHDR(nullptr);
   if (!m_cb1ConnectorState.Captured()) return true;
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
-  const auto colorFormat = m_hdrConversion && !m_sdrConversion ?
+  auto colorFormat = m_hdrConversion && !m_sdrConversion ?
       m_hdr10AutoColorFormat : std::nullopt;
   std::optional<uint64_t> wideSDRMaxBpc;
   if (!restore && m_sdrConversion && m_dvSelection.policy.sdr.gamut == DVBRIDGE_GAMUT_BT2020 &&
@@ -3096,16 +3106,25 @@ bool CWinSystemGbmGLESContext::StageCB1ConnectorPreferences(bool restore)
     wideSDRMaxBpc = SDRBT2020MaxBpc();
     if (!wideSDRMaxBpc)
       return false;
+    colorFormat = ConvertedSDRBT2020Yuv422();
+    if (colorFormat && (!m_cb1ConnectorState.Before("color format") ||
+                        !m_cb1ConnectorState.Before("Broadcast RGB")))
+      return false;
   }
-  return drm && m_cb1ConnectorState.Stage(*drm, restore,
+  const bool staged = drm && m_cb1ConnectorState.Stage(*drm, restore,
       m_sdrConversion || colorFormat ? m_cb1LimitedBroadcastRange : std::nullopt,
       colorFormat, wideSDRMaxBpc);
+  m_convertedSDRYuv422 = staged && wideSDRMaxBpc && colorFormat;
+  return staged;
 }
 
 bool CWinSystemGbmGLESContext::StageTransportPreferences()
 {
   if (!m_cb1RestoringPreferences && m_dvState.Captured() && !m_hdrConversion)
+  {
+    m_convertedSDRYuv422 = false;
     return true;
+  }
   if (!StageCB1ConnectorPreferences(m_cb1RestoringPreferences)) return false;
   if (m_cb1RestoringPreferences) ApplyColorspace();
   return true;
@@ -3120,6 +3139,7 @@ void CWinSystemGbmGLESContext::CompleteCB1ConnectorRestore()
 {
   m_cb1ConnectorState.Restored();
   m_cb1RestoringPreferences = false;
+  m_convertedSDRYuv422 = false;
   m_cb1LimitedRange.reset();
   m_cb1OrdinaryLimitedRange.reset();
   m_cb1LimitedBroadcastRange.reset();
@@ -3341,6 +3361,7 @@ bool CWinSystemGbmGLESContext::SetVideoOutput(const VideoPicture* picture)
     }
     m_hdrConversion = false;
     m_sdrConversion = false;
+    m_convertedSDRYuv422 = false;
     m_dvConfiguredOutput.reset();
     if (!requested && !PrepareOrdinaryDVOutput(picture)) return false;
     return true;
@@ -3671,6 +3692,7 @@ bool CWinSystemGbmGLESContext::PrepareOrdinaryDVOutput(const VideoPicture* pictu
 
 bool CWinSystemGbmGLESContext::RejectDVOutputSurface()
 {
+  m_convertedSDRYuv422 = false;
   m_hdr10Signal.reset();
   // Ordinary commit rejection stays retryable through its pending frame owner.
   if (m_dvOrdinaryFrame) return false;
