@@ -948,10 +948,12 @@ void CApplication::Render()
     m_skipGuiRender = false;
   const bool guiWillRender = appPower->GetRenderGUI() && !m_skipGuiRender;
   bool compositing = CServiceBroker::GetWinSystem()->BeginFrameGuiComposite(guiWillRender);
+  // A modal video control can cover the fullscreen playback window.
   CServiceBroker::GetGUI()->GetWindowManager().GetWindowedVideoComposite().BeginFrame(
       compositing && guiWillRender && appPlayer->IsRenderingVideo() &&
       !appPlayer->IsRenderingVideoLayer() &&
-      !CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo());
+      (!CServiceBroker::GetWinSystem()->GetGfxContext().IsFullScreenVideo() ||
+       CServiceBroker::GetGUI()->GetWindowManager().HasVisibleModalDialog()));
 
   if (guiWillRender)
   {
