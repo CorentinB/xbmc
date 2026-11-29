@@ -688,7 +688,8 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
           signal.colorBits = GetOutputBitDepth();
           SetHDR(nullptr);
           // Set after clearing HDR so the SDR commit retains the selected tag.
-          SetColorimetryForOutput(&signal, false, m_convertedSDRYuv422);
+          SetColorimetryForOutput(&signal, false,
+              m_convertedSDRYuv422 ? std::optional{true} : std::nullopt);
           const auto* connector = drm->GetConnector();
           signalReady = !wide || (connector && m_queuedColorspace &&
               m_queuedColorspace == connector->GetPropertyEnumValue(
