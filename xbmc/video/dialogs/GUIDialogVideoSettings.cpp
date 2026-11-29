@@ -414,21 +414,11 @@ void CGUIDialogVideoSettings::InitializeSettings()
 
 #ifdef HAVE_DVBRIDGE
   using namespace KODI::VIDEO::UPSCALER;
-  TranslatableIntegerSettingOptions upscalers{{41301, KODI_DEFAULT}};
-  for (const auto& entry : entries)
-  {
-    if (Label(entry.value))
-      upscalers.push_back(entry);
-  }
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  upscalers.emplace_back(41306, VS_SCALINGMETHOD_FSR1);
-  upscalers.emplace_back(41309, VS_SCALINGMETHOD_FSR1_RCAS);
-  upscalers.emplace_back(41307, VS_SCALINGMETHOD_FSRCNNX);
-  upscalers.emplace_back(41308, VS_SCALINGMETHOD_ANIME4K);
   AddSpinner(groupVideo, AT_LEAST_1080P, 41302, SettingLevel::Basic,
-             settings->GetInt(AT_LEAST_1080P), upscalers);
+             settings->GetInt(AT_LEAST_1080P), FillOptions);
   AddSpinner(groupVideo, BELOW_1080P, 41303, SettingLevel::Basic,
-             settings->GetInt(BELOW_1080P), upscalers);
+             settings->GetInt(BELOW_1080P), FillOptions);
 #else
   /* remove unsupported methods */
   for(TranslatableIntegerSettingOptions::iterator it = entries.begin(); it != entries.end(); )

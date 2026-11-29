@@ -1,4 +1,5 @@
 set(SOURCES TestDVDSubtitlesLibass.cpp
+            TestExternalUpscaler.cpp
             TestOverlayRendererUtil.cpp
             TestVideoCodecPictureFormat.cpp
             TestVideoPlayer.cpp)

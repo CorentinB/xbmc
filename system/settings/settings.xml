@@ -416,30 +416,12 @@
         </setting>
         <setting id="videoplayer.upscaler1080pandabove" type="integer" label="41302" help="41304">
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>-1</default>
-          <constraints><options>
-            <option label="41301">-1</option><option label="16316">16</option>
-            <option label="16301">0</option><option label="16302">1</option>
-            <option label="16303">2</option><option label="16314">3</option>
-            <option label="16321">4</option><option label="16326">5</option><option label="16330">6</option>
-            <option label="16304">7</option><option label="16315">8</option><option label="16305">9</option>
-            <option label="16323">17</option><option label="16322">18</option>
-            <option label="41306">19</option><option label="41309">22</option>
-            <option label="41307">20</option><option label="41308">21</option>
-          </options></constraints>
+          <constraints><options>cb1upscalers</options></constraints>
           <control type="list" format="string" />
         </setting>
         <setting id="videoplayer.upscalerbelow1080p" type="integer" label="41303" help="41304">
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>-1</default>
-          <constraints><options>
-            <option label="41301">-1</option><option label="16316">16</option>
-            <option label="16301">0</option><option label="16302">1</option>
-            <option label="16303">2</option><option label="16314">3</option>
-            <option label="16321">4</option><option label="16326">5</option><option label="16330">6</option>
-            <option label="16304">7</option><option label="16315">8</option><option label="16305">9</option>
-            <option label="16323">17</option><option label="16322">18</option>
-            <option label="41306">19</option><option label="41309">22</option>
-            <option label="41307">20</option><option label="41308">21</option>
-          </options></constraints>
+          <constraints><options>cb1upscalers</options></constraints>
           <control type="list" format="string" />
         </setting>
         <setting id="videoplayer.usesuperresolution" type="boolean" label="13417" help="39194">

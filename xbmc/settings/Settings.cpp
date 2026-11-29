@@ -13,6 +13,8 @@
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
 #include "dialogs/DVPlaybackModes.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
 #endif
 
 #include "Autorun.h"
@@ -458,6 +460,9 @@ void CSettings::InitializeDefaults()
 void CSettings::InitializeOptionFillers()
 {
   // register setting option fillers
+#ifdef HAVE_DVBRIDGE
+  GetSettingsManager()->RegisterSettingOptionsFiller("cb1upscalers", KODI::VIDEO::UPSCALER::FillOptions);
+#endif
 #ifdef HAS_OPTICAL_DRIVE
   GetSettingsManager()->RegisterSettingOptionsFiller(
       "audiocdactions", MEDIA_DETECT::CAutorun::SettingOptionAudioCdActionsFiller);
@@ -544,6 +549,9 @@ void CSettings::InitializeOptionFillers()
 
 void CSettings::UninitializeOptionFillers()
 {
+#ifdef HAVE_DVBRIDGE
+  GetSettingsManager()->UnregisterSettingOptionsFiller("cb1upscalers");
+#endif
   GetSettingsManager()->UnregisterSettingOptionsFiller("audiocdactions");
   GetSettingsManager()->UnregisterSettingOptionsFiller("videodiscactions");
   GetSettingsManager()->UnregisterSettingOptionsFiller("audiocdencoders");
@@ -652,7 +660,8 @@ private:
   {
     using namespace KODI::VIDEO::UPSCALER;
     auto& preference = id == AT_LEAST_1080P ? atLeast1080pMethod : below1080pMethod;
-    preference.store(Label(method) ? method : KODI_DEFAULT, std::memory_order_relaxed);
+    preference.store(Label(method) || !ExternalLabel(method).empty() ? method : KODI_DEFAULT,
+                     std::memory_order_relaxed);
   }
 
   std::atomic<int> below1080pMethod{KODI::VIDEO::UPSCALER::KODI_DEFAULT};
@@ -660,6 +669,40 @@ private:
 };
 UpscalerPreferences upscalerPreferences;
 } // namespace
+
+std::string KODI::VIDEO::UPSCALER::Name(int method)
+{
+  if (const int label = Label(method))
+    return CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(label);
+  return ExternalLabel(method);
+}
+
+void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
+                                      IntegerSettingOptions& options,
+                                      int& current)
+{
+  constexpr int methods[] = {KODI_DEFAULT, VS_SCALINGMETHOD_AUTO, VS_SCALINGMETHOD_NEAREST,
+                             VS_SCALINGMETHOD_LINEAR, VS_SCALINGMETHOD_CUBIC_B_SPLINE,
+                             VS_SCALINGMETHOD_CUBIC_MITCHELL, VS_SCALINGMETHOD_CUBIC_CATMULL,
+                             VS_SCALINGMETHOD_CUBIC_0_075, VS_SCALINGMETHOD_CUBIC_0_1,
+                             VS_SCALINGMETHOD_LANCZOS2, VS_SCALINGMETHOD_LANCZOS3_FAST,
+                             VS_SCALINGMETHOD_LANCZOS3, VS_SCALINGMETHOD_SPLINE36_FAST,
+                             VS_SCALINGMETHOD_SPLINE36, VS_SCALINGMETHOD_FSR1,
+                             VS_SCALINGMETHOD_FSR1_RCAS, VS_SCALINGMETHOD_FSRCNNX,
+                             VS_SCALINGMETHOD_ANIME4K, EXTERNAL_FIRST, EXTERNAL_LAST};
+  bool available = false;
+  for (const int method : methods)
+  {
+    const auto name = Name(method);
+    if (!name.empty())
+    {
+      options.emplace_back(name, method);
+      available |= method == current;
+    }
+  }
+  if (!available)
+    current = KODI_DEFAULT;
+}
 
 int KODI::VIDEO::UPSCALER::Get(unsigned int sourceWidth, unsigned int sourceHeight, int kodi)
 {

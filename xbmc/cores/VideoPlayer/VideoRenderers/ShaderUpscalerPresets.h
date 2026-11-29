@@ -6,6 +6,7 @@
 
 extern "C"
 {
+#include <libplacebo/renderer.h>
 #include <libplacebo/shaders/custom.h>
 }
 
@@ -21,6 +22,38 @@ inline void DestroyHooks(std::vector<const pl_hook*>& hooks)
   for (auto* hook : hooks)
     pl_mpv_user_shader_destroy(&hook);
   hooks.clear();
+}
+
+inline bool LoadExternalHooks(pl_gpu gpu,
+                              const ExternalRequest& request,
+                              std::vector<const pl_hook*>& hooks,
+                              ExternalPasses& passes)
+{
+  const auto source = GenerateExternalShader(
+      request, gpu->limits.max_tex_2d_dim,
+      std::min(gpu->limits.max_ssbo_size, gpu->limits.max_buf_size));
+  if (!passes.Load(source))
+    return false;
+  const pl_hook* hook = pl_mpv_user_shader_parse(gpu, source.data(), source.size());
+  if (!hook || hook->stages != PL_HOOK_LUMA)
+  {
+    if (hook)
+      pl_mpv_user_shader_destroy(&hook);
+    return false;
+  }
+  hooks.push_back(hook);
+  return true;
+}
+
+inline void ObserveExternalPasses(void* priv, const pl_render_info* info)
+{
+  if (!info || !info->pass || !info->pass->shader)
+    return;
+  auto& passes = *static_cast<ExternalPasses*>(priv);
+  const auto shader = info->pass->shader;
+  for (int i = 0; i < shader->num_steps; ++i)
+    if (shader->steps[i])
+      passes.Record(shader->steps[i]);
 }
 
 inline bool LoadHooks(pl_gpu gpu, int method, std::vector<const pl_hook*>& hooks, bool master = false)

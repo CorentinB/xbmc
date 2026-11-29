@@ -76,6 +76,9 @@ struct CLinuxRendererGLES::ShaderUpscaler
   std::vector<const pl_hook*> hooks;
   int preset{-1};
   bool ready{};
+  std::optional<KODI::VIDEO::UPSCALER::ExternalKey> externalKey;
+  KODI::VIDEO::UPSCALER::ExternalPasses externalPasses;
+  bool reported{};
 
   ~ShaderUpscaler()
   {
@@ -86,9 +89,11 @@ struct CLinuxRendererGLES::ShaderUpscaler
       pl_opengl_destroy(&gl);
   }
 
-  bool Load(int method)
+  bool Load(int method, const std::optional<KODI::VIDEO::UPSCALER::ExternalRequest>& request)
   {
     preset = method;
+    if (request)
+      externalKey = request->key;
     pl_opengl_params context{};
     context.get_proc_addr = reinterpret_cast<pl_voidfunc_t (*)(const char*)>(eglGetProcAddress);
     context.egl_display = eglGetCurrentDisplay();
@@ -99,7 +104,8 @@ struct CLinuxRendererGLES::ShaderUpscaler
     renderer = pl_renderer_create(nullptr, gl->gpu);
     if (!renderer)
       return false;
-    return KODI::VIDEO::UPSCALER::LoadHooks(gl->gpu, method, hooks);
+    return request ? KODI::VIDEO::UPSCALER::LoadExternalHooks(gl->gpu, *request, hooks, externalPasses)
+                   : KODI::VIDEO::UPSCALER::LoadHooks(gl->gpu, method, hooks);
   }
 };
 #endif
@@ -1795,6 +1801,8 @@ dvbridge_geometry CLinuxRendererGLES::DVBridgeGeometry()
 bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
 {
   const auto& buf = m_buffers[index];
+  using namespace KODI::VIDEO::UPSCALER;
+  const bool external = UsesExternalHooks(preset);
   const bool hdr = m_passthroughHDR;
   const bool pq = buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084;
   const bool hlg = buf.m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67;
@@ -1814,10 +1822,15 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
       glIsEnabled(GL_BLEND))
     return false;
 
+  // Only the validated limited-range SDR8 and PQ10 domains are admitted.
+  const int externalSignal = ExternalSignal(hdr, pq, hlg, buf.m_srcFullRange, buf.m_srcBits);
+  if (external && !ExternalSupportsSignal(preset, externalSignal))
+    return false;
+
   CRect src, dst, view;
   GetVideoRect(src, dst, view);
   // All bundled CNN presets need enlargement on both axes.
-  if (dst.Width() <= 1.3f * src.Width() || dst.Height() <= 1.3f * src.Height() ||
+  if ((!external && (dst.Width() <= 1.3f * src.Width() || dst.Height() <= 1.3f * src.Height())) ||
       src.Width() <= 0 || src.Height() <= 0)
     return false;
   const auto format = GetShaderFormat();
@@ -1829,17 +1842,31 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
   if (!sourceLayout.planes)
     return false;
 
-  if (!m_shaderUpscaler || m_shaderUpscaler->preset != preset)
+  std::optional<ExternalRequest> request;
+  GLint viewport[4];
+  if (external)
+  {
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    if (viewport[0] || viewport[1])
+      return false;
+    const auto& luma = buf.fields[FIELD_FULL][0];
+    request = ExternalRequest::Create(preset, externalSignal, luma.texwidth, luma.texheight,
+        {src.x1, src.y1, src.x2, src.y2}, {dst.x1, dst.y1, dst.x2, dst.y2}, viewport[2], viewport[3]);
+    if (!request)
+      return false;
+  }
+  if (!m_shaderUpscaler || m_shaderUpscaler->preset != preset ||
+      (request && m_shaderUpscaler->externalKey != request->key))
   {
     m_shaderUpscaler = std::make_unique<ShaderUpscaler>();
-    m_shaderUpscaler->ready = m_shaderUpscaler->Load(preset);
+    m_shaderUpscaler->ready = m_shaderUpscaler->Load(preset, request);
     if (!m_shaderUpscaler->ready)
-      CLog::Log(LOGWARNING, "Unable to initialize SDR upscaler {}", preset);
+      CLog::Log(LOGWARNING, "Unable to initialize video upscaler {}", preset);
   }
   if (!m_shaderUpscaler->ready)
     return false;
 
-  const auto& scaler = *m_shaderUpscaler;
+  auto& scaler = *m_shaderUpscaler;
   const pl_gpu gpu = scaler.gl->gpu;
   struct pl_frame image{};
   image.num_planes = sourceLayout.planes;
@@ -1871,9 +1898,10 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
     image.planes[i].component_mapping[1] = i + 1;
   }
   pl_frame_set_chroma_location(&image, PL_CHROMA_LEFT);
-  GLint framebuffer, viewport[4], redBits;
+  GLint framebuffer, redBits;
   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
-  glGetIntegerv(GL_VIEWPORT, viewport);
+  if (!external)
+    glGetIntegerv(GL_VIEWPORT, viewport);
   glGetIntegerv(GL_RED_BITS, &redBits);
   const int width = viewport[2], height = viewport[3];
   pl_opengl_wrap_params targetParams{};
@@ -1914,13 +1942,27 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
     params.num_hooks = static_cast<int>(scaler.hooks.size());
     params.upscaler = &pl_filter_bilinear;
     params.skip_caching_single_frame = true;
+    if (external)
+    {
+      scaler.externalPasses.Reset();
+      params.info_callback = ObserveExternalPasses;
+      params.info_priv = &scaler.externalPasses;
+    }
     rendered = pl_render_image(scaler.renderer, &image, &output, &params);
     const auto errors = pl_renderer_get_errors(scaler.renderer);
-    rendered = rendered && !errors.errors && !errors.num_disabled_hooks;
+    rendered = rendered && !errors.errors && !errors.num_disabled_hooks &&
+               (!external || scaler.externalPasses.AllExecuted());
+    if (rendered && external && !scaler.reported)
+    {
+      CLog::Log(LOGDEBUG, "External video upscaler {} executed for {}x{} to {}x{} (signal {})",
+                preset, request->key.sourceWidth, request->key.sourceHeight,
+                request->key.targetWidth, request->key.targetHeight, request->key.signal);
+      scaler.reported = true;
+    }
     if (!rendered)
     {
       m_shaderUpscaler->ready = false;
-      CLog::Log(LOGWARNING, "SDR upscaler {} failed, using Kodi scaling", preset);
+      CLog::Log(LOGWARNING, "Video upscaler {} failed, using Kodi scaling", preset);
     }
   }
   glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);

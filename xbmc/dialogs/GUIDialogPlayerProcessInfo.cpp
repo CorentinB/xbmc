@@ -381,9 +381,7 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
         CServiceBroker::GetDataCacheCore().HasVideoHDR10PlusSource());
     SetProperty("DV.Mode", actualMode.empty() ? "Kodi : Default" : actualMode);
     const int upscaler = CServiceBroker::GetDataCacheCore().GetVideoUpscaler();
-    const int upscalerLabel = upscaler < 0 ? 0 : KODI::VIDEO::UPSCALER::Label(upscaler);
-    SetProperty("DV.VideoUpscaler", upscalerLabel ?
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(upscalerLabel) : "");
+    SetProperty("DV.VideoUpscaler", upscaler < 0 ? "" : KODI::VIDEO::UPSCALER::Name(upscaler));
     SetProperty("DV.Engine", data.output.engine);
     SetProperty("DV.Circuit", data.output.circuit);
     SetProperty("DV.Reconstruction", "");

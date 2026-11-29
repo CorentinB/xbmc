@@ -248,8 +248,10 @@ ESCALINGMETHOD OutputScalingMethod(const CDVBridgeGLES::Layer& layer,
                 geometry.placement[3] - geometry.placement[1]))
     return layer.scalingMethod;
   const int method = Get(geometry.source_width, geometry.source_height, layer.scalingMethod);
-  if (mode != DVBRIDGE_MODE_MASTER_REFERENCE &&
-      (method == VS_SCALINGMETHOD_FSR1_RCAS || UsesShaderHooks(method)))
+  // External hooks are admitted only for ordinary SDR/HDR10 rendering.
+  if (UsesExternalHooks(method) ||
+      (mode != DVBRIDGE_MODE_MASTER_REFERENCE &&
+       (method == VS_SCALINGMETHOD_FSR1_RCAS || UsesShaderHooks(method))))
     return layer.scalingMethod;
   if (method == VS_SCALINGMETHOD_AUTO)
     return layer.autoScalingMethod;
