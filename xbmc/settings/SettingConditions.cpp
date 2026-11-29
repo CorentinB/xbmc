@@ -606,7 +606,8 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
     if (sdrSource)
     {
       auto sdrCaps=caps;
-      if (!sdrMenu) sdrCaps.isSDR=true;
+      if (!sdrMenu || !caps.sourceKnown) sdrCaps.isSDR=true;
+      if (sdrMenu && !caps.sourceKnown) sdrCaps.processingKnown=false;
       auto sdrPreferences=preferences;
       sdrPreferences.sdrSource=static_cast<DVBRIDGE::SDRSourceMode>(option.value);
       reason=DVBRIDGE::SelectSDRExpansionOutput(sdrPreferences,sdrCaps).reason;

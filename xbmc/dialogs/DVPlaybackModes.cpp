@@ -169,8 +169,9 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
                          nativeSource==StreamHdrType::HDR_TYPE_HDR10PLUS;
   const bool hlgSource=nativeSource==StreamHdrType::HDR_TYPE_HLG;
   const auto source=DVBRIDGE::StreamTelemetry::Read().transaction.capabilities;
-  const bool sdrSource=!settingsMenu && nativeSource==StreamHdrType::HDR_TYPE_NONE &&
-      source.sourceKnown && source.isSDR && !source.stereoSource;
+  // The stream type determines the menu; per-picture admission determines
+  // which conversions are available, even just after opening or seeking.
+  const bool sdrSource=!settingsMenu && nativeSource==StreamHdrType::HDR_TYPE_NONE;
   if (!sdrSource && !hdr10Source && !hlgSource && nativeSource!=StreamHdrType::HDR_TYPE_DOLBYVISION) return false;
   constexpr Choice hlgChoices[]={{1,0,40867},{0,0,41311},{2,0,41130}};
   constexpr Choice sdrChoices[]={{0,0,41511},{1,0,40822},{2,0,40867}};

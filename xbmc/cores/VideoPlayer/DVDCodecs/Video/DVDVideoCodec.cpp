@@ -54,6 +54,7 @@ void VideoPicture::Reset()
   doviMetadata.Reset();
   doviSourceInfo = {};
   doviSourceBinding = {};
+  sdrExpansionBlocked = false;
   doviSourcePts = doviPairPts = AV_NOPTS_VALUE;
 #ifdef HAVE_DVBRIDGE
   doviEnhancement.reset();

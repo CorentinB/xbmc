@@ -30,13 +30,32 @@ inline bool IsSDRExpansionColor(AVColorTransferCharacteristic transfer,
           primaries == AVCOL_PRI_SMPTE170M || primaries == AVCOL_PRI_BT2020);
 }
 
-inline bool IsSDRExpansionSource(const VideoPicture& picture)
+inline bool IsPlainSDRSource(const VideoPicture& picture)
 {
   return picture.hdrType == StreamHdrType::HDR_TYPE_NONE && !picture.doviSourceInfo.profile &&
          !picture.doviMetadata.Data() && !picture.doviRpu &&
-         (picture.stereoMode.empty() || picture.stereoMode == "mono") &&
+         (picture.stereoMode.empty() || picture.stereoMode == "mono");
+}
+
+inline bool IsSDRExpansionSource(const VideoPicture& picture)
+{
+  return IsPlainSDRSource(picture) && !picture.sdrExpansionBlocked &&
          !(picture.iFlags & DVP_FLAG_INTERLACED) && picture.colorBits >= 8 &&
          picture.colorBits <= 12 &&
          IsSDRExpansionColor(picture.color_transfer, picture.color_space, picture.color_primaries);
+}
+
+// Bind presented SDR pictures, not decoder inputs: field-rate deinterlacing
+// can produce two progressive pictures from the same decoded source PTS.
+inline void BindSDRPresentation(VideoPicture& picture, SourceOwner& owner, bool& streamBlocked)
+{
+  if (!IsPlainSDRSource(picture))
+    return;
+  // If interlaced pictures really reach the renderer, retain native output
+  // for this decoder session rather than toggling HDMI on progressive islands.
+  streamBlocked |= (picture.iFlags & DVP_FLAG_INTERLACED) != 0;
+  picture.sdrExpansionBlocked = streamBlocked;
+  picture.doviSourceBinding = picture.doviSourcePts != AV_NOPTS_VALUE ?
+      owner.NextPicture() : SourceBinding{};
 }
 } // namespace DVBRIDGE

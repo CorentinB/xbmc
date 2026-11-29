@@ -382,6 +382,7 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 #ifdef HAVE_DVBRIDGE
   m_dvNativeOutput = DVBRIDGE::RetainsDVSource(hints);
   m_dvSourceOwner.BeginStream();
+  m_sdrExpansionBlocked = false;
   m_dvStartupReported = 0;
   m_dvDiagnosticGeneration = DVBRIDGE::DiagnosticGeneration();
   m_dvHasStreamDisplayMetadata = false;
@@ -1096,6 +1097,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetPicture(VideoPicture* pVideoPi
     pVideoPicture->Reset();
     result = GetBasePicture(pVideoPicture); // Discard unreadable/preroll input until a presentable BL.
   }
+#ifdef CB1_HAS_HDR10_AI
+  if (result == VC_PICTURE)
+    DVBRIDGE::BindSDRPresentation(*pVideoPicture, m_dvSourceOwner, m_sdrExpansionBlocked);
+#endif
 #ifdef HAVE_DVBRIDGE
   if (result == VC_PICTURE && NeedsDVEnhancement())
     return VC_FATAL; // A verified Dolby Vision selection requires the missing enhancement.
@@ -1973,12 +1978,6 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
     else
       pVideoPicture->color_primaries = AVCOL_PRI_BT470BG;
   }
-#ifdef CB1_HAS_HDR10_AI
-  // SDR uses the final, possibly inferred primaries, not the HDR10 AI queue.
-  if (DVBRIDGE::IsSDRExpansionSource(*pVideoPicture) &&
-      pVideoPicture->doviSourcePts != AV_NOPTS_VALUE)
-    pVideoPicture->doviSourceBinding = m_dvSourceOwner.NextPicture();
-#endif
 
   return true;
 }
