@@ -2684,6 +2684,10 @@ bool CWinSystemGbmGLESContext::RecoverDVActivation()
     fallback = m_dvFallbackActive;
   }
   const bool retry = drm && !fallback && drm->CanRetryDVActivation(true);
+  const auto reason = m_dvRejectedRoute == DVBRIDGE::OutputRoute::NativeDV &&
+                              drm && drm->DVActivationModeTestRejected()
+                          ? DVBRIDGE::OutputReason::TVLedModeRejected
+                          : DVBRIDGE::OutputReason::ActivationFailed;
   if (!retry)
   {
     std::lock_guard lock(m_dvCapabilityMutex);
@@ -2692,12 +2696,12 @@ bool CWinSystemGbmGLESContext::RecoverDVActivation()
     if (m_dvRejectedRoute == DVBRIDGE::OutputRoute::SDR) m_dvSDRFailed = true;
     if (m_dvRejectedRoute == DVBRIDGE::OutputRoute::PlayerLed) m_dvPlayerLedFailed = true;
     m_dvFallbackActive = true;
-    m_dvActivationReason = DVBRIDGE::OutputReason::ActivationFailed;
+    m_dvActivationReason = reason;
     m_dvFailedStream = m_dvActivationStream;
     m_dvFailedPolicy = m_dvActivationPolicy;
   }
   m_dvConfiguredOutput.reset();
-  DVBRIDGE::StreamTelemetry::NativeFailure(DVBRIDGE::OutputReason::ActivationFailed,
+  DVBRIDGE::StreamTelemetry::NativeFailure(reason,
       drm ? drm->DVActivationError() : 0,drm ? drm->DVActivationFailures() : 0,true);
   DVBRIDGE::StreamTelemetry::PublishNativePending(
       CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration());

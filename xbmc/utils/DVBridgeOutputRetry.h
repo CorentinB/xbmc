@@ -8,10 +8,11 @@ namespace DVBRIDGE
 class OutputRetry
 {
 public:
-  void Failed(int error)
+  void Failed(int error, bool modeTest = false)
   {
     ++m_failures;
     m_error = error;
+    m_modeTestRejected = modeTest && (error == EINVAL || error == EOPNOTSUPP);
   }
   void Reset() { *this = {}; }
   bool CanRetry(int error, bool restored) const
@@ -21,9 +22,11 @@ public:
   }
   unsigned Count() const { return m_failures; }
   int Error() const { return m_error; }
+  bool ModeTestRejected() const { return m_modeTestRejected; }
 
 private:
   unsigned m_failures{0};
   int m_error{0};
+  bool m_modeTestRejected{false};
 };
 } // namespace DVBRIDGE
