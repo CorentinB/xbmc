@@ -290,7 +290,7 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
                                 bool* lldvTestRejected)
 {
   CDRMCrtc* oldCrtc = m_old_crtc;
-  const auto reject = [&](const char* stage, int error) {
+  const auto reject = [&](const char* stage, int error, bool modeTest = false) {
     if (m_sdrRestorePending && !m_sdrRestoreFailed)
     {
       CLog::Log(LOGWARNING, "SDR output restoration pending: stage={} error={}", stage, error);
@@ -298,7 +298,7 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     }
     if (strict)
     {
-      if (m_dvActivating && !m_dvRestoring) m_dvRetry.Failed(error);
+      if (m_dvActivating && !m_dvRestoring) m_dvRetry.Failed(error, modeTest);
       ReportDVFailure(stage, error);
     }
     m_old_crtc = oldCrtc;
@@ -456,7 +456,7 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     {
       if (lldvTestRejected && !m_req->sdrRestore)
         *lldvTestRejected = testError == EINVAL || testError == EOPNOTSUPP;
-      return reject("atomic-test", testError);
+      return reject("atomic-test", testError, (flags & DRM_MODE_ATOMIC_ALLOW_MODESET) != 0);
     }
     if (m_atomicRequestQueue.size() == 1)
     {

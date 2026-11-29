@@ -12,7 +12,8 @@ namespace DVBRIDGE
 {
 enum class OutputReason { None, NoDVTransport, NoHDR10Transport,
   NoGPUProcessing, SourceIneligible, TVProfileRequired, ActivationFailed, RestoreFailed,
-  NoHDR10PlusTransport, SDRTargetInvalid, ProcessingPending, NoPlayerLedTransport, HDR10LinkDepthTooLow };
+  NoHDR10PlusTransport, SDRTargetInvalid, ProcessingPending, NoPlayerLedTransport, HDR10LinkDepthTooLow,
+  TVLedModeRejected };
 struct ModeAdmission { bool usable{}; OutputReason reason{OutputReason::None}; };
 struct OutputCapabilities
 {
@@ -57,7 +58,8 @@ struct CDVPlaybackInfo
   static constexpr int PlayerLedMode = 9;
   inline static std::atomic<unsigned> presented{0};
   static int ReasonLabel(DVBRIDGE::OutputReason reason)
-  { return reason == DVBRIDGE::OutputReason::HDR10LinkDepthTooLow ? 41223 :
+  { return reason == DVBRIDGE::OutputReason::TVLedModeRejected ? 41345 :
+      reason == DVBRIDGE::OutputReason::HDR10LinkDepthTooLow ? 41223 :
       reason == DVBRIDGE::OutputReason::NoPlayerLedTransport ? 41222 :
       reason == DVBRIDGE::OutputReason::ProcessingPending ? 41142 :
       reason == DVBRIDGE::OutputReason::SDRTargetInvalid ? 41141 :
@@ -77,6 +79,7 @@ struct CDVPlaybackInfo
       case DVBRIDGE::OutputReason::TVProfileRequired: return "tv-profile-required";
       case DVBRIDGE::OutputReason::SDRTargetInvalid: return "sdr-target-invalid";
       case DVBRIDGE::OutputReason::ProcessingPending: return "processing-pending";
+      case DVBRIDGE::OutputReason::TVLedModeRejected: return "tv-led-hdmi-mode-rejected";
       case DVBRIDGE::OutputReason::ActivationFailed: return "activation-failed";
       case DVBRIDGE::OutputReason::RestoreFailed: return "restoration-failed";
       case DVBRIDGE::OutputReason::NoHDR10PlusTransport: return "no-hdr10plus-transport";

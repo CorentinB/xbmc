@@ -88,6 +88,7 @@ public:
   { return m_dvRetry.CanRetry(m_dvRetry.Error(), restored); }
   int DVActivationError() const { return m_dvRetry.Error(); }
   unsigned DVActivationFailures() const { return m_dvRetry.Count(); }
+  bool DVActivationModeTestRejected() const { return m_dvRetry.ModeTestRejected(); }
 
   // Probe whether any DRM device supports atomic modesetting, with no
   // connector required. Used to decide atomic-vs-legacy before falling back.

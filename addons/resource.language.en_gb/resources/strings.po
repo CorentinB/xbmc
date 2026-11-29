@@ -26975,6 +26975,10 @@ msgctxt "#41342"
 msgid "Packed · experimental"
 msgstr ""
 
+msgctxt "#41345"
+msgid "TV-led Dolby Vision: HDMI mode rejected (RGB 8-bit required)."
+msgstr ""
+
 msgctxt "#41344"
 msgid "Dolby Vision Player-led"
 msgstr ""
