@@ -35,7 +35,7 @@ inline bool LoadExternalHooks(pl_gpu gpu,
   if (!passes.Load(source))
     return false;
   const pl_hook* hook = pl_mpv_user_shader_parse(gpu, source.data(), source.size());
-  if (!hook || hook->stages != PL_HOOK_LUMA)
+  if (!hook || hook->stages != PL_HOOK_LUMA_INPUT)
   {
     if (hook)
       pl_mpv_user_shader_destroy(&hook);
