@@ -83,6 +83,7 @@ protected:
   void ReportDVStartup(unsigned fact, const char* stage) noexcept;
   bool m_dvNativeOutput{false};
   DVBRIDGE::SourceOwner m_dvSourceOwner;
+  bool m_sdrExpansionBlocked{false};
   // Last in-band HDR10 static metadata of this stream (see GetPictureCommon).
   bool m_dvHasStreamDisplayMetadata{false};
   AVMasteringDisplayMetadata m_dvStreamDisplayMetadata{};
