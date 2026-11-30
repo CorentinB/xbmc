@@ -772,7 +772,7 @@ void CSettings::InitializeISettingCallbacks()
       {KODI::VIDEO::UPSCALER::AT_LEAST_1080P, KODI::VIDEO::UPSCALER::BELOW_1080P});
   GetSettingsManager()->RegisterCallback(&CDVPlaybackModes::GetInstance(),
       {"dvbridge.configureprofile","dvbridge.expertblack","dvbridge.expertblackcustom",
-       "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut"});
+       "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut", "dvbridge.resetsettings"});
 #endif
   // register any ISettingCallback implementations
   GetSettingsManager()->RegisterCallback(
