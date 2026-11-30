@@ -21,15 +21,42 @@ constexpr bool UsesExternalHooks(int method)
   return method >= EXTERNAL_FIRST && method <= EXTERNAL_LAST;
 }
 
-constexpr int ExternalSignal(bool hdr, bool pq, bool hlg, bool fullRange, int bits)
+constexpr int ExternalSignal(bool hdr, bool pq, bool hlg, bool, int bits)
 {
-  if (hlg || fullRange)
-    return -1;
-  if (hdr && pq && bits == 10)
+  if (hdr && ((pq && bits == 10) || (hlg && (bits == 8 || bits == 10))))
     return 1;
-  if (!hdr && !pq && bits == 8)
+  if (!hdr && !pq && !hlg && (bits == 8 || bits == 10))
     return 0;
   return -1;
+}
+
+constexpr bool ExternalNeedsAdapter(bool hdr, bool hlg, bool fullRange, int bits)
+{
+  return hlg || fullRange || (!hdr && bits != 8);
+}
+
+// CB1's fitting rectangle can extend into transport padding. Only the
+// visible source and its matching destination belong to the model.
+inline bool ClipExternalSource(std::array<float, 4>& source, std::array<float, 4>& dest,
+                               int width, int height)
+{
+  const int limits[] = {width, height};
+  for (int axis = 0; axis < 2; ++axis)
+  {
+    const int end = axis + 2;
+    if (source[end] <= source[axis] || dest[end] <= dest[axis])
+      return false;
+    const float ratio = (dest[end] - dest[axis]) / (source[end] - source[axis]);
+    const float first = std::clamp(source[axis], 0.0f, static_cast<float>(limits[axis]));
+    const float last = std::clamp(source[end], 0.0f, static_cast<float>(limits[axis]));
+    dest[axis] += (first - source[axis]) * ratio;
+    dest[end] += (last - source[end]) * ratio;
+    source[axis] = first;
+    source[end] = last;
+    if (last <= first)
+      return false;
+  }
+  return true;
 }
 
 struct ExternalKey

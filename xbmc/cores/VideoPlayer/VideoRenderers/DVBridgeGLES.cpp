@@ -239,8 +239,7 @@ catch (...) { return {}; } // Observation cannot change preparation or fence/rel
 namespace
 {
 ESCALINGMETHOD OutputScalingMethod(const CDVBridgeGLES::Layer& layer,
-                                   const dvbridge_geometry& geometry,
-                                   dvbridge_mode mode)
+                                   const dvbridge_geometry& geometry)
 {
   using namespace KODI::VIDEO::UPSCALER;
   if (!Enlarges(geometry.crop[2] - geometry.crop[0], geometry.crop[3] - geometry.crop[1],
@@ -248,9 +247,6 @@ ESCALINGMETHOD OutputScalingMethod(const CDVBridgeGLES::Layer& layer,
                 geometry.placement[3] - geometry.placement[1]))
     return layer.scalingMethod;
   const int method = Get(geometry.source_width, geometry.source_height, layer.scalingMethod);
-  // External hooks are admitted only for ordinary SDR/HDR10 rendering.
-  if (!SupportsCB1Route(method, mode == DVBRIDGE_MODE_MASTER_REFERENCE))
-    return layer.scalingMethod;
   if (method == VS_SCALINGMETHOD_AUTO)
     return layer.autoScalingMethod;
   return static_cast<ESCALINGMETHOD>(method);
@@ -265,8 +261,20 @@ public:
   ~DVNativeScaler()
   {
     KODI::VIDEO::UPSCALER::DestroyHooks(m_hooks);
+    if (m_externalRenderer)
+      pl_renderer_destroy(&m_externalRenderer);
+    if (m_externalGL)
+    {
+      for (auto& texture : m_externalAdapted)
+        pl_tex_destroy(m_externalGL->gpu, &texture);
+      pl_opengl_destroy(&m_externalGL);
+    }
+    if (m_externalLog)
+      pl_log_destroy(&m_externalLog);
     if (m_hookRenderer)
       pl_renderer_destroy(&m_hookRenderer);
+    for (auto& texture : m_adapted)
+      pl_tex_destroy(m_gpu, &texture);
     pl_tex_destroy(m_gpu, &m_easu);
     pl_tex_destroy(m_gpu, &m_texture);
     glDeleteSamplers(1, &m_sampler);
@@ -282,9 +290,10 @@ public:
   }
   int Upscaler() const { return m_upscaler; }
 
-  static bool Fit(void* priv, const pl_frame* image, const pl_frame* target, pl_frame* fitted)
+  static bool Fit(void* priv, const pl_frame* image, const pl_frame* target, pl_frame* fitted,
+                  dvbridge_spatial_domain domain)
   {
-    return static_cast<DVNativeScaler*>(priv)->Fit(*image, *target, *fitted);
+    return static_cast<DVNativeScaler*>(priv)->Fit(*image, *target, *fitted, domain);
   }
 
 private:
@@ -341,42 +350,143 @@ private:
     }
   };
 
-  bool RenderMasterShader(const pl_frame& image, const pl_frame& fitted)
+  bool ExternalContext()
+  {
+    if (m_externalRenderer)
+      return true;
+    if (!m_externalGL)
+    {
+      pl_opengl_params params{};
+      params.get_proc_addr = reinterpret_cast<pl_voidfunc_t (*)(const char*)>(eglGetProcAddress);
+      params.egl_display = eglGetCurrentDisplay();
+      params.egl_context = eglGetCurrentContext();
+      if (!m_externalLog)
+        m_externalLog = KODI::VIDEO::UPSCALER::ExternalBackendLog(m_externalMessages);
+      m_externalGL = pl_opengl_create_with_gles_compute(m_externalLog, &params);
+    }
+    if (!m_externalGL)
+      return false;
+    m_externalRenderer = pl_renderer_create(m_externalLog, m_externalGL->gpu);
+    return m_externalRenderer != nullptr;
+  }
+
+  pl_tex BorrowTexture(pl_gpu gpu, pl_tex texture)
+  {
+    pl_opengl_wrap_params params{};
+    params.texture = pl_opengl_unwrap(m_gpu, texture, &params.target,
+                                      &params.iformat, &params.framebuffer);
+    params.width = texture->params.w;
+    params.height = texture->params.h;
+    return params.texture ? pl_opengl_wrap(gpu, &params) : nullptr;
+  }
+
+  bool RenderSpatialShader(const pl_frame& image, const pl_frame& fitted,
+                           dvbridge_spatial_domain domain)
   {
     using namespace KODI::VIDEO::UPSCALER;
-    if (!m_hookRenderer)
+    const bool carrier = domain == DVBRIDGE_SPATIAL_DOVI_CARRIER;
+    const bool external = UsesExternalHooks(m_method);
+    if (external)
+    {
+      // Only the optional compute scaler opts into GLES compute. The engine's
+      // existing graphics capabilities and fast paths remain unchanged.
+      if (!ExternalContext())
+        return false;
+    }
+    else if (!m_hookRenderer)
       m_hookRenderer = pl_renderer_create(m_log, m_gpu);
-    if (!m_hookRenderer)
+    const auto gpu = external ? m_externalGL->gpu : m_gpu;
+    const auto renderer = external ? m_externalRenderer : m_hookRenderer;
+    if (!renderer)
       return false;
-    if (m_hookMethod != m_method)
+    const int signal = carrier || image.color.transfer == PL_COLOR_TRC_PQ ||
+        image.color.transfer == PL_COLOR_TRC_HLG || image.color.transfer == PL_COLOR_TRC_LINEAR;
+    const bool referenceCoefficients = carrier || image.color.primaries == PL_COLOR_PRIM_BT_2020;
+    std::array<float, 4> sourceRect{image.crop.x0, image.crop.y0, image.crop.x1, image.crop.y1};
+    std::array<float, 4> destRect{fitted.crop.x0, fitted.crop.y0, fitted.crop.x1, fitted.crop.y1};
+    std::optional<ExternalRequest> request;
+    if (external)
+    {
+      const auto& size = image.planes[0].texture->params;
+      if (!ClipExternalSource(sourceRect, destRect, size.w, size.h))
+        return false;
+      request = ExternalRequest::Create(m_method, signal, size.w, size.h, sourceRect, destRect,
+          fitted.planes[0].texture->params.w, fitted.planes[0].texture->params.h);
+      if (!request || !ExternalSupportsSignal(m_method, signal))
+        return false;
+    }
+    if (m_hookMethod != m_method || m_referenceCoefficients != referenceCoefficients ||
+        (request && m_externalKey != request->key))
     {
       DestroyHooks(m_hooks);
-      if (!LoadHooks(m_gpu, m_method, m_hooks, true))
+      m_externalKey.reset();
+      m_reported = false;
+      const bool loaded = external ?
+          LoadExternalHooks(gpu, *request, m_hooks, m_externalPasses) :
+          LoadHooks(gpu, m_method, m_hooks,
+                    m_method == VS_SCALINGMETHOD_FSRCNNX || referenceCoefficients);
+      if (!loaded)
       {
         DestroyHooks(m_hooks);
+        m_hookMethod = VS_SCALINGMETHOD_MAX;
         return false;
       }
+      if (request)
+        m_externalKey = request->key;
       m_hookMethod = m_method;
-      pl_renderer_reset_errors(m_hookRenderer, nullptr);
+      m_referenceCoefficients = referenceCoefficients;
+      pl_renderer_reset_errors(renderer, nullptr);
     }
 
     auto input = image;
     auto output = fitted;
-    if (m_method == VS_SCALINGMETHOD_FSRCNNX)
+    struct Borrowed
     {
-      // Master Reference stores reshaped Y'/Cb/Cr in an RGB texture. Expose
-      // Y' to the original luma hook. Preserve the two opponent channels.
-      input.num_planes = 2;
-      input.repr.sys = PL_COLOR_SYSTEM_BT_2020_NC;
-      input.repr.levels = PL_COLOR_LEVELS_FULL;
-      input.repr.bits.sample_depth = input.repr.bits.color_depth = 16;
-      input.planes[1] = input.planes[0];
-      for (auto& plane : std::span{input.planes, 2})
-        plane.components = 3;
-      input.planes[0].component_mapping[1] = PL_CHANNEL_NONE;
-      input.planes[0].component_mapping[2] = PL_CHANNEL_NONE;
-      input.planes[1].component_mapping[0] = PL_CHANNEL_NONE;
-      output.repr = input.repr;
+      pl_gpu gpu;
+      pl_tex source{}, destination{};
+      ~Borrowed()
+      {
+        pl_tex_destroy(gpu, &source);
+        pl_tex_destroy(gpu, &destination);
+      }
+    } borrowed{gpu};
+    if (external)
+    {
+      borrowed.source = BorrowTexture(gpu, image.planes[0].texture);
+      borrowed.destination = BorrowTexture(gpu, fitted.planes[0].texture);
+      if (!borrowed.source || !borrowed.destination)
+        return false;
+      input.planes[0].texture = borrowed.source;
+      output.planes[0].texture = borrowed.destination;
+    }
+    const bool luma = external || m_method == VS_SCALINGMETHOD_FSRCNNX;
+    if (carrier)
+    {
+      // The transport texture contains encoded intensity and two opponent
+      // components, not display RGB. Keep its three channels and tags intact.
+      input.color = output.color = pl_color_space_bt709;
+      if (luma)
+      {
+        input.repr.sys = PL_COLOR_SYSTEM_BT_2020_NC;
+        input.repr.levels = PL_COLOR_LEVELS_FULL;
+        input.repr.bits.sample_depth = input.repr.bits.color_depth = 16;
+        output.repr = input.repr;
+        input.color = output.color = pl_color_space_hdr10;
+      }
+    }
+
+    if (luma)
+    {
+      pl_frame adapted{};
+      if (!AdaptExternalInput(gpu, renderer, external ? m_externalAdapted : m_adapted,
+                              input, signal, adapted))
+        return false;
+      input = adapted;
+    }
+    if (external)
+    {
+      input.crop = {sourceRect[0],sourceRect[1],sourceRect[2],sourceRect[3]};
+      output.crop = {destRect[0],destRect[1],destRect[2],destRect[3]};
     }
 
     auto params = pl_render_default_params;
@@ -384,8 +494,6 @@ private:
     params.num_hooks = static_cast<int>(m_hooks.size());
     params.upscaler = &pl_filter_bilinear;
     params.downscaler = &pl_filter_hermite;
-    // The reconstructed and packed surfaces keep the exact Master format.
-    // Neural feature maps use the shader's normal floating-point precision.
     params.min_fbo_precision = 16;
     params.dither_params = nullptr;
     params.peak_detect_params = nullptr;
@@ -394,17 +502,28 @@ private:
     params.skip_caching_single_frame = true;
     params.border = PL_CLEAR_SKIP;
     params.cb1_nearest_identity = true;
-    params.cb1_dovi_transport = m_method != VS_SCALINGMETHOD_FSRCNNX;
-    // The reconstructed carrier is already normalized. Only the original image
-    // reaches packing with its original color tags.
-    input.color = output.color = pl_color_space_bt709;
-    const bool drawn = pl_render_image(m_hookRenderer, &input, &output, &params);
-    const auto errors = pl_renderer_get_errors(m_hookRenderer);
-    if (!drawn || errors.errors || errors.num_disabled_hooks)
+    params.cb1_dovi_transport = carrier && !luma;
+    if (external)
     {
-      CLog::Log(LOGERROR, "Master Reference upscaler {} failed (drawn={}, errors={}, hooks={})",
+      m_externalPasses.Reset();
+      params.info_callback = ObserveExternalPasses;
+      params.info_priv = &m_externalPasses;
+    }
+    const bool drawn = pl_render_image(renderer, &input, &output, &params);
+    const auto errors = pl_renderer_get_errors(renderer);
+    if (!drawn || errors.errors || errors.num_disabled_hooks ||
+        (external && !m_externalPasses.AllExecuted()))
+    {
+      CLog::Log(LOGERROR, "Spatial upscaler {} failed (drawn={}, errors={}, hooks={})",
                 m_method, drawn, static_cast<unsigned>(errors.errors), errors.num_disabled_hooks);
       return false;
+    }
+    if (external && !m_reported)
+    {
+      CLog::Log(LOGDEBUG, "External video upscaler {} executed for {}x{} to {}x{} (signal {})",
+          m_method, request->key.sourceWidth, request->key.sourceHeight,
+          request->key.targetWidth, request->key.targetHeight, signal);
+      m_reported = true;
     }
     return true;
   }
@@ -449,7 +568,8 @@ private:
     return glGetError() == GL_NO_ERROR;
   }
 
-  bool Fit(const pl_frame& image, const pl_frame& target, pl_frame& fitted)
+  bool Fit(const pl_frame& image, const pl_frame& target, pl_frame& fitted,
+           dvbridge_spatial_domain domain)
   {
     if (image.num_planes != 1 || target.num_planes != 1 || image.rotation ||
         !image.planes[0].texture || !target.planes[0].texture ||
@@ -474,7 +594,7 @@ private:
         target.crop.x1 - target.crop.x0, target.crop.y1 - target.crop.y0);
     if (enlarging && KODI::VIDEO::UPSCALER::UsesShaderHooks(m_method))
     {
-      if (!RenderMasterShader(image, fitted))
+      if (!RenderSpatialShader(image, fitted, domain))
         return false;
       m_upscaler = m_method;
       return true;
@@ -567,8 +687,18 @@ private:
   pl_gpu m_gpu{};
   pl_log m_log{};
   pl_tex m_texture{}, m_easu{};
+  std::array<pl_tex, 2> m_adapted{};
   pl_renderer m_hookRenderer{};
+  pl_opengl m_externalGL{};
+  pl_renderer m_externalRenderer{};
+  pl_log m_externalLog{};
+  std::atomic<unsigned> m_externalMessages{};
+  std::array<pl_tex, 2> m_externalAdapted{};
   std::vector<const pl_hook*> m_hooks;
+  std::optional<KODI::VIDEO::UPSCALER::ExternalKey> m_externalKey;
+  KODI::VIDEO::UPSCALER::ExternalPasses m_externalPasses;
+  bool m_reported{};
+  bool m_referenceCoefficients{};
   ESCALINGMETHOD m_hookMethod{VS_SCALINGMETHOD_MAX};
   std::unique_ptr<DVFilterShaders::FSR1FilterShader> m_rcas;
   GLuint m_vao{}, m_vertices{}, m_sampler{};
@@ -1138,7 +1268,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   if (m_dvPolicyActive && dvbridge_render_dv_policy_poll(m_renderer) == DVBRIDGE_DV_FAILED)
     return FrameStatus::Failed;
   const bool asyncSetting = m_context->AsyncPreparation(base.binding.stream);
-  const auto scalingMethod = OutputScalingMethod(base, geometry, policy.mode);
+  const auto scalingMethod = OutputScalingMethod(base, geometry);
   const bool sameGeometry = m_geometryKnown &&
       geometry.source_width == m_sourceGeometry.source_width &&
       geometry.source_height == m_sourceGeometry.source_height &&
@@ -2125,7 +2255,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   { Failure("renderer-unavailable"); m_asyncEligible = false; return FrameStatus::Failed; }
   const bool asyncSetting = m_playerLed || m_context->AsyncPreparation(base.binding.stream);
   auto policy = selected ? *selected : preferences.Policy();
-  const auto scalingMethod = OutputScalingMethod(base, geometry, policy.mode);
+  const auto scalingMethod = OutputScalingMethod(base, geometry);
   if (policy.mode == DVBRIDGE_MODE_HDR10PLUS && !m_hdr10plusSubmits)
     DVBRIDGE::DiagnosticReserveProgress();
   if (policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE && !allowPacked)

@@ -52,14 +52,21 @@ TEST(TestExternalUpscaler, UnknownProfileSignalAndInvalidGeometryRejected)
                                        {0, 0, 3840, 2160}, 3840, 2160));
 }
 
-TEST(TestExternalUpscaler, OnlyValidatedSignalAndRange)
+TEST(TestExternalUpscaler, SignalDomainAndAdapterAdmission)
 {
   EXPECT_EQ(ExternalSignal(false, false, false, false, 8), 0);
   EXPECT_EQ(ExternalSignal(true, true, false, false, 10), 1);
-  EXPECT_EQ(ExternalSignal(true, false, true, false, 10), -1);
-  EXPECT_EQ(ExternalSignal(true, true, false, true, 10), -1);
-  EXPECT_EQ(ExternalSignal(false, false, false, true, 8), -1);
-  EXPECT_EQ(ExternalSignal(false, false, false, false, 10), -1);
+  EXPECT_EQ(ExternalSignal(true, false, true, false, 10), 1);
+  EXPECT_EQ(ExternalSignal(true, true, false, true, 10), 1);
+  EXPECT_EQ(ExternalSignal(false, false, false, true, 8), 0);
+  EXPECT_EQ(ExternalSignal(false, false, false, false, 10), 0);
+  EXPECT_EQ(ExternalSignal(true, false, true, false, 8), 1);
+  EXPECT_EQ(ExternalSignal(true, true, false, false, 8), -1);
+  EXPECT_FALSE(ExternalNeedsAdapter(false, false, false, 8));
+  EXPECT_FALSE(ExternalNeedsAdapter(true, false, false, 10));
+  EXPECT_TRUE(ExternalNeedsAdapter(false, false, false, 10));
+  EXPECT_TRUE(ExternalNeedsAdapter(true, true, false, 10));
+  EXPECT_TRUE(ExternalNeedsAdapter(true, false, true, 10));
 }
 
 TEST(TestExternalUpscaler, RequiresEveryDeclaredPassInCurrentRender)

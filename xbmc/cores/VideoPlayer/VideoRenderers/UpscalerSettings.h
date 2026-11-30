@@ -52,14 +52,6 @@ constexpr bool UsesShaderHooks(int method)
          UsesExternalHooks(method);
 }
 
-// Match the actual CB1 spatial stage. Optional external hooks only admit
-// ordinary SDR/HDR10; RCAS and bundled CNNs use the Master Reference stage.
-constexpr bool SupportsCB1Route(int method, bool masterReference)
-{
-  return !UsesExternalHooks(method) &&
-      (masterReference || (method != VS_SCALINGMETHOD_FSR1_RCAS && !UsesShaderHooks(method)));
-}
-
 struct ShaderSourceLayout
 {
   unsigned planes;
@@ -70,16 +62,16 @@ struct ShaderSourceLayout
 constexpr ShaderSourceLayout ShaderSource(bool hdr, int bits, bool planar, bool semiplanar,
                                           bool planar10, bool p010)
 {
-  if (bits == 8 && !hdr)
+  if (bits == 8)
     return {planar ? 3u : semiplanar ? 2u : 0u, 8, 0};
   if (bits != 10)
     return {};
   // The existing HDR path uses the legacy shader formats. SDR 10-bit needs
   // explicit knowledge of how the source samples are stored.
-  if (hdr)
-    return {planar ? 3u : semiplanar ? 2u : 0u, 16, planar ? 0u : 6u};
   if (planar10)
     return {3, 16, 0};
+  if (hdr)
+    return {planar ? 3u : semiplanar ? 2u : 0u, 16, planar ? 0u : 6u};
   if (semiplanar && p010)
     return {2, 16, 6};
   return {};
