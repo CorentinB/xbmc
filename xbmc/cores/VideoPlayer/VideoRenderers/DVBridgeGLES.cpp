@@ -2369,6 +2369,9 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
     {
       pl_frame pq{};
       cb1_ai_result description{};
+#if CB1_SDR_EXPANSION_API >= 3
+      dvbridge_renderer_set_sdr_source_epoch(m_renderer,base.binding.revision);
+#endif
       const auto status=dvbridge_prepare_sdr_expansion(m_renderer,&m_pendingIdentity,
           &bl.frame,base.pts,true,&pq,&description);
       if (status == CB1_AI_READY)
