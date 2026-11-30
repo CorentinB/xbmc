@@ -261,6 +261,16 @@ public:
   ~DVNativeScaler()
   {
     KODI::VIDEO::UPSCALER::DestroyHooks(m_hooks);
+    if (m_externalRenderer)
+      pl_renderer_destroy(&m_externalRenderer);
+    if (m_externalGL)
+    {
+      for (auto& texture : m_externalAdapted)
+        pl_tex_destroy(m_externalGL->gpu, &texture);
+      pl_opengl_destroy(&m_externalGL);
+    }
+    if (m_externalLog)
+      pl_log_destroy(&m_externalLog);
     if (m_hookRenderer)
       pl_renderer_destroy(&m_hookRenderer);
     for (auto& texture : m_adapted)
@@ -340,16 +350,55 @@ private:
     }
   };
 
+  bool ExternalContext()
+  {
+    if (m_externalRenderer)
+      return true;
+    if (!m_externalGL)
+    {
+      pl_opengl_params params{};
+      params.get_proc_addr = reinterpret_cast<pl_voidfunc_t (*)(const char*)>(eglGetProcAddress);
+      params.egl_display = eglGetCurrentDisplay();
+      params.egl_context = eglGetCurrentContext();
+      if (!m_externalLog)
+        m_externalLog = KODI::VIDEO::UPSCALER::ExternalBackendLog(m_externalMessages);
+      m_externalGL = pl_opengl_create_with_gles_compute(m_externalLog, &params);
+    }
+    if (!m_externalGL)
+      return false;
+    m_externalRenderer = pl_renderer_create(m_externalLog, m_externalGL->gpu);
+    return m_externalRenderer != nullptr;
+  }
+
+  pl_tex BorrowTexture(pl_gpu gpu, pl_tex texture)
+  {
+    pl_opengl_wrap_params params{};
+    params.texture = pl_opengl_unwrap(m_gpu, texture, &params.target,
+                                      &params.iformat, &params.framebuffer);
+    params.width = texture->params.w;
+    params.height = texture->params.h;
+    return params.texture ? pl_opengl_wrap(gpu, &params) : nullptr;
+  }
+
   bool RenderSpatialShader(const pl_frame& image, const pl_frame& fitted,
                            dvbridge_spatial_domain domain)
   {
     using namespace KODI::VIDEO::UPSCALER;
-    if (!m_hookRenderer)
-      m_hookRenderer = pl_renderer_create(m_log, m_gpu);
-    if (!m_hookRenderer)
-      return false;
     const bool carrier = domain == DVBRIDGE_SPATIAL_DOVI_CARRIER;
     const bool external = UsesExternalHooks(m_method);
+    if (external)
+    {
+      // Only the optional compute scaler opts into GLES compute. The engine's
+      // existing graphics capabilities and fast paths remain unchanged.
+      if (!ExternalContext())
+        return false;
+    }
+    else if (!m_hookRenderer)
+      m_hookRenderer = pl_renderer_create(m_log, m_gpu);
+    const auto gpu = external ? m_externalGL->gpu : m_gpu;
+    const auto renderer = external ? m_externalRenderer : m_hookRenderer;
+    if (!renderer)
+      return false;
     const int signal = carrier || image.color.transfer == PL_COLOR_TRC_PQ ||
         image.color.transfer == PL_COLOR_TRC_HLG || image.color.transfer == PL_COLOR_TRC_LINEAR;
     const bool referenceCoefficients = carrier || image.color.primaries == PL_COLOR_PRIM_BT_2020;
@@ -373,8 +422,8 @@ private:
       m_externalKey.reset();
       m_reported = false;
       const bool loaded = external ?
-          LoadExternalHooks(m_gpu, *request, m_hooks, m_externalPasses) :
-          LoadHooks(m_gpu, m_method, m_hooks,
+          LoadExternalHooks(gpu, *request, m_hooks, m_externalPasses) :
+          LoadHooks(gpu, m_method, m_hooks,
                     m_method == VS_SCALINGMETHOD_FSRCNNX || referenceCoefficients);
       if (!loaded)
       {
@@ -386,11 +435,30 @@ private:
         m_externalKey = request->key;
       m_hookMethod = m_method;
       m_referenceCoefficients = referenceCoefficients;
-      pl_renderer_reset_errors(m_hookRenderer, nullptr);
+      pl_renderer_reset_errors(renderer, nullptr);
     }
 
     auto input = image;
     auto output = fitted;
+    struct Borrowed
+    {
+      pl_gpu gpu;
+      pl_tex source{}, destination{};
+      ~Borrowed()
+      {
+        pl_tex_destroy(gpu, &source);
+        pl_tex_destroy(gpu, &destination);
+      }
+    } borrowed{gpu};
+    if (external)
+    {
+      borrowed.source = BorrowTexture(gpu, image.planes[0].texture);
+      borrowed.destination = BorrowTexture(gpu, fitted.planes[0].texture);
+      if (!borrowed.source || !borrowed.destination)
+        return false;
+      input.planes[0].texture = borrowed.source;
+      output.planes[0].texture = borrowed.destination;
+    }
     const bool luma = external || m_method == VS_SCALINGMETHOD_FSRCNNX;
     if (carrier)
     {
@@ -410,7 +478,8 @@ private:
     if (luma)
     {
       pl_frame adapted{};
-      if (!AdaptExternalInput(m_gpu, m_hookRenderer, m_adapted, input, signal, adapted))
+      if (!AdaptExternalInput(gpu, renderer, external ? m_externalAdapted : m_adapted,
+                              input, signal, adapted))
         return false;
       input = adapted;
     }
@@ -440,8 +509,8 @@ private:
       params.info_callback = ObserveExternalPasses;
       params.info_priv = &m_externalPasses;
     }
-    const bool drawn = pl_render_image(m_hookRenderer, &input, &output, &params);
-    const auto errors = pl_renderer_get_errors(m_hookRenderer);
+    const bool drawn = pl_render_image(renderer, &input, &output, &params);
+    const auto errors = pl_renderer_get_errors(renderer);
     if (!drawn || errors.errors || errors.num_disabled_hooks ||
         (external && !m_externalPasses.AllExecuted()))
     {
@@ -620,6 +689,11 @@ private:
   pl_tex m_texture{}, m_easu{};
   std::array<pl_tex, 2> m_adapted{};
   pl_renderer m_hookRenderer{};
+  pl_opengl m_externalGL{};
+  pl_renderer m_externalRenderer{};
+  pl_log m_externalLog{};
+  std::atomic<unsigned> m_externalMessages{};
+  std::array<pl_tex, 2> m_externalAdapted{};
   std::vector<const pl_hook*> m_hooks;
   std::optional<KODI::VIDEO::UPSCALER::ExternalKey> m_externalKey;
   KODI::VIDEO::UPSCALER::ExternalPasses m_externalPasses;
