@@ -3,6 +3,7 @@
 
 #include "UpscalerSettings.h"
 #include "filesystem/File.h"
+#include "utils/log.h"
 
 extern "C"
 {
@@ -11,6 +12,7 @@ extern "C"
 }
 
 #include <array>
+#include <atomic>
 #include <iterator>
 #include <span>
 #include <vector>
@@ -22,6 +24,31 @@ inline void DestroyHooks(std::vector<const pl_hook*>& hooks)
   for (auto* hook : hooks)
     pl_mpv_user_shader_destroy(&hook);
   hooks.clear();
+}
+
+inline pl_log ExternalBackendLog(std::atomic<unsigned>& messages)
+{
+  pl_log_params logging{};
+  logging.log_level = PL_LOG_WARN;
+  logging.log_priv = &messages;
+  logging.log_cb = [](void* priv, pl_log_level level, const char* message)
+  {
+    try
+    {
+      const std::string_view detail = message ? message : "";
+      // libplacebo logs shader source line-by-line with a leading line number.
+      if (detail.empty() || detail.starts_with('[') ||
+          static_cast<std::atomic<unsigned>*>(priv)->fetch_add(1, std::memory_order_relaxed) >= 8)
+        return;
+      const auto length = std::min<size_t>(detail.find_first_of("\r\n"), 768);
+      CLog::Log(LOGWARNING, "External upscaler backend level={}: {}",
+                static_cast<int>(level), detail.substr(0, length));
+    }
+    catch (...)
+    {
+    }
+  };
+  return pl_log_create(PL_API_VER, &logging);
 }
 
 inline bool LoadExternalHooks(pl_gpu gpu,

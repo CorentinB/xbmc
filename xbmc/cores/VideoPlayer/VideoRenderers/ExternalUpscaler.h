@@ -129,7 +129,9 @@ public:
     if (it != m_names.end())
       m_seen.set(static_cast<size_t>(it - m_names.begin()));
   }
-  bool AllExecuted() const { return !m_names.empty() && m_seen.count() == m_names.size(); }
+  size_t Seen() const { return m_seen.count(); }
+  size_t Expected() const { return m_names.size(); }
+  bool AllExecuted() const { return Expected() != 0 && Seen() == Expected(); }
 
 private:
   std::vector<std::string> m_names;

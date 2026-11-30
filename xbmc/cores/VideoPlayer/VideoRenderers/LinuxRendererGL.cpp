@@ -86,6 +86,8 @@ using namespace Shaders::GL;
 #ifdef HAVE_DVBRIDGE
 struct CLinuxRendererGL::ShaderUpscaler
 {
+  pl_log log{};
+  std::atomic<unsigned> backendMessages{};
   pl_opengl gl{};
   pl_renderer renderer{};
   std::vector<const pl_hook*> hooks;
@@ -102,21 +104,26 @@ struct CLinuxRendererGL::ShaderUpscaler
       pl_renderer_destroy(&renderer);
     if (gl)
       pl_opengl_destroy(&gl);
+    if (log)
+      pl_log_destroy(&log);
   }
 
   bool Load(int method, const std::optional<KODI::VIDEO::UPSCALER::ExternalRequest>& request)
   {
     preset = method;
     if (request)
+    {
       externalKey = request->key;
+      log = KODI::VIDEO::UPSCALER::ExternalBackendLog(backendMessages);
+    }
     pl_opengl_params context{};
     context.get_proc_addr = reinterpret_cast<pl_voidfunc_t (*)(const char*)>(eglGetProcAddress);
     context.egl_display = eglGetCurrentDisplay();
     context.egl_context = eglGetCurrentContext();
-    gl = pl_opengl_create(nullptr, &context);
+    gl = pl_opengl_create(log, &context);
     if (!gl)
       return false;
-    renderer = pl_renderer_create(nullptr, gl->gpu);
+    renderer = pl_renderer_create(log, gl->gpu);
     if (!renderer)
       return false;
     return request ? KODI::VIDEO::UPSCALER::LoadExternalHooks(gl->gpu, *request, hooks, externalPasses)
@@ -2932,9 +2939,9 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
       params.info_callback = ObserveExternalPasses;
       params.info_priv = &scaler.externalPasses;
     }
-    rendered = pl_render_image(scaler.renderer, &image, &output, &params);
+    const bool drawn = pl_render_image(scaler.renderer, &image, &output, &params);
     const auto errors = pl_renderer_get_errors(scaler.renderer);
-    rendered = rendered && !errors.errors && !errors.num_disabled_hooks &&
+    rendered = drawn && !errors.errors && !errors.num_disabled_hooks &&
                (!external || scaler.externalPasses.AllExecuted());
     if (rendered && external && !scaler.reported)
     {
@@ -2946,7 +2953,16 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
     if (!rendered)
     {
       m_shaderUpscaler->ready = false;
-      CLog::Log(LOGWARNING, "Video upscaler {} failed, using Kodi scaling", preset);
+      if (external)
+        CLog::Log(LOGWARNING, "Video upscaler {} failed, using Kodi scaling "
+                  "(drawn={}, errors={:#x}, disabled={}, passes={}/{}, source={}x{}, target={}x{}, "
+                  "raster={}x{}, signal={})",
+                  preset, drawn, static_cast<unsigned>(errors.errors), errors.num_disabled_hooks,
+                  scaler.externalPasses.Seen(), scaler.externalPasses.Expected(),
+                  request->key.sourceWidth, request->key.sourceHeight, request->key.targetWidth,
+                  request->key.targetHeight, width, height, request->key.signal);
+      else
+        CLog::Log(LOGWARNING, "Video upscaler {} failed, using Kodi scaling", preset);
     }
   }
   glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);

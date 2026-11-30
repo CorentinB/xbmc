@@ -68,8 +68,11 @@ TEST(TestExternalUpscaler, RequiresEveryDeclaredPassInCurrentRender)
   ASSERT_TRUE(passes.Load("//!DESC first\r\n//!DESC second\n"));
   passes.Record("ordinary scaling");
   passes.Record("first");
+  EXPECT_EQ(passes.Seen(), 1u);
+  EXPECT_EQ(passes.Expected(), 2u);
   EXPECT_FALSE(passes.AllExecuted());
   passes.Record("second");
+  EXPECT_EQ(passes.Seen(), 2u);
   EXPECT_TRUE(passes.AllExecuted());
   passes.Reset();
   EXPECT_FALSE(passes.AllExecuted());
