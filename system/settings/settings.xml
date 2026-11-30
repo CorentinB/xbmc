@@ -266,6 +266,10 @@
           <constraints><options><option label="40910">0</option><option label="40909">1</option><option label="40995">2</option></options></constraints>
           <control type="list" format="string" />
         </setting>
+        <setting id="dvbridge.resetsettings" type="action" label="41513" help="41514">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <control type="button" format="action" />
+        </setting>
       </group>
       <group id="1" label="14230">
         <setting id="videoplayer.autoplaynextitem" type="list[integer]" label="13433" help="36152">

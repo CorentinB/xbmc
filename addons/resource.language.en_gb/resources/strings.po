@@ -27098,3 +27098,23 @@ msgstr ""
 msgctxt "#41512"
 msgid "Choose native SDR or expand SDR to HDR10 (1000 nits) or Dolby Vision (600 nits)."
 msgstr ""
+
+msgctxt "#41513"
+msgid "Reset CB1 settings to defaults"
+msgstr ""
+
+msgctxt "#41514"
+msgid "Restore CB1 settings to their defaults while retaining your TV profile. Other Kodi settings are unchanged."
+msgstr ""
+
+msgctxt "#41515"
+msgid "Reset all CB1 settings to their defaults? Your TV profile will be kept."
+msgstr ""
+
+msgctxt "#41516"
+msgid "Stop playback before resetting CB1 settings."
+msgstr ""
+
+msgctxt "#41517"
+msgid "CB1 settings could not be reset."
+msgstr ""
