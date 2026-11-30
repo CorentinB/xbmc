@@ -8,6 +8,8 @@
 #include "application/ApplicationPlayer.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "GUIDialogNumeric.h"
+#include "GUIDialogOK.h"
+#include "GUIDialogYesNo.h"
 #include "guilib/GUIKeyboardFactory.h"
 #include "GUIDialogKaiToast.h"
 #include "GUIDialogSelect.h"
@@ -20,11 +22,13 @@
 #include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
+#include "settings/CB1SettingsReset.h"
 #include "settings/SettingConditions.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/lib/Setting.h"
 #include "settings/lib/SettingDefinitions.h"
+#include "settings/lib/SettingSection.h"
 #include "utils/StringUtils.h"
 #include "utils/log.h"
 #include "utils/JSONVariantParser.h"
@@ -39,6 +43,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -47,6 +53,47 @@ struct Choice { int output,method,label; };
 constexpr Choice dvChoices[]={{4,0,40913},{0,0,40812},
     {5,0,40914},
     {2,0,40814},{1,0,40822},{1,1,40823},{1,2,40922},{6,0,41130},{7,0,41221}};
+
+void ResetCB1Settings()
+{
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (player->IsPlaying())
+  {
+    CGUIDialogOK::ShowAndGetInput(CVariant{41513}, CVariant{41516});
+    return;
+  }
+  if (!CGUIDialogYesNo::ShowAndGetInput(CVariant{41513}, CVariant{41515}))
+    return;
+  // Playback can start while the confirmation is open.
+  if (player->IsPlaying())
+  {
+    CGUIDialogOK::ShowAndGetInput(CVariant{41513}, CVariant{41516});
+    return;
+  }
+
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  std::vector<std::pair<SettingPtr, std::string>> changed;
+  for (const auto& section : settings->GetSections())
+    for (const auto& category : section->GetCategories())
+      for (const auto& group : category->GetGroups())
+        for (const auto& setting : group->GetSettings())
+          if (!setting->IsReference() && !setting->IsDefault() &&
+              CB1::IsResettableSetting(setting->GetId(), setting->GetType()))
+            changed.emplace_back(setting, setting->ToString());
+
+  if (changed.empty())
+    return;
+  for (const auto& entry : changed)
+    entry.first->Reset();
+  if (std::ranges::all_of(changed, [](const auto& entry) { return entry.first->IsDefault(); }) &&
+      settings->Save())
+    return;
+
+  for (const auto& [setting, value] : changed)
+    if (!setting->FromString(value))
+      CLog::Log(LOGERROR, "Could not restore CB1 setting {}", setting->GetId());
+  CGUIDialogOK::ShowAndGetInput(CVariant{41513}, CVariant{41517});
+}
 }
 
 CDVPlaybackModes& CDVPlaybackModes::GetInstance()
@@ -614,6 +661,7 @@ void CDVPlaybackModes::OnSettingAction(const std::shared_ptr<const CSetting>& se
   else if (setting && setting->GetId()=="dvbridge.playback") ShowMenu(true);
   else if (setting && setting->GetId()=="dvbridge.lldvformat") ShowLldvFormatMenu();
   else if (setting && setting->GetId()=="dvbridge.sdrgamut") ShowSDRGamutMenu();
+  else if (setting && setting->GetId()=="dvbridge.resetsettings") ResetCB1Settings();
 }
 
 
