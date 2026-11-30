@@ -415,6 +415,15 @@ void CSettings::InitializeControls()
 
 void CSettings::InitializeDefaults()
 {
+#ifdef HAVE_DVBRIDGE
+  using namespace KODI::VIDEO::UPSCALER;
+  if (!ExternalLabel(EXTERNAL_LAST).empty())
+  {
+    for (const auto* id : {AT_LEAST_1080P, BELOW_1080P})
+      if (const auto setting = GetSettingsManager()->GetSetting(id))
+        std::static_pointer_cast<CSettingInt>(setting)->SetDefault(EXTERNAL_LAST);
+  }
+#endif
   // set some default values if necessary
 #if defined(TARGET_WINDOWS)
   // We prefer a fake fullscreen mode (window covering the screen rather than dedicated fullscreen)
@@ -683,7 +692,8 @@ void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
                                       IntegerSettingOptions& options,
                                       int& current)
 {
-  constexpr int methods[] = {KODI_DEFAULT, VS_SCALINGMETHOD_AUTO, VS_SCALINGMETHOD_NEAREST,
+  constexpr int methods[] = {KODI_DEFAULT, EXTERNAL_FIRST, EXTERNAL_LAST,
+                             VS_SCALINGMETHOD_AUTO, VS_SCALINGMETHOD_NEAREST,
                              VS_SCALINGMETHOD_LINEAR, VS_SCALINGMETHOD_CUBIC_B_SPLINE,
                              VS_SCALINGMETHOD_CUBIC_MITCHELL, VS_SCALINGMETHOD_CUBIC_CATMULL,
                              VS_SCALINGMETHOD_CUBIC_0_075, VS_SCALINGMETHOD_CUBIC_0_1,
@@ -691,7 +701,7 @@ void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
                              VS_SCALINGMETHOD_LANCZOS3, VS_SCALINGMETHOD_SPLINE36_FAST,
                              VS_SCALINGMETHOD_SPLINE36, VS_SCALINGMETHOD_FSR1,
                              VS_SCALINGMETHOD_FSR1_RCAS, VS_SCALINGMETHOD_FSRCNNX,
-                             VS_SCALINGMETHOD_ANIME4K, EXTERNAL_FIRST, EXTERNAL_LAST};
+                             VS_SCALINGMETHOD_ANIME4K};
   bool available = false;
   for (const int method : methods)
   {

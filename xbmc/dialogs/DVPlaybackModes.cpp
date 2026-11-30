@@ -69,12 +69,10 @@ int UpscalerUnavailable(int method, const VideoStreamInfo& stream,
     return 41521;
   if (method == KODI_DEFAULT)
     return 0;
+  // CB1 fits its processed picture through the shared spatial stage.
+  // The actual representation is supplied by the renderer, not its circuit name.
   if (video.output.flags)
-  {
-    if (SupportsCB1Route(method, video.output.effective == DVBRIDGE_MODE_MASTER_REFERENCE))
-      return 0;
-    return UsesExternalHooks(method) ? 41522 : 41523;
-  }
+    return 0;
   if (!UsesShaderHooks(method))
     return player.Supports(static_cast<ESCALINGMETHOD>(method)) ? 0 : 41525;
   // The ordinary shader render path still checks the actual textures, frame
@@ -91,7 +89,7 @@ int UpscalerUnavailable(int method, const VideoStreamInfo& stream,
   }
   else if (dst.Width() <= 1.3f * src.Width() || dst.Height() <= 1.3f * src.Height())
     return 41524;
-  if (video.sourceBits && (hdr ? video.sourceBits != 10 :
+  if (video.sourceBits && (hdr ? (video.sourceBits != 10 && !(hlg && video.sourceBits == 8)) :
       (video.sourceBits != 8 && video.sourceBits != 10)))
     return 41527;
   if (video.tags.transfer >= 0 &&

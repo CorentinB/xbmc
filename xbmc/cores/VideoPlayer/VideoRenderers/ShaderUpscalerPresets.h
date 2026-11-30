@@ -72,6 +72,67 @@ inline bool LoadExternalHooks(pl_gpu gpu,
   return true;
 }
 
+// Present a model's nominal code range in floating storage. Keep the
+// existing transfer function and primaries; this is not a tone map. Separate
+// luma and chroma textures let libplacebo execute actual LUMA_INPUT hooks.
+inline bool AdaptExternalInput(pl_gpu gpu, pl_renderer renderer, std::array<pl_tex, 2>& textures,
+                               const pl_frame& source, int signal, pl_frame& adapted)
+{
+  if (source.num_planes < 1 || !source.planes[0].texture)
+    return false;
+  const int width = source.planes[0].texture->params.w;
+  const int height = source.planes[0].texture->params.h;
+  for (int i = 0; i < 2; ++i)
+  {
+    const auto format = pl_find_fmt(gpu, PL_FMT_FLOAT, i + 1, 32, 32,
+        static_cast<pl_fmt_caps>(PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_SAMPLEABLE));
+    pl_tex_params storage{};
+    storage.w = width;
+    storage.h = height;
+    storage.format = format;
+    storage.sampleable = storage.renderable = true;
+    if (!format || !pl_tex_recreate(gpu, &textures[i], &storage))
+      return false;
+  }
+
+  auto full = source;
+  full.crop = {0, 0, static_cast<float>(width), static_cast<float>(height)};
+  pl_frame encoded{};
+  encoded.num_planes = 2;
+  for (int i = 0; i < 2; ++i)
+  {
+    encoded.planes[i].texture = textures[i];
+    encoded.planes[i].components = i + 1;
+    encoded.planes[i].component_mapping[0] = i;
+    if (i)
+      encoded.planes[i].component_mapping[1] = 2;
+  }
+  encoded.repr.sys = source.color.primaries == PL_COLOR_PRIM_BT_2020 ?
+      PL_COLOR_SYSTEM_BT_2020_NC : PL_COLOR_SYSTEM_BT_709;
+  encoded.repr.levels = PL_COLOR_LEVELS_LIMITED;
+  encoded.repr.bits.sample_depth = signal ? 16 : 8;
+  encoded.repr.bits.color_depth = signal ? 10 : 8;
+  encoded.repr.bits.bit_shift = signal ? 6 : 0;
+  encoded.color = source.color;
+  encoded.crop = full.crop;
+
+  auto params = pl_render_default_params;
+  params.min_fbo_precision = 32;
+  params.dither_params = nullptr;
+  params.peak_detect_params = nullptr;
+  params.sigmoid_params = nullptr;
+  params.disable_linear_scaling = true;
+  params.skip_caching_single_frame = true;
+  params.cb1_nearest_identity = true;
+  const bool drawn = pl_render_image(renderer, &full, &encoded, &params);
+  const auto errors = pl_renderer_get_errors(renderer);
+  if (!drawn || errors.errors || errors.num_disabled_hooks)
+    return false;
+  adapted = encoded;
+  adapted.crop = source.crop;
+  return true;
+}
+
 inline void ObserveExternalPasses(void* priv, const pl_render_info* info)
 {
   if (!info || !info->pass || !info->pass->shader)

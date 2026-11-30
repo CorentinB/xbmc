@@ -80,6 +80,7 @@ struct CLinuxRendererGLES::ShaderUpscaler
   bool ready{};
   std::optional<KODI::VIDEO::UPSCALER::ExternalKey> externalKey;
   KODI::VIDEO::UPSCALER::ExternalPasses externalPasses;
+  std::array<pl_tex, 2> adaptedInput{};
   bool reported{};
 
   ~ShaderUpscaler()
@@ -88,7 +89,11 @@ struct CLinuxRendererGLES::ShaderUpscaler
     if (renderer)
       pl_renderer_destroy(&renderer);
     if (gl)
+    {
+      for (auto& texture : adaptedInput)
+        pl_tex_destroy(gl->gpu, &texture);
       pl_opengl_destroy(&gl);
+    }
     if (log)
       pl_log_destroy(&log);
   }
@@ -1830,7 +1835,8 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
                       buf.m_srcColTransfer == AVCOL_TRC_UNSPECIFIED);
   const bool supportedColor = hdr ?
       ((pq || hlg) && buf.m_srcPrimaries == AVCOL_PRI_BT2020 &&
-       buf.m_srcColSpace == AVCOL_SPC_BT2020_NCL && buf.m_srcBits == 10) :
+       buf.m_srcColSpace == AVCOL_SPC_BT2020_NCL &&
+       (buf.m_srcBits == 10 || (hlg && buf.m_srcBits == 8))) :
       (bt709 && (buf.m_srcBits == 8 || buf.m_srcBits == 10));
   if (m_currentField != FIELD_FULL || m_renderOrientation || m_toneMap ||
       m_textureTarget != GL_TEXTURE_2D || !supportedColor ||
@@ -1838,7 +1844,8 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
       glIsEnabled(GL_BLEND))
     return false;
 
-  // Only the validated limited-range SDR8 and PQ10 domains are admitted.
+  // The original limited-range model path remains direct; other domains
+  // are adapted in floating storage before the spatial pass.
   const int externalSignal = ExternalSignal(hdr, pq, hlg, buf.m_srcFullRange, buf.m_srcBits);
   if (external && !ExternalSupportsSignal(preset, externalSignal))
     return false;
@@ -1964,7 +1971,13 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
       params.info_callback = ObserveExternalPasses;
       params.info_priv = &scaler.externalPasses;
     }
-    const bool drawn = pl_render_image(scaler.renderer, &image, &output, &params);
+    struct pl_frame adapted{};
+    const bool needsAdapter = external &&
+        ExternalNeedsAdapter(hdr, hlg, buf.m_srcFullRange, buf.m_srcBits);
+    const bool prepared = !needsAdapter ||
+        AdaptExternalInput(gpu, scaler.renderer, scaler.adaptedInput, image, externalSignal, adapted);
+    const bool drawn = prepared &&
+        pl_render_image(scaler.renderer, needsAdapter ? &adapted : &image, &output, &params);
     const auto errors = pl_renderer_get_errors(scaler.renderer);
     rendered = drawn && !errors.errors && !errors.num_disabled_hooks &&
                (!external || scaler.externalPasses.AllExecuted());
