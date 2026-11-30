@@ -617,7 +617,9 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
     else if (mode)
     {
       const bool dv=mode==1 || mode==4 || mode==5;
-      if (guided && hdr10Menu && !(pendingHDR10Plus || (caps.sourceKnown && caps.isHDR10Plus)))
+      if (caps.hdr10AIMemoryLimited && (hdr10Source || hlgSource) && dv)
+        reason=DVBRIDGE::OutputReason::InsufficientAIMemory;
+      else if (guided && hdr10Menu && !(pendingHDR10Plus || (caps.sourceKnown && caps.isHDR10Plus)))
         reason=DVBRIDGE::OutputReason::SourceIneligible;
       else if (hdr10Source && (nativeHDR10Plus || caps.hdr10PlusSource) && !guided && mode!=7)
         reason=DVBRIDGE::OutputReason::SourceIneligible;

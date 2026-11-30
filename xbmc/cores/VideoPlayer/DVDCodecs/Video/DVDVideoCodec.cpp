@@ -55,6 +55,7 @@ void VideoPicture::Reset()
   doviSourceInfo = {};
   doviSourceBinding = {};
   sdrExpansionBlocked = false;
+  hdr10AIMemoryLimited = false;
   doviSourcePts = doviPairPts = AV_NOPTS_VALUE;
 #ifdef HAVE_DVBRIDGE
   doviEnhancement.reset();

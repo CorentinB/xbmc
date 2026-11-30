@@ -2289,6 +2289,7 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLContext::GetDVOutputCapabilities(
   }
   if (!picture) return caps;
   caps.sourceKnown = true;
+  caps.hdr10AIMemoryLimited = picture->hdr10AIMemoryLimited;
   caps.stereoSource = !picture->stereoMode.empty();
   caps.isSDR = DVBRIDGE::IsSDRExpansionSource(*picture);
   if (caps.isSDR && picture->stereoMode == "mono") caps.stereoSource = false;
@@ -2543,7 +2544,8 @@ bool CWinSystemGbmGLContext::PrepareHDR10AIQueue(const VideoPicture& picture,
     const bool failed=caps.sourceKnown && !caps.stereoSource && (caps.isHDR10 || caps.isHLG) &&
         preferences.hdr10Source!=DVBRIDGE::HDR10SourceMode::Native &&
         requested.reason!=DVBRIDGE::OutputReason::None &&
-        requested.reason!=DVBRIDGE::OutputReason::ProcessingPending;
+        requested.reason!=DVBRIDGE::OutputReason::ProcessingPending &&
+        requested.reason!=DVBRIDGE::OutputReason::InsufficientAIMemory;
     {
       std::lock_guard lock(m_dvCapabilityMutex);
       m_aiActive=m_aiReady=false;
@@ -3529,6 +3531,7 @@ bool CWinSystemGbmGLContext::PrepareDVOutputFrame(const VideoPicture& picture)
   const auto capabilities = GetDVOutputCapabilities(&picture, preferences);
 #ifdef CB1_HAS_HDR10_AI
   if (((!capabilities.isHDR10 && !capabilities.isHLG) ||
+       capabilities.hdr10AIMemoryLimited ||
        preferences.hdr10Source==DVBRIDGE::HDR10SourceMode::Native ||
        preferences.hdr10Source==DVBRIDGE::HDR10SourceMode::SDR) &&
       m_dvContext && !m_dvContext->StopHDR10AI()) return deferred("output-await-ai-retirement");
@@ -3600,10 +3603,13 @@ bool CWinSystemGbmGLContext::PrepareDVOutputFrame(const VideoPicture& picture)
   const bool requestedCircuit=capabilities.isDV ? preferences.output!=DVBRIDGE::OutputMode::Disabled :
       (capabilities.isHDR10 || capabilities.isHLG) &&
       preferences.hdr10Source!=DVBRIDGE::HDR10SourceMode::Native;
+  if (m_dvSelection.reason == DVBRIDGE::OutputReason::InsufficientAIMemory)
+    DVBRIDGE::PlaybackNotification::ReportAIMemoryFallback();
   if (capabilities.sourceKnown && !capabilities.stereoSource && requestedCircuit &&
       m_dvSelection.route==DVBRIDGE::OutputRoute::Vanilla &&
       m_dvSelection.reason!=DVBRIDGE::OutputReason::None &&
       m_dvSelection.reason!=DVBRIDGE::OutputReason::ProcessingPending &&
+      m_dvSelection.reason!=DVBRIDGE::OutputReason::InsufficientAIMemory &&
       (preferences.hdr10TransportFallback || !(source.el && !picture.doviEnhancement)))
   {
     std::lock_guard lock(m_dvCapabilityMutex);

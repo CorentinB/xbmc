@@ -93,6 +93,7 @@ public:
   DVBRIDGE::SourceInfo doviSourceInfo{};
   DVBRIDGE::SourceBinding doviSourceBinding{};
   bool sdrExpansionBlocked{};
+  bool hdr10AIMemoryLimited{};
   int64_t doviSourcePts = AV_NOPTS_VALUE;
   int64_t doviPairPts = AV_NOPTS_VALUE; // Authored BL time in the current FEL epoch.
 #ifdef HAVE_DVBRIDGE

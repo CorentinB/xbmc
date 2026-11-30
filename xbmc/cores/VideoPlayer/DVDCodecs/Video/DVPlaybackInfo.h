@@ -13,7 +13,7 @@ namespace DVBRIDGE
 enum class OutputReason { None, NoDVTransport, NoHDR10Transport,
   NoGPUProcessing, SourceIneligible, TVProfileRequired, ActivationFailed, RestoreFailed,
   NoHDR10PlusTransport, SDRTargetInvalid, ProcessingPending, NoPlayerLedTransport, HDR10LinkDepthTooLow,
-  TVLedModeRejected };
+  TVLedModeRejected, InsufficientAIMemory };
 struct ModeAdmission { bool usable{}; OutputReason reason{OutputReason::None}; };
 struct OutputCapabilities
 {
@@ -23,6 +23,7 @@ struct OutputCapabilities
   std::array<ModeAdmission, 9> processing{};
   bool isHLG{}; // Plain HLG only: Dolby Vision RPU/configuration takes precedence.
   bool isHDR10{};
+  bool hdr10AIMemoryLimited{};
   bool hdr10PlusSource{}; // Native source classification, independent of metadata admission.
   bool isHDR10Plus{}; // Selected decoded picture, not receiver HDR10+ transport.
   std::array<ModeAdmission, 9> hdr10Processing{};
@@ -58,7 +59,8 @@ struct CDVPlaybackInfo
   static constexpr int PlayerLedMode = 9;
   inline static std::atomic<unsigned> presented{0};
   static int ReasonLabel(DVBRIDGE::OutputReason reason)
-  { return reason == DVBRIDGE::OutputReason::TVLedModeRejected ? 41345 :
+  { return reason == DVBRIDGE::OutputReason::InsufficientAIMemory ? 41528 :
+      reason == DVBRIDGE::OutputReason::TVLedModeRejected ? 41345 :
       reason == DVBRIDGE::OutputReason::HDR10LinkDepthTooLow ? 41223 :
       reason == DVBRIDGE::OutputReason::NoPlayerLedTransport ? 41222 :
       reason == DVBRIDGE::OutputReason::ProcessingPending ? 41142 :
@@ -71,6 +73,7 @@ struct CDVPlaybackInfo
     switch(reason)
     {
       case DVBRIDGE::OutputReason::NoPlayerLedTransport: return "no-player-led-transport";
+      case DVBRIDGE::OutputReason::InsufficientAIMemory: return "insufficient-ai-memory";
       case DVBRIDGE::OutputReason::NoDVTransport: return "no-dv-transport";
       case DVBRIDGE::OutputReason::NoHDR10Transport: return "no-hdr10-transport";
       case DVBRIDGE::OutputReason::HDR10LinkDepthTooLow: return "hdr10-link-depth-too-low";
