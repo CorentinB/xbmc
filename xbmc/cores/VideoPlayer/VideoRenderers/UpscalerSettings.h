@@ -68,10 +68,10 @@ constexpr ShaderSourceLayout ShaderSource(bool hdr, int bits, bool planar, bool 
     return {};
   // The existing HDR path uses the legacy shader formats. SDR 10-bit needs
   // explicit knowledge of how the source samples are stored.
-  if (hdr)
-    return {planar ? 3u : semiplanar ? 2u : 0u, 16, planar ? 0u : 6u};
   if (planar10)
     return {3, 16, 0};
+  if (hdr)
+    return {planar ? 3u : semiplanar ? 2u : 0u, 16, planar ? 0u : 6u};
   if (semiplanar && p010)
     return {2, 16, 6};
   return {};

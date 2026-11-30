@@ -8,17 +8,93 @@
 extern "C"
 {
 #include <libplacebo/renderer.h>
+#include <libavutil/pixfmt.h>
 #include <libplacebo/shaders/custom.h>
 }
 
 #include <array>
 #include <atomic>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <vector>
 
 namespace KODI::VIDEO::UPSCALER
 {
+struct NativeSpatialSource
+{
+  pl_color_system system;
+  pl_color_space color;
+};
+
+// Interpret the source as the existing renderer does, rather than restricting
+// a spatial filter to one colour space or inventing a new output format.
+inline std::optional<NativeSpatialSource> GetNativeSpatialSource(
+    bool hdr, int bits, AVColorSpace matrix, AVColorPrimaries primaries, AVColorTransferCharacteristic transfer)
+{
+  const bool pq = transfer == AVCOL_TRC_SMPTE2084;
+  const bool hlg = transfer == AVCOL_TRC_ARIB_STD_B67;
+  if (hdr)
+  {
+    if ((!pq && !hlg) || (bits != 10 && !(hlg && bits == 8)) ||
+        primaries != AVCOL_PRI_BT2020 || matrix != AVCOL_SPC_BT2020_NCL)
+      return {};
+    NativeSpatialSource source{PL_COLOR_SYSTEM_BT_2020_NC, pl_color_space_hdr10};
+    if (hlg)
+      source.color.transfer = PL_COLOR_TRC_HLG;
+    return source;
+  }
+  if (bits != 8 && bits != 10)
+    return {};
+  NativeSpatialSource source{PL_COLOR_SYSTEM_BT_709, pl_color_space_bt709};
+  switch (matrix)
+  {
+    case AVCOL_SPC_UNSPECIFIED:
+    case AVCOL_SPC_BT709: break;
+    case AVCOL_SPC_SMPTE170M:
+    case AVCOL_SPC_BT470BG: source.system = PL_COLOR_SYSTEM_BT_601; break;
+    case AVCOL_SPC_BT2020_NCL: source.system = PL_COLOR_SYSTEM_BT_2020_NC; break;
+    default: return {};
+  }
+  switch (primaries)
+  {
+    case AVCOL_PRI_UNSPECIFIED:
+    case AVCOL_PRI_BT709: break;
+    case AVCOL_PRI_SMPTE170M: source.color.primaries = PL_COLOR_PRIM_BT_601_525; break;
+    case AVCOL_PRI_BT470BG: source.color.primaries = PL_COLOR_PRIM_BT_601_625; break;
+    case AVCOL_PRI_BT2020: source.color.primaries = PL_COLOR_PRIM_BT_2020; break;
+    default: return {};
+  }
+  switch (transfer)
+  {
+    case AVCOL_TRC_UNSPECIFIED:
+    case AVCOL_TRC_BT709:
+    case AVCOL_TRC_SMPTE170M:
+    case AVCOL_TRC_BT2020_10:
+    case AVCOL_TRC_BT2020_12: break;
+    case AVCOL_TRC_GAMMA22: source.color.transfer = PL_COLOR_TRC_GAMMA22; break;
+    case AVCOL_TRC_GAMMA28: source.color.transfer = PL_COLOR_TRC_GAMMA28; break;
+    case AVCOL_TRC_IEC61966_2_1: source.color.transfer = PL_COLOR_TRC_SRGB; break;
+    default: return {};
+  }
+  return source;
+}
+
+inline pl_color_space NativeSpatialOutput(const NativeSpatialSource& source, bool hdr, bool sdrBT2020)
+{
+  auto color = source.color;
+  if (!hdr)
+    color.primaries = sdrBT2020 ? PL_COLOR_PRIM_BT_2020 : PL_COLOR_PRIM_BT_709;
+  return color;
+}
+
+constexpr bool NativeSpatialTarget8(bool hdr, bool hlg, int sourceBits)
+{
+  // Preserve the established native HLG 8-bit path; never admit PQ into an
+  // 8-bit target or lower the existing precision of 10-bit HLG.
+  return !hdr || (hlg && sourceBits == 8);
+}
+
 inline void DestroyHooks(std::vector<const pl_hook*>& hooks)
 {
   for (auto* hook : hooks)

@@ -2803,19 +2803,10 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
   const bool hdr = m_passthroughHDR;
   const bool pq = buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084;
   const bool hlg = buf.m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67;
-  const bool bt709 = (buf.m_srcColSpace == AVCOL_SPC_BT709 ||
-                      buf.m_srcColSpace == AVCOL_SPC_UNSPECIFIED) &&
-                     (buf.m_srcPrimaries == AVCOL_PRI_BT709 ||
-                      buf.m_srcPrimaries == AVCOL_PRI_UNSPECIFIED) &&
-                     (buf.m_srcColTransfer == AVCOL_TRC_BT709 ||
-                      buf.m_srcColTransfer == AVCOL_TRC_UNSPECIFIED);
-  const bool supportedColor = hdr ?
-      ((pq || hlg) && buf.m_srcPrimaries == AVCOL_PRI_BT2020 &&
-       buf.m_srcColSpace == AVCOL_SPC_BT2020_NCL &&
-       (buf.m_srcBits == 10 || (hlg && buf.m_srcBits == 8))) :
-      (bt709 && (buf.m_srcBits == 8 || buf.m_srcBits == 10));
+  const auto sourceColor = GetNativeSpatialSource(hdr, buf.m_srcBits, buf.m_srcColSpace,
+                                                  buf.m_srcPrimaries, buf.m_srcColTransfer);
   if (m_currentField != FIELD_FULL || m_renderOrientation || m_toneMap ||
-      m_textureTarget != GL_TEXTURE_2D || !supportedColor ||
+      m_textureTarget != GL_TEXTURE_2D || !sourceColor ||
       m_videoSettings.m_Brightness != 50.f || m_videoSettings.m_Contrast != 50.f ||
       glIsEnabled(GL_BLEND))
     return false;
@@ -2872,11 +2863,9 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
   const pl_gpu gpu = scaler.gl->gpu;
   struct pl_frame image{};
   image.num_planes = sourceLayout.planes;
-  image.repr.sys = hdr ? PL_COLOR_SYSTEM_BT_2020_NC : PL_COLOR_SYSTEM_BT_709;
+  image.repr.sys = sourceColor->system;
   image.repr.levels = buf.m_srcFullRange ? PL_COLOR_LEVELS_FULL : PL_COLOR_LEVELS_LIMITED;
-  image.color = hdr ? pl_color_space_hdr10 : pl_color_space_bt709;
-  if (hlg)
-    image.color.transfer = PL_COLOR_TRC_HLG;
+  image.color = sourceColor->color;
   if (sourceLayout.sampleDepth == 16)
   {
     image.repr.bits.sample_depth = sourceLayout.sampleDepth;
@@ -2915,7 +2904,7 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
   targetParams.framebuffer = framebuffer;
   targetParams.width = width;
   targetParams.height = height;
-  targetParams.iformat = redBits == 8 && !hdr ? GL_RGBA8 :
+  targetParams.iformat = redBits == 8 && NativeSpatialTarget8(hdr, hlg, buf.m_srcBits) ? GL_RGBA8 :
       redBits == 10 ? GL_RGB10_A2 : redBits == 16 ? GL_RGBA16F : 0;
   const pl_tex target = !viewport[0] && !viewport[1] && targetParams.iformat
       ? pl_opengl_wrap(gpu, &targetParams) : nullptr;
@@ -2928,9 +2917,8 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
     output.planes[0].component_mapping[i] = i;
   output.repr = pl_color_repr_rgb;
   output.repr.levels = m_fullRange ? PL_COLOR_LEVELS_FULL : PL_COLOR_LEVELS_LIMITED;
-  output.color = image.color;
-  if (!hdr && CServiceBroker::GetWinSystem()->UsesNativeSDRBT2020())
-    output.color.primaries = PL_COLOR_PRIM_BT_2020;
+  output.color = NativeSpatialOutput(*sourceColor, hdr,
+                                     CServiceBroker::GetWinSystem()->UsesNativeSDRBT2020());
   output.crop = {dst.x1, dst.y1, dst.x2, dst.y2};
   const GLboolean scissorEnabled = glIsEnabled(GL_SCISSOR_TEST);
   GLint scissor[4];
