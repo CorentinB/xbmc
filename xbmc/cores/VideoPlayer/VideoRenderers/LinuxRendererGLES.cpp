@@ -105,9 +105,18 @@ struct CLinuxRendererGLES::ShaderUpscaler
     context.get_proc_addr = reinterpret_cast<pl_voidfunc_t (*)(const char*)>(eglGetProcAddress);
     context.egl_display = eglGetCurrentDisplay();
     context.egl_context = eglGetCurrentContext();
-    gl = pl_opengl_create(log, &context);
+    gl = request ? pl_opengl_create_with_gles_compute(log, &context)
+                 : pl_opengl_create(log, &context);
     if (!gl)
       return false;
+    if (request)
+    {
+      const auto gpu = gl->gpu;
+      CLog::Log(LOGDEBUG, "External upscaler graphics: GLSL={} GLES={} compute={} threads={} "
+                "max_texture={} max_ssbo={}", gpu->glsl.version, gpu->glsl.gles,
+                gpu->glsl.compute, gpu->glsl.max_group_threads, gpu->limits.max_tex_2d_dim,
+                gpu->limits.max_ssbo_size);
+    }
     renderer = pl_renderer_create(log, gl->gpu);
     if (!renderer)
       return false;
