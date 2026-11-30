@@ -1,0 +1,82 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
+
+#include <gtest/gtest.h>
+
+using namespace KODI::VIDEO::UPSCALER;
+
+TEST(TestExternalUpscaler, UsesTextureAndVideoRectNotRaster)
+{
+  const auto request = ExternalRequest::Create(23, 0, 2048, 1088, {0, 0, 1920, 1080},
+                                               {0, 10.6f, 3840, 2150.2f}, 3840, 2160);
+  ASSERT_TRUE(request);
+  EXPECT_EQ(request->key.sourceWidth, 2048);
+  EXPECT_EQ(request->key.sourceHeight, 1088);
+  EXPECT_EQ(request->key.targetWidth, 3840);
+  EXPECT_EQ(request->key.targetHeight, 2139); // libplacebo rounds endpoints independently
+}
+
+TEST(TestExternalUpscaler, NativeAndDownscaleNeverRequestModel)
+{
+  EXPECT_FALSE(ExternalRequest::Create(23, 0, 1920, 1080, {0, 0, 1920, 1080},
+                                       {0, 0, 1920, 1080}, 1920, 1080));
+  EXPECT_FALSE(ExternalRequest::Create(24, 1, 3840, 2160, {0, 0, 3840, 2160},
+                                       {0, 0, 1920, 1080}, 1920, 1080));
+  EXPECT_TRUE(ExternalRequest::Create(23, 0, 1920, 1080, {0, 0, 1920, 1080},
+                                      {0, 0, 2048, 1080}, 2048, 1080));
+}
+
+TEST(TestExternalUpscaler, ViewportCropDoesNotRekeySameGeometry)
+{
+  const auto first = ExternalRequest::Create(23, 1, 1920, 1080, {0, 0, 1800, 1000},
+                                             {0, 0, 3840, 2160}, 3840, 2160);
+  const auto second = ExternalRequest::Create(23, 1, 1920, 1080, {120, 80, 1920, 1080},
+                                              {0, 0, 3840, 2160}, 3840, 2160);
+  ASSERT_TRUE(first && second);
+  EXPECT_EQ(first->key, second->key);
+  EXPECT_NE(first->crop, second->crop);
+  const auto visible = ExternalRequest::Create(23, 0, 1920, 1080, {0, 0, 1920, 1080},
+                                               {-1920, 0, 1920, 2160}, 3840, 2160);
+  ASSERT_TRUE(visible);
+  EXPECT_EQ(visible->key.targetWidth, 1920);
+  EXPECT_EQ(visible->crop, (std::array<int, 4>{960, 0, 960, 1080}));
+}
+
+TEST(TestExternalUpscaler, UnknownProfileSignalAndInvalidGeometryRejected)
+{
+  EXPECT_FALSE(ExternalRequest::Create(22, 0, 1920, 1080, {0, 0, 1920, 1080},
+                                       {0, 0, 3840, 2160}, 3840, 2160));
+  EXPECT_FALSE(ExternalRequest::Create(23, 2, 1920, 1080, {0, 0, 1920, 1080},
+                                       {0, 0, 3840, 2160}, 3840, 2160));
+  EXPECT_FALSE(ExternalRequest::Create(23, 1, 1920, 1080, {0, 0, 1920, 1200},
+                                       {0, 0, 3840, 2160}, 3840, 2160));
+}
+
+TEST(TestExternalUpscaler, OnlyValidatedSignalAndRange)
+{
+  EXPECT_EQ(ExternalSignal(false, false, false, false, 8), 0);
+  EXPECT_EQ(ExternalSignal(true, true, false, false, 10), 1);
+  EXPECT_EQ(ExternalSignal(true, false, true, false, 10), -1);
+  EXPECT_EQ(ExternalSignal(true, true, false, true, 10), -1);
+  EXPECT_EQ(ExternalSignal(false, false, false, true, 8), -1);
+  EXPECT_EQ(ExternalSignal(false, false, false, false, 10), -1);
+}
+
+TEST(TestExternalUpscaler, RequiresEveryDeclaredPassInCurrentRender)
+{
+  ExternalPasses passes;
+  ASSERT_TRUE(passes.Load("//!DESC first\r\n//!DESC second\n"));
+  passes.Record("ordinary scaling");
+  passes.Record("first");
+  EXPECT_EQ(passes.Seen(), 1u);
+  EXPECT_EQ(passes.Expected(), 2u);
+  EXPECT_FALSE(passes.AllExecuted());
+  passes.Record("second");
+  EXPECT_EQ(passes.Seen(), 2u);
+  EXPECT_TRUE(passes.AllExecuted());
+  passes.Reset();
+  EXPECT_FALSE(passes.AllExecuted());
+  EXPECT_FALSE(passes.Load("//!DESC duplicate\n//!DESC duplicate\n"));
+  EXPECT_FALSE(passes.Load("//!DESC  \n"));
+  EXPECT_FALSE(passes.Load("no pass declarations"));
+}

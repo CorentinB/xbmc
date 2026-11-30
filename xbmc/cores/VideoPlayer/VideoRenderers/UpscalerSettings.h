@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
+#include "ExternalUpscaler.h"
 #include "cores/VideoSettings.h"
+#include "settings/lib/SettingDefinitions.h"
 
 #include <string>
 
@@ -10,6 +12,8 @@ namespace KODI::VIDEO::UPSCALER
 inline constexpr auto AT_LEAST_1080P = "videoplayer.upscaler1080pandabove";
 inline constexpr auto BELOW_1080P = "videoplayer.upscalerbelow1080p";
 inline constexpr int KODI_DEFAULT = -1;
+static_assert(VS_SCALINGMETHOD_EXTERNAL_1 == EXTERNAL_FIRST &&
+              VS_SCALINGMETHOD_EXTERNAL_2 == EXTERNAL_LAST);
 
 constexpr int Select(int method, int kodi)
 {
@@ -28,6 +32,10 @@ constexpr bool IsAtLeast1080p(unsigned int width, unsigned int height)
 }
 
 int Get(unsigned int sourceWidth, unsigned int sourceHeight, int kodi);
+std::string Name(int method);
+void FillOptions(const std::shared_ptr<const CSetting>& setting,
+                 IntegerSettingOptions& options,
+                 int& current);
 constexpr bool UsesFSR1(int method)
 {
   return method == VS_SCALINGMETHOD_FSR1 || method == VS_SCALINGMETHOD_FSR1_RCAS;
@@ -35,7 +43,8 @@ constexpr bool UsesFSR1(int method)
 
 constexpr bool UsesShaderHooks(int method)
 {
-  return method == VS_SCALINGMETHOD_FSRCNNX || method == VS_SCALINGMETHOD_ANIME4K;
+  return method == VS_SCALINGMETHOD_FSRCNNX || method == VS_SCALINGMETHOD_ANIME4K ||
+         UsesExternalHooks(method);
 }
 
 struct ShaderSourceLayout
