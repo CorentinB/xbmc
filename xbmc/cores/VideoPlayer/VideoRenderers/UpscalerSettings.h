@@ -32,6 +32,11 @@ constexpr bool IsAtLeast1080p(unsigned int width, unsigned int height)
 }
 
 int Get(unsigned int sourceWidth, unsigned int sourceHeight, int kodi);
+int Requested(unsigned int sourceWidth, unsigned int sourceHeight);
+uint64_t BeginPlayback();
+void EndPlayback(uint64_t token);
+uint64_t PlaybackToken();
+bool SetPlaybackMethod(uint64_t token, int method);
 std::string Name(int method);
 void FillOptions(const std::shared_ptr<const CSetting>& setting,
                  IntegerSettingOptions& options,
@@ -45,6 +50,14 @@ constexpr bool UsesShaderHooks(int method)
 {
   return method == VS_SCALINGMETHOD_FSRCNNX || method == VS_SCALINGMETHOD_ANIME4K ||
          UsesExternalHooks(method);
+}
+
+// Match the actual CB1 spatial stage. Optional external hooks only admit
+// ordinary SDR/HDR10; RCAS and bundled CNNs use the Master Reference stage.
+constexpr bool SupportsCB1Route(int method, bool masterReference)
+{
+  return !UsesExternalHooks(method) &&
+      (masterReference || (method != VS_SCALINGMETHOD_FSR1_RCAS && !UsesShaderHooks(method)));
 }
 
 struct ShaderSourceLayout

@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #define CONTROL_HEADING         1
 #define CONTROL_NUMBER_OF_ITEMS 2
@@ -81,6 +82,12 @@ std::unique_ptr<TiXmlElement> CGUIDialogSelect::Prepare(
 bool CGUIDialogSelect::OnAction(const CAction& action)
 {
 #ifdef HAVE_DVBRIDGE
+  if (m_cb1OtherItems && GetProperty("CB1.PlaybackModes").asBoolean() &&
+      (action.GetID() == ACTION_MOVE_LEFT || action.GetID() == ACTION_MOVE_RIGHT))
+  {
+    SwitchPlaybackPage(action.GetID() == ACTION_MOVE_LEFT);
+    return true;
+  }
   if (action.GetID() == ACTION_PLAYER_PROCESS_INFO)
   {
     if (GetProperty("CB1.PlaybackModes").asBoolean())
@@ -122,6 +129,9 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
         }
       }
       m_vecList->Clear();
+#ifdef HAVE_DVBRIDGE
+      m_cb1OtherItems.reset(); // selected page remains readable by the modal caller
+#endif
       return true;
     }
     break;
@@ -285,6 +295,12 @@ void CGUIDialogSelect::Reset()
   m_selectedItem = nullptr;
   m_vecList->Clear();
   m_selectedItems.clear();
+#ifdef HAVE_DVBRIDGE
+  m_cb1OtherItems.reset();
+  m_cb1ShowingUpscalers = false;
+  SetProperty("CB1.SwitchTabs", CVariant{});
+  SetProperty("CB1.SwitchUpscalers", CVariant{});
+#endif
 }
 
 int CGUIDialogSelect::Add(const std::string& strLabel)
@@ -436,9 +452,47 @@ void CGUIDialogSelect::OnWindowLoaded()
   m_viewControl.AddView(GetControl(CONTROL_DETAILED_LIST));
 }
 
-void CGUIDialogSelect::OnInitWindow()
-{
 #ifdef HAVE_DVBRIDGE
+void CGUIDialogSelect::SetPlaybackUpscalers(const CFileItemList& items, int selected,
+                                             const std::string& input, const std::string& output)
+{
+  if (items.IsEmpty())
+    return;
+  m_cb1OtherItems = std::make_unique<CFileItemList>();
+  m_cb1OtherItems->Append(items);
+  m_cb1OtherFocus = std::clamp(selected, 0, items.Size() - 1);
+  if (selected >= 0 && selected < items.Size())
+    m_cb1OtherItems->Get(selected)->Select(true);
+  m_cb1OtherInput = input;
+  m_cb1OtherOutput = output;
+  SetProperty("CB1.SwitchTabs", true);
+  SetProperty("CB1.SwitchUpscalers", false);
+}
+
+void CGUIDialogSelect::SwitchPlaybackPage(bool upscalers)
+{
+  if (!m_cb1OtherItems || upscalers == m_cb1ShowingUpscalers)
+    return;
+  const int nextFocus = m_cb1OtherFocus;
+  m_cb1OtherFocus = std::max(0, m_viewControl.GetSelectedItem());
+  m_vecList.swap(m_cb1OtherItems);
+  auto oldInput = GetProperty("CB1.SwitchInput").asString();
+  auto oldOutput = GetProperty("CB1.SwitchOutput").asString();
+  SetProperty("CB1.SwitchInput", m_cb1OtherInput);
+  SetProperty("CB1.SwitchOutput", m_cb1OtherOutput);
+  m_cb1OtherInput = std::move(oldInput);
+  m_cb1OtherOutput = std::move(oldOutput);
+  m_cb1ShowingUpscalers = upscalers;
+  SetProperty("CB1.SwitchUpscalers", upscalers);
+  m_selectedItems.clear();
+  m_selectedItem.reset();
+  ResizePlaybackPanel();
+  m_viewControl.SetItems(*m_vecList);
+  m_viewControl.SetSelectedItem(std::clamp(nextFocus, 0, m_vecList->Size() - 1));
+}
+
+void CGUIDialogSelect::ResizePlaybackPanel()
+{
   if (GetProperty("CB1.PlaybackModes").asBoolean())
   {
     constexpr int listTop = 104;
@@ -454,7 +508,8 @@ void CGUIDialogSelect::OnInitWindow()
     const int bottomMargin = hasFooter ? footerBottom + footerHeight + footerGap : margin;
     const int maxRows =
         std::max(1, (GetCoordsRes().iHeight - margin - bottomMargin - spacing) / rowHeight);
-    const float rowsHeight = rowHeight * std::clamp(m_vecList->Size(), 1, maxRows);
+    const int visibleRows = m_cb1ShowingUpscalers ? std::min(maxRows, 9) : maxRows;
+    const float rowsHeight = rowHeight * std::clamp(m_vecList->Size(), 1, visibleRows);
     const float height = spacing + rowsHeight;
     if (auto* group = GetControl(9100))
     {
@@ -465,6 +520,13 @@ void CGUIDialogSelect::OnInitWindow()
     for (int id : {CONTROL_SIMPLE_LIST, CONTROL_DETAILED_LIST})
       if (auto* list = GetControl(id)) list->SetHeight(rowsHeight);
   }
+}
+#endif
+
+void CGUIDialogSelect::OnInitWindow()
+{
+#ifdef HAVE_DVBRIDGE
+  ResizePlaybackPanel();
 #endif
   m_viewControl.SetItems(*m_vecList);
   m_selectedItems.clear();

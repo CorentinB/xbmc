@@ -48,6 +48,11 @@ public:
   void SetUseDetails(bool useDetails);
   void SetMultiSelection(bool multiSelection);
   void SetButtonFocus(bool buttonFocus);
+#ifdef HAVE_DVBRIDGE
+  void SetPlaybackUpscalers(const CFileItemList& items, int selected,
+                            const std::string& input, const std::string& output);
+  bool IsPlaybackUpscalerPage() const { return m_cb1ShowingUpscalers; }
+#endif
 
 protected:
 #ifdef HAVE_DVBRIDGE
@@ -76,5 +81,13 @@ private:
   bool m_multiSelection;
   bool m_focusToButton{};
 
+#ifdef HAVE_DVBRIDGE
+  void SwitchPlaybackPage(bool upscalers);
+  void ResizePlaybackPanel();
+  std::unique_ptr<CFileItemList> m_cb1OtherItems;
+  std::string m_cb1OtherInput, m_cb1OtherOutput;
+  int m_cb1OtherFocus{};
+  bool m_cb1ShowingUpscalers{};
+#endif
   std::vector<int> m_selectedItems;
 };
