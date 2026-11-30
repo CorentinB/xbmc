@@ -12,6 +12,7 @@
 #endif
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
+#include "cores/VideoPlayer/VideoRenderers/UpscalerPlaybackSelection.h"
 #include "dialogs/DVPlaybackModes.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -648,12 +649,13 @@ public:
         std::static_pointer_cast<const CSettingInt>(setting)->GetValue());
   }
 
-  int Get(bool atLeast1080p, int kodi) const
+  int Requested(bool atLeast1080p) const
   {
-    using namespace KODI::VIDEO::UPSCALER;
-    const int method = (atLeast1080p ? atLeast1080pMethod : below1080pMethod).load(std::memory_order_relaxed);
-    return Select(method, kodi);
+    const int preference = (atLeast1080p ? atLeast1080pMethod : below1080pMethod).load(std::memory_order_relaxed);
+    return playback.Resolve(preference);
   }
+
+  KODI::VIDEO::UPSCALER::PlaybackSelection playback;
 
 private:
   void Set(const std::string& id, int method)
@@ -706,7 +708,20 @@ void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
 
 int KODI::VIDEO::UPSCALER::Get(unsigned int sourceWidth, unsigned int sourceHeight, int kodi)
 {
-  return upscalerPreferences.Get(IsAtLeast1080p(sourceWidth, sourceHeight), kodi);
+  return Select(Requested(sourceWidth, sourceHeight), kodi);
+}
+
+int KODI::VIDEO::UPSCALER::Requested(unsigned int sourceWidth, unsigned int sourceHeight)
+{
+  return upscalerPreferences.Requested(IsAtLeast1080p(sourceWidth, sourceHeight));
+}
+
+uint64_t KODI::VIDEO::UPSCALER::BeginPlayback() { return upscalerPreferences.playback.Begin(); }
+void KODI::VIDEO::UPSCALER::EndPlayback(uint64_t token) { upscalerPreferences.playback.End(token); }
+uint64_t KODI::VIDEO::UPSCALER::PlaybackToken() { return upscalerPreferences.playback.Token(); }
+bool KODI::VIDEO::UPSCALER::SetPlaybackMethod(uint64_t token, int method)
+{
+  return (Label(method) || !ExternalLabel(method).empty()) && upscalerPreferences.playback.Set(token, method);
 }
 #endif
 

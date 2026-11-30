@@ -16,6 +16,7 @@
 #endif
 #ifdef HAVE_DVBRIDGE
 #include "DVDCodecs/Video/DVOutputSettings.h"
+#include "VideoRenderers/UpscalerSettings.h"
 #endif
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackPolicy.h"
@@ -902,6 +903,7 @@ bool CVideoPlayer::CloseFile(bool reopen)
 {
 #ifdef HAVE_DVBRIDGE
   ++m_requestedOpen;
+  KODI::VIDEO::UPSCALER::EndPlayback(m_cb1UpscalerToken.exchange(0));
   DVBRIDGE::DiagnosticFinal("close-file");
   DVBRIDGE::PlaybackNotification::StopVideo();
 #endif
@@ -1628,6 +1630,7 @@ void CVideoPlayer::Prepare()
 {
   m_errorDetail = 0;
 #ifdef HAVE_DVBRIDGE
+  m_cb1UpscalerToken.store(KODI::VIDEO::UPSCALER::BeginPlayback());
   m_dvStartupPlaybackPending = true;
   SelectDVStartupOutput(dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
       CServiceBroker::GetWinSystem()));
@@ -3456,6 +3459,7 @@ void CVideoPlayer::OnExit()
 
   // destroy objects
 #ifdef HAVE_DVBRIDGE
+  KODI::VIDEO::UPSCALER::EndPlayback(m_cb1UpscalerToken.exchange(0));
   DVBRIDGE::DiagnosticFinal("end-of-playback");
   DVBRIDGE::PlaybackNotification::StopVideo();
 #endif

@@ -605,6 +605,7 @@ protected:
   CPlayerOptions m_playerOptions;
 #ifdef HAVE_DVBRIDGE
   std::atomic<uint64_t> m_requestedOpen{};
+  std::atomic<uint64_t> m_cb1UpscalerToken{0};
   uint64_t m_activeOpen{};
   bool m_dvStartupPlaybackPending{false};
 #endif
