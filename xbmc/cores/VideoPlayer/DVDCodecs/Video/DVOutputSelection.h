@@ -53,6 +53,9 @@ inline OutputSelection SelectOutput(const OutputPreferences& preferences,
   {
     const auto source = caps.isHLG ? preferences.HLGMode() : preferences.HDR10Mode(caps.hdr10PlusSource);
     if (source == HDR10SourceMode::Native) return result;
+    if (caps.hdr10AIMemoryLimited && source >= HDR10SourceMode::ReferenceDV &&
+        source <= HDR10SourceMode::HDR10PlusDV)
+      return {OutputRoute::Vanilla, {}, OutputReason::InsufficientAIMemory};
     if (caps.hdr10PlusSource && source != HDR10SourceMode::HDR10PlusDV && source != HDR10SourceMode::SDR)
       return {OutputRoute::Vanilla,{},OutputReason::SourceIneligible};
     if (source == HDR10SourceMode::HDR10PlusDV && !caps.isHDR10Plus)

@@ -339,6 +339,17 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
         nativeSource == StreamHdrType::HDR_TYPE_DOLBYVISION &&
         preferences.hdr10TransportFallback && video.output.flags &&
         video.outputType == VideoOutputType::HDR10;
+    const bool aiMemoryFallback = !settingsMenu && source.hdr10AIMemoryLimited;
+    if (aiMemoryFallback)
+    {
+      if (preferences.hdr10Source >= DVBRIDGE::HDR10SourceMode::ReferenceDV &&
+          preferences.hdr10Source <= DVBRIDGE::HDR10SourceMode::HDR10PlusDV)
+        preferences.hdr10Source = DVBRIDGE::HDR10SourceMode::Native;
+      if (preferences.hdr10PlusSource == DVBRIDGE::HDR10SourceMode::HDR10PlusDV)
+        preferences.hdr10PlusSource = DVBRIDGE::HDR10SourceMode::Native;
+      if (preferences.hlgSource == DVBRIDGE::HLGSourceMode::ReferenceDV)
+        preferences.hlgSource = DVBRIDGE::HLGSourceMode::Native;
+    }
     const auto currentOutput = activeFallback ? DVBRIDGE::OutputMode::HDR10 : preferences.output;
     const int currentMethod = activeFallback ? 0 : preferences.method;
     for(int i=0;i<count;++i)
@@ -801,6 +812,20 @@ void DVBRIDGE::PlaybackNotification::EmitLldvRateFallback(double fps)
   CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info, strings.Get(40863),
       StringUtils::Format(strings.Get(41505), rate), 3000, false);
 }
+void DVBRIDGE::PlaybackNotification::ReportAIMemoryFallback()
+{
+  {
+    std::lock_guard lock(m_mutex);
+    if (m_aiMemoryNotified)
+      return;
+    m_aiMemoryNotified = true;
+    m_pending.store(false,std::memory_order_relaxed);
+  }
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info, strings.Get(40863),
+      strings.Get(41529), 3000, false);
+}
+
 void DVBRIDGE::PlaybackNotification::EmitAI(int mode)
 {
   if (mode!=1 && mode!=4) return;

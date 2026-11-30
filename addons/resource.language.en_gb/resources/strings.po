@@ -27158,3 +27158,11 @@ msgstr ""
 msgctxt "#41527"
 msgid "Source format not supported."
 msgstr ""
+
+msgctxt "#41528"
+msgid "Insufficient memory for Dolby Vision analysis."
+msgstr ""
+
+msgctxt "#41529"
+msgid "Insufficient memory for Dolby Vision analysis. Using native video output."
+msgstr ""

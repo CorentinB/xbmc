@@ -32,6 +32,7 @@
 #endif
 #ifdef CB1_HAS_HDR10_AI
 #include "HDR10AIBuffers.h"
+#include "HDR10AIMemory.h"
 #endif
 
 #include <drm_fourcc.h>
@@ -775,6 +776,7 @@ bool CDecoder::Open(AVCodecContext* avctx, AVCodecContext* mainctx, const enum A
   // make ffmpeg require more buffers
   m_vaapiConfig.maxReferences += 6;
 #ifdef CB1_HAS_HDR10_AI
+  m_hdr10AIMemoryLimited = false;
   m_hdr10AIBuffers = static_cast<ICallbackHWAccel*>(avctx->opaque)->GetHDR10AIBufferCount();
   m_vaapiConfig.maxReferences =
       DVBRIDGE::HDR10AIBuffers::DecodeSurfaces(m_vaapiConfig.maxReferences, m_hdr10AIBuffers);
@@ -1115,7 +1117,7 @@ CDVDVideoCodec::VCReturn CDecoder::Check(AVCodecContext* avctx)
   }
 
 #ifdef CB1_HAS_HDR10_AI
-  if (state == VAAPI_OPEN &&
+  if (state == VAAPI_OPEN && !m_hdr10AIMemoryLimited &&
       m_hdr10AIBuffers < static_cast<ICallbackHWAccel*>(avctx->opaque)->GetHDR10AIBufferCount())
   {
     // Finish output reads before Reopen destroys the codec-owned VA context.
@@ -1187,6 +1189,9 @@ bool CDecoder::GetPicture(AVCodecContext* avctx, VideoPicture* picture)
     return false;
 
   picture->SetParams(m_presentPicture->DVDPic);
+#ifdef CB1_HAS_HDR10_AI
+  picture->hdr10AIMemoryLimited = m_hdr10AIMemoryLimited;
+#endif
   picture->videoBuffer = m_presentPicture;
   m_presentPicture = nullptr;
 
@@ -1345,6 +1350,32 @@ bool CDecoder::ConfigVAAPI()
   // can dispatch sampling per-fourcc without re-inspecting each surface.
   m_vaapiConfig.pixelFormat = pixelFormat;
 
+#ifdef CB1_HAS_HDR10_AI
+  if (m_hdr10AIBuffers > DVBRIDGE::HDR10AIBuffers::Native)
+  {
+    const unsigned nativeCount = m_vaapiConfig.maxReferences -
+        (m_hdr10AIBuffers - DVBRIDGE::HDR10AIBuffers::Native);
+    // Estimate aligned surface storage from the format actually passed to libva.
+    const uint64_t pixels = ((uint64_t(m_vaapiConfig.surfaceWidth) + 63) / 64 * 64) *
+        ((uint64_t(m_vaapiConfig.surfaceHeight) + 31) / 32 * 32);
+    const uint64_t bytes = format == VA_RT_FORMAT_YUV420 ? pixels * 3 / 2 :
+        (format == VA_RT_FORMAT_YUV420_10BPP || format == VA_RT_FORMAT_YUV420_12) ? pixels * 3 :
+        format == VA_RT_FORMAT_YUV444_12 ? pixels * 8 : pixels * 4;
+    KODI::MEMORY::MemoryStatus memory{};
+    KODI::MEMORY::GetMemoryStatus(&memory);
+    if (!DVBRIDGE::HDR10AIMemory::Admit(nativeCount, m_vaapiConfig.maxReferences, bytes,
+                                      memory.availPhys))
+    {
+      CLog::Log(LOGWARNING,
+          "CB1 HDR10 AI: insufficient memory for {} decode surfaces ({} bytes each, {} available); retaining {} native surfaces",
+          m_vaapiConfig.maxReferences, bytes, memory.availPhys, nativeCount);
+      m_hdr10AIMemoryLimited = true;
+      m_hdr10AIBuffers = DVBRIDGE::HDR10AIBuffers::Native;
+      m_vaapiConfig.maxReferences = nativeCount;
+      m_vaapiConfig.renderPictures = DVBRIDGE::HDR10AIBuffers::RenderPictures(m_hdr10AIBuffers);
+    }
+  }
+#endif
   int nb_surfaces = m_vaapiConfig.maxReferences;
   if (nb_surfaces < 1 || nb_surfaces > 128)
     return false;

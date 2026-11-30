@@ -27,6 +27,7 @@ public:
     m_ordinaryFrame=false;
     m_nativeFrame={};
     m_lldvFallbackRate = 0.0;
+    m_aiMemoryNotified = false;
     m_pending.store(enabled,std::memory_order_relaxed);
   }
   static void StopVideo()
@@ -35,6 +36,7 @@ public:
     m_ordinaryFrame=false;
     m_nativeFrame={};
     m_lldvFallbackRate = 0.0;
+    m_aiMemoryNotified = false;
     m_pending.store(false,std::memory_order_relaxed);
   }
   static void ArmLldvRateFallback(double fps)
@@ -106,6 +108,7 @@ public:
 #endif
     Emit(CDVPlaybackInfo::Mode(output));
   }
+  static void ReportAIMemoryFallback();
   static void Emit(const std::string& text);
   static void EmitAI(int mode);
   static void EmitLldvRateFallback(double fps);
@@ -114,6 +117,7 @@ private:
   inline static std::atomic<uint64_t> m_generation{0};
   inline static std::mutex m_mutex;
   inline static bool m_ordinaryFrame{};
+  inline static bool m_aiMemoryNotified{};
   inline static double m_lldvFallbackRate{};
   inline static uint64_t m_nativeFloor{};
   inline static SourceBinding m_nativeFrame{};

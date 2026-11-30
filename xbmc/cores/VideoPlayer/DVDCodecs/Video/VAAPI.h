@@ -605,6 +605,7 @@ protected:
   CVaapiConfig  m_vaapiConfig;
 #ifdef CB1_HAS_HDR10_AI
   unsigned m_hdr10AIBuffers{6};
+  bool m_hdr10AIMemoryLimited{};
 #endif
   CVideoSurfaces m_videoSurfaces;
   int m_getBufferError;
