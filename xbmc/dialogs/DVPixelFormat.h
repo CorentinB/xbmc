@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include <string>
+#include <string_view>
 extern "C"
 {
 #include <libavutil/pixdesc.h>
@@ -9,7 +10,7 @@ extern "C"
 namespace DVBRIDGE
 {
 // Describe the decoded source, never the opaque hardware surface or HDMI tunnel.
-inline std::string SourcePixelFormat(AVPixelFormat format)
+inline std::string SourcePixelFormat(AVPixelFormat format, std::string_view grayscale = "Grayscale")
 {
   const auto* desc = av_pix_fmt_desc_get(format);
   if (!desc || (desc->flags & AV_PIX_FMT_FLAG_HWACCEL))
@@ -17,7 +18,7 @@ inline std::string SourcePixelFormat(AVPixelFormat format)
   if (desc->flags & AV_PIX_FMT_FLAG_RGB)
     return "RGB 4:4:4";
   if (desc->nb_components < 3)
-    return "Grayscale";
+    return std::string(grayscale);
   if (desc->log2_chroma_w == 1 && desc->log2_chroma_h == 1)
     return "YUV 4:2:0";
   if (desc->log2_chroma_w == 1 && desc->log2_chroma_h == 0)
@@ -29,7 +30,10 @@ inline std::string SourcePixelFormat(AVPixelFormat format)
 
 // Name the decoder's colour tags: primaries, transfer and range. Kodi assumes primaries
 // for untagged pictures, which is said rather than presented as a file fact.
-inline std::string SourceColour(int primaries, int transfer, bool guessed, bool fullRange)
+inline std::string SourceColour(int primaries, int transfer, bool guessed, bool fullRange,
+                                std::string_view assumed = "assumed",
+                                std::string_view full = "Full",
+                                std::string_view limited = "Limited")
 {
   if (primaries < 0 && transfer < 0)
     return {};
@@ -48,7 +52,7 @@ inline std::string SourceColour(int primaries, int transfer, bool guessed, bool 
         gamut = name;
   }
   if (!gamut.empty() && guessed)
-    gamut += " (assumed)";
+    gamut += " (" + std::string(assumed) + ")";
   std::string curve;
   switch (transfer)
   {
@@ -63,7 +67,7 @@ inline std::string SourceColour(int primaries, int transfer, bool guessed, bool 
         curve = name;
   }
   std::string text;
-  for (const std::string& part : {gamut, curve, std::string(fullRange ? "Full" : "Limited")})
+  for (const std::string& part : {gamut, curve, std::string(fullRange ? full : limited)})
     if (!part.empty())
       text += (text.empty() ? "" : " · ") + part;
   return text;

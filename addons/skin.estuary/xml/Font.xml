@@ -9,6 +9,11 @@
 			<style>lighten</style>
 		</font>
 		<font>
+			<name>CB1LldvNoteCompact</name>
+			<filename>NotoSans-Regular.ttf</filename>
+			<size>18</size>
+		</font>
+		<font>
 			<name>font12</name>
 			<filename>NotoSans-Regular.ttf</filename>
 			<size>25</size>
@@ -160,6 +165,11 @@
 		<!-- Arial Font better for non English -->
 		<font>
 			<name>font10</name>
+			<filename>arial.ttf</filename>
+			<size>18</size>
+		</font>
+		<font>
+			<name>CB1LldvNoteCompact</name>
 			<filename>arial.ttf</filename>
 			<size>18</size>
 		</font>

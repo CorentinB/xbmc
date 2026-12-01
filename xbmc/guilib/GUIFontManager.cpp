@@ -8,6 +8,10 @@
 
 #include "GUIFontManager.h"
 
+#ifdef HAVE_DVBRIDGE
+#include "LangInfo.h"
+#endif
+
 #include "FileItemList.h"
 #include "GUIComponent.h"
 #include "GUIFontTTF.h"
@@ -197,17 +201,39 @@ CGUIFont* GUIFontManager::LoadTTF(const std::string& strFontName,
     }
   }
 
+  const std::string originalFontPath = strPath;
+  std::string fontKey = strFilename;
+#ifdef HAVE_DVBRIDGE
+  if (strFontName != "CB1.SwitchSymbol" && (file == "arial.ttf" || file == "NotoSans-Regular.ttf"))
+  {
+    const std::string localFont = "special://xbmc/system/cb1/fonts/" +
+        g_langInfo.GetLocale().GetLanguageCode() + ".ttf";
+    if (CFileUtils::Exists(localFont))
+    {
+      strPath = localFont;
+      fontKey = localFont;
+    }
+  }
+#endif
+
   // check if we already have this font file loaded (font object could differ only by color or style)
   // a blurred font caches its own, larger glyphs
   const bool blur = (iStyle & FONT_STYLE_BLUR) != 0;
   const std::string fontIdent = StringUtils::Format(
-      "{}_{:f}_{:f}{}{}", strFilename, newSize, aspect, border ? "_border" : "", blur ? "_blur" : "");
+      "{}_{:f}_{:f}{}{}", fontKey, newSize, aspect, border ? "_border" : "", blur ? "_blur" : "");
 
   CGUIFontTTF* pFontFile = GetFontFile(fontIdent);
   if (!pFontFile)
   {
     pFontFile = CGUIFontTTF::CreateGUIFontTTF(fontIdent);
     bool bFontLoaded = pFontFile->Load(strPath, newSize, aspect, 1.0f, border, blur);
+    if (!bFontLoaded && strPath != originalFontPath)
+    {
+      delete pFontFile;
+      strPath = originalFontPath;
+      pFontFile = CGUIFontTTF::CreateGUIFontTTF(fontIdent);
+      bFontLoaded = pFontFile->Load(strPath, newSize, aspect, 1.0f, border, blur);
+    }
 
     if (!bFontLoaded)
     {
@@ -239,7 +265,7 @@ CGUIFont* GUIFontManager::LoadTTF(const std::string& strFontName,
   fontInfo.size = iSize;
   fontInfo.aspect = originalAspect;
   fontInfo.fontFilePath = strPath;
-  fontInfo.fileName = strFilename;
+  fontInfo.fileName = fontKey;
   fontInfo.sourceRes = *sourceRes;
   fontInfo.preserveAspect = preserveAspect;
   fontInfo.border = border;
