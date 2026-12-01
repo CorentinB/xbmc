@@ -1949,6 +1949,8 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
   {
     glDisable(GL_SCISSOR_TEST);
     auto params = pl_render_default_params;
+    // Kodi owns the pixels outside the video rectangle, including the GUI and bars.
+    params.border = PL_CLEAR_SKIP;
     params.hooks = scaler.hooks.data();
     params.num_hooks = static_cast<int>(scaler.hooks.size());
     params.upscaler = &pl_filter_bilinear;
