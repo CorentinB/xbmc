@@ -9,6 +9,7 @@
 #include "application/ApplicationPlayer.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
+#include "cores/VideoPlayer/VideoRenderers/NativeSpatialSource.h"
 #include "GUIDialogNumeric.h"
 #include "GUIDialogOK.h"
 #include "GUIDialogYesNo.h"
@@ -89,17 +90,15 @@ int UpscalerUnavailable(int method, const VideoStreamInfo& stream,
   }
   else if (dst.Width() <= 1.3f * src.Width() || dst.Height() <= 1.3f * src.Height())
     return 41524;
-  if (video.sourceBits && (hdr ? (video.sourceBits != 10 && !(hlg && video.sourceBits == 8)) :
-      (video.sourceBits != 8 && video.sourceBits != 10)))
-    return 41527;
-  if (video.tags.transfer >= 0 &&
-      (hdr ? (!pq && !hlg) :
-             (video.tags.transfer != AVCOL_TRC_BT709 &&
-              video.tags.transfer != AVCOL_TRC_UNSPECIFIED)))
-    return 41527;
-  if ((hdr && video.tags.primaries >= 0 && video.tags.primaries != AVCOL_PRI_BT2020) ||
-      (!hdr && (pq || hlg || (video.tags.primaries >= 0 &&
-      video.tags.primaries != AVCOL_PRI_BT709 && video.tags.primaries != AVCOL_PRI_UNSPECIFIED))))
+  // The actual matrix, field and textures are renderer-owned. Unknown telemetry
+  // is provisional; observed tags use the same domain rules as that renderer.
+  const int bits = video.sourceBits ? video.sourceBits : hdr ? 10 : 8;
+  const int primaries = video.tags.primaries >= 0 ? video.tags.primaries :
+      hdr ? AVCOL_PRI_BT2020 : AVCOL_PRI_UNSPECIFIED;
+  const int transfer = video.tags.transfer >= 0 ? video.tags.transfer :
+      hdr ? (video.outputType == VideoOutputType::HLG ? AVCOL_TRC_ARIB_STD_B67 : AVCOL_TRC_SMPTE2084) :
+            AVCOL_TRC_UNSPECIFIED;
+  if (!NativeSpatialTagsSupported(hdr, bits, primaries, transfer))
     return 41527;
   return 0;
 }
