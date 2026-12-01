@@ -151,6 +151,14 @@ CLocalizeStrings::~CLocalizeStrings(void) = default;
 bool CLocalizeStrings::Load(const std::string& strPathName, const std::string& strLanguage)
 {
   std::unordered_map<uint32_t, LocStr> strings;
+#ifdef HAVE_DVBRIDGE
+  // CB1 ships only its own strings. English source validation below rejects stale translations.
+  if (!StringUtils::EqualsNoCase(strLanguage, LANGUAGE_DEFAULT))
+  {
+    std::string encoding;
+    LoadStr2Mem("special://xbmc/system/cb1/language/", strLanguage, strings, encoding);
+  }
+#endif
   if (!LoadWithFallback(strPathName, strLanguage, strings))
     return false;
 

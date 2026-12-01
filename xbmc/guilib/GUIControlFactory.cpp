@@ -1024,6 +1024,9 @@ CGUIControl* CGUIControlFactory::Create(int parentID,
   std::string strFont, strMonoFont;
   if (XMLUtils::GetString(pControlNode, "font", strFont))
     labelInfo.font = g_fontManager.GetFont(strFont);
+  std::string fitFont;
+  if (XMLUtils::GetString(pControlNode, "fitfont", fitFont))
+    labelInfo.fitFont = g_fontManager.GetFont(fitFont, false);
   XMLUtils::GetString(pControlNode, "monofont", strMonoFont);
   uint32_t alignY = 0;
   if (GetLabelAlignmentY(pControlNode, "aligny", alignY))

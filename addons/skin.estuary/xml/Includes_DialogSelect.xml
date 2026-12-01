@@ -225,12 +225,13 @@
 				<include content="DefaultDialogButton">
 					<param name="id" value="9" />
 					<param name="label" value="$LOCALIZE[41320]" />
+					<param name="font" value="font12" />
 					<param name="visible" value="!String.IsEmpty(Window.Property(CB1.LldvStatus))" />
 				</include>
 				<control type="textbox" id="9010">
 					<top>10</top>
 					<width>300</width>
-					<height>76</height>
+					<height>150</height>
 					<align>center</align>
 					<font>font12</font>
 					<label>$INFO[Window.Property(CB1.LldvStatus)]</label>

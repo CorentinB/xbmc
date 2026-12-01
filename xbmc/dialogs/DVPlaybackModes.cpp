@@ -21,6 +21,7 @@
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackNotification.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVStreamTelemetry.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/guiinfo/VideoProcessingInfoGUI.h"
 #include "guilib/GUIWindowManager.h"
 #include "messaging/ApplicationMessenger.h"
 #include "resources/LocalizeStrings.h"
@@ -799,7 +800,7 @@ void DVBRIDGE::PlaybackNotification::Emit(const std::string& text)
   const auto settings=component ? component->GetSettings() : nullptr;
   if (settings && settings->GetBool("dvbridge.startupmode"))
     CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Info,
-        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40863),text,3000,false);
+        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(40863),VideoProcessingInfoGUI::LocalizeMode(text),3000,false);
 }
 void DVBRIDGE::PlaybackNotification::EmitLldvRateFallback(double fps)
 {
