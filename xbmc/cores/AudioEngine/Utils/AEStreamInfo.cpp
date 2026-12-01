@@ -313,14 +313,14 @@ unsigned int Ac3CrcInverse(unsigned int bits)
 }
 
 // Follow the E-AC-3 BSI fields up to addbsi (ETSI TS 102 366, Annex E).
-// Extension type A in addbsi marks JOC even when the container lacks a profile.
-bool ReadEac3Joc(HeaderBits& bits,
-                 unsigned int mode,
-                 bool lfe,
-                 unsigned int rateCode,
-                 unsigned int blocks,
-                 bool converted,
-                 bool& joc)
+// Do not rewrite any additional BSI: the absence of the JOC bit does not
+// establish that the remaining encoder metadata is safe to modify.
+bool ReadEac3BsiWithoutExtensions(HeaderBits& bits,
+                                  unsigned int mode,
+                                  bool lfe,
+                                  unsigned int rateCode,
+                                  unsigned int blocks,
+                                  bool converted)
 {
   if (bits.Read(1)) // mixmdate
   {
@@ -375,15 +375,8 @@ bool ReadEac3Joc(HeaderBits& bits,
     bits.Skip(1); // convsync
   if (converted && (blocks == 6 || bits.Read(1)))
     bits.Skip(6); // frmsizecod
-  if (bits.Read(1))
-  {
-    const unsigned int bytes = bits.Read(6) + 1;
-    const bool extensionA = (bits.Read(8) & 1) != 0;
-    if ((extensionA && bytes < 2) || !bits.Skip((bytes - 1) * 8))
-      return false;
-    joc |= extensionA;
-  }
-  return bits.Valid();
+  const bool additionalBsi = bits.Read(1);
+  return bits.Valid() && !additionalBsi;
 }
 
 void NeutralizeDolbyDialnorm(uint8_t* frame, unsigned int size, bool knownJoc)
@@ -445,9 +438,8 @@ void NeutralizeDolbyDialnorm(uint8_t* frame, unsigned int size, bool knownJoc)
         (rateCode == 3 && code == 3))
       return;
     const unsigned int blocks = rateCode == 3 ? 6 : AC3BlkCod[code];
-    bool joc = false;
-    if (!ReadEac3Joc(bits, mode, (frame[4] & 1) != 0, rateCode,
-                     blocks, streamType == 2, joc) || joc)
+    if (!ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode,
+                                     blocks, streamType == 2))
       return;
 
     // Skip fields and auxiliary data can carry protected EMDF even without JOC.
