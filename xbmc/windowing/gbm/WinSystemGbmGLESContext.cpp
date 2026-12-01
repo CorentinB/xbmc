@@ -3952,8 +3952,13 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
       (mergedPQGUI || CDVBridgeGLES::CanComposeSDRGUI(preferences.optimizedDV ||
           m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE,m_hdrConversion,capturing && !masterCapture,
           m_guiFboWidth,m_guiFboHeight,m_dvPQSubtitleDraws));
-  // The TV masks L5 margins. Keep controls/subtitles in letterbox bars visible.
-  m_dvBridge->SetOverlayVisible((guiAvailable && GetGUIElementCount()) || m_dvOverlays);
+  const bool overlayVisible = (guiAvailable && GetGUIElementCount()) || m_dvOverlays;
+  // A Master Reference subtitle cue must not change the TV's video mapping.
+  const bool requiresFullRaster = m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE
+                                      ? m_dvOverlayRequiresFullRaster ||
+                                            (guiAvailable && GetGUIElementCount() > m_dvSubtitleDraws)
+                                      : overlayVisible;
+  m_dvBridge->SetOverlayVisibility(overlayVisible, requiresFullRaster);
   // Prime the subtitle shader once; empty frames retain the lean native shader.
   // Captures and PQ subtitles still use the separate composition pass.
   const bool playerLedGui = m_dvBridge->PlayerLed() && !capturing && fullGUI &&

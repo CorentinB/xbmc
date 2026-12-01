@@ -161,7 +161,11 @@ public:
   bool SupportsSDRConversion() const;
   bool ConfigureHDR10Conversion(const VideoPicture& picture);
   bool SupportsHDR10Conversion(bool requireCurrentMode = true);
-  void SetDVBridgeOverlays(bool visible) { m_dvOverlays = visible; }
+  void SetDVBridgeOverlays(bool visible, bool requiresFullRaster)
+  {
+    m_dvOverlays = visible;
+    m_dvOverlayRequiresFullRaster = requiresFullRaster;
+  }
   // Kodi presentation timestamp of the picture the next CB1 render prepares.
   void SetCB1RenderPts(double pts) { m_cb1RenderPts = pts; }
   bool CB1FramePending() const { return m_cb1FramePending || m_deferredOrdinaryPicture; }
@@ -381,6 +385,7 @@ private:
   std::optional<uint64_t> m_hdrDeepColorPrevious;
   bool m_failedHDR10SetupRestore = false;
   bool m_dvOverlays = true;
+  bool m_dvOverlayRequiresFullRaster = true;
   CRect m_dvSubtitleBounds;
   unsigned m_dvSubtitleDraws{};
   uint64_t m_dvSubtitleContent{};

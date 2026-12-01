@@ -217,8 +217,8 @@ public:
     return (m_playerLed && m_guiComposed) || (m_direct && m_nativeOverlayEnabled);
   }
   bool NativeOverlayPrimed() const { return m_nativeOverlayPrimed; }
-  // GUI or subtitles will cover the next picture: send a full-raster L5.
-  void SetOverlayVisible(bool visible);
+  // Keep the composition state separate from the full-raster metadata request.
+  void SetOverlayVisibility(bool visible, bool requiresFullRaster);
   bool SupportsMode(dvbridge_mode mode) const { return dvbridge_renderer_supports_mode(m_renderer, mode); }
 #ifdef CB1_HAS_HDR10_AI
   bool SupportsSDRExpansion(bool dv) const { return dvbridge_renderer_supports_sdr_expansion(m_renderer, dv); }
@@ -417,6 +417,7 @@ private:
   dvbridge_native_overlay m_nativeOverlay{};
   unsigned m_nativeOverlayTextures[3]{};
   bool m_nativeOverlayEnabled{}, m_nativeOverlayPrimed{}, m_overlayVisible{}, m_pendingOverlayVisible{};
+  bool m_overlayRequiresFullRaster{};
   uint64_t m_nativeOverlayContent{};
   uint64_t m_nativeOverlayRevision{}, m_pendingOverlayRevision{}, m_committedOverlayRevision{};
   bool m_prepared = false;
