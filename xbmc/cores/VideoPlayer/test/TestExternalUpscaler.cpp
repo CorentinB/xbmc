@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
+#include "cores/VideoPlayer/VideoRenderers/NativeSpatialSource.h"
 
 #include <gtest/gtest.h>
 
@@ -86,4 +87,17 @@ TEST(TestExternalUpscaler, RequiresEveryDeclaredPassInCurrentRender)
   EXPECT_FALSE(passes.Load("//!DESC duplicate\n//!DESC duplicate\n"));
   EXPECT_FALSE(passes.Load("//!DESC  \n"));
   EXPECT_FALSE(passes.Load("no pass declarations"));
+}
+
+TEST(TestExternalUpscaler, NativeLegacyColourAdmission)
+{
+  EXPECT_TRUE(NativeSpatialTagsSupported(false, 8, AVCOL_PRI_SMPTE170M, AVCOL_TRC_SMPTE170M));
+  EXPECT_TRUE(NativeSpatialTagsSupported(false, 8, AVCOL_PRI_BT470BG, AVCOL_TRC_GAMMA28));
+  EXPECT_TRUE(NativeSpatialTagsSupported(false, 8, AVCOL_PRI_BT709, AVCOL_TRC_IEC61966_2_1));
+  EXPECT_TRUE(NativeSpatialTagsSupported(false, 10, AVCOL_PRI_BT2020, AVCOL_TRC_BT2020_10));
+  EXPECT_FALSE(NativeSpatialTagsSupported(false, 8, AVCOL_PRI_BT709, AVCOL_TRC_LOG));
+  EXPECT_FALSE(NativeSpatialTagsSupported(false, 12, AVCOL_PRI_BT709, AVCOL_TRC_BT709));
+  EXPECT_TRUE(NativeSpatialTagsSupported(true, 8, AVCOL_PRI_BT2020, AVCOL_TRC_ARIB_STD_B67));
+  EXPECT_FALSE(NativeSpatialTagsSupported(true, 8, AVCOL_PRI_BT2020, AVCOL_TRC_SMPTE2084));
+  EXPECT_TRUE(NativeSpatialTagsSupported(true, 10, AVCOL_PRI_BT2020, AVCOL_TRC_SMPTE2084));
 }

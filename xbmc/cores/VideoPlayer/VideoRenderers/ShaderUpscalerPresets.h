@@ -2,6 +2,7 @@
 #pragma once
 
 #include "UpscalerSettings.h"
+#include "NativeSpatialSource.h"
 #include "filesystem/File.h"
 #include "utils/log.h"
 
@@ -32,20 +33,18 @@ struct NativeSpatialSource
 inline std::optional<NativeSpatialSource> GetNativeSpatialSource(
     bool hdr, int bits, AVColorSpace matrix, AVColorPrimaries primaries, AVColorTransferCharacteristic transfer)
 {
-  const bool pq = transfer == AVCOL_TRC_SMPTE2084;
+  if (!NativeSpatialTagsSupported(hdr, bits, primaries, transfer))
+    return {};
   const bool hlg = transfer == AVCOL_TRC_ARIB_STD_B67;
   if (hdr)
   {
-    if ((!pq && !hlg) || (bits != 10 && !(hlg && bits == 8)) ||
-        primaries != AVCOL_PRI_BT2020 || matrix != AVCOL_SPC_BT2020_NCL)
+    if (matrix != AVCOL_SPC_BT2020_NCL)
       return {};
     NativeSpatialSource source{PL_COLOR_SYSTEM_BT_2020_NC, pl_color_space_hdr10};
     if (hlg)
       source.color.transfer = PL_COLOR_TRC_HLG;
     return source;
   }
-  if (bits != 8 && bits != 10)
-    return {};
   NativeSpatialSource source{PL_COLOR_SYSTEM_BT_709, pl_color_space_bt709};
   switch (matrix)
   {
