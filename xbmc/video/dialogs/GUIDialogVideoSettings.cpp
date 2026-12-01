@@ -496,7 +496,7 @@ void CGUIDialogVideoSettings::InitializeSettings()
   // general settings
 #ifdef HAVE_DVBRIDGE
   if (CDVPlaybackModes::MenuEnabled())
-    AddButton(groupSaveAsDefault,"dvbridge.playbackchoice",40855,SettingLevel::Basic);
+    AddButton(groupSaveAsDefault,"dvbridge.playbackchoice",40876,SettingLevel::Basic);
 #endif
   AddButton(groupSaveAsDefault, SETTING_VIDEO_MAKE_DEFAULT, 12376, SettingLevel::Basic);
   AddButton(groupSaveAsDefault, SETTING_VIDEO_CALIBRATION, 214, SettingLevel::Basic);
