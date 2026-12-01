@@ -116,7 +116,9 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog,
   using namespace KODI::VIDEO::UPSCALER;
   VideoStreamInfo stream;
   player.GetVideoStreamInfo(CURRENT_STREAM, stream);
-  int selectedMethod = Requested(std::max(0, stream.width), std::max(0, stream.height));
+  const unsigned int width = std::max(0, stream.width);
+  const unsigned int height = std::max(0, stream.height);
+  int selectedMethod = Requested(width, height);
   IntegerSettingOptions options;
   FillOptions({}, options, selectedMethod);
   // Quick access to the existing default and modern scalers. Keep every
@@ -126,6 +128,7 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog,
         UsesFSR1(option.value) || UsesShaderHooks(option.value);
   });
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const auto& settingLabel = strings.Get(IsAtLeast1080p(width, height) ? 41302 : 41303);
   CFileItemList items;
   int selected = -1;
   for (const auto& option : options)
@@ -138,7 +141,7 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog,
     item->SetProperty("disabled", reason != 0);
     item->SetProperty("CB1.TextColor", reason ? "FFBEC7CB" : active ? "FF65E18D" : "FFF2F5F6");
     item->SetProperty("CB1.SwitchStatus", reason ? strings.Get(40851) : active ? strings.Get(40878) : std::string{});
-    item->SetLabel2(strings.Get(reason ? reason : 41520));
+    item->SetLabel2(reason ? strings.Get(reason) : settingLabel);
     items.Add(item);
   }
   const auto size = [&](const CRect& rect) {
@@ -461,7 +464,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       if (upscalerToken && KODI::VIDEO::UPSCALER::PlaybackToken() == upscalerToken)
       {
         const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-        const auto selectUpscaler = [dialog, upscalerToken, nativeSource](int method) {
+        const auto selectUpscaler = [dialog, settings, upscalerToken, nativeSource](int method) {
           using namespace KODI::VIDEO::UPSCALER;
           if (PlaybackToken() != upscalerToken || SourceType() != nativeSource)
             return;
@@ -474,7 +477,13 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
           if (currentPlayer->IsPlayingVideo() &&
               !UpscalerUnavailable(method, stream, currentVideo, *currentPlayer) &&
               SetPlaybackMethod(upscalerToken, method))
+          {
+            const auto setting =
+                IsAtLeast1080p(stream.width, stream.height) ? AT_LEAST_1080P : BELOW_1080P;
+            if (!settings->SetInt(setting, method) || !settings->Save())
+              CLog::Log(LOGERROR, "Quick Switch: could not save upscaler {} to {}", method, setting);
             FillPlaybackUpscalers(*dialog, *currentPlayer, currentVideo, {});
+          }
         };
         FillPlaybackUpscalers(*dialog, *player, video, selectUpscaler);
       }
