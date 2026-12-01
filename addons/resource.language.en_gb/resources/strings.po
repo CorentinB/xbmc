@@ -27166,3 +27166,768 @@ msgstr ""
 msgctxt "#41529"
 msgid "Insufficient memory for Dolby Vision analysis. Using native video output."
 msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41600"
+msgid "1 target · {} nits"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41601"
+msgid "1: {} nits · {} custom"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41602"
+msgid "AI model"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41603"
+msgid "AI-generated L1/L3"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41604"
+msgid "As authored in the file"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41605"
+msgid "Aspect ratio"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41606"
+msgid "Audio"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41607"
+msgid "Average MaxRGB"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41608"
+msgid "Before AI min/max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41609"
+msgid "Bezier curve"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41610"
+msgid "Bilinear GPU"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41611"
+msgid "Bitrate"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41612"
+msgid "Blue xy"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41613"
+msgid "Buffers V / A"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41614"
+msgid "Cinema"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41615"
+msgid "Clip"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41616"
+msgid "Codec / decoder"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41617"
+msgid "Colour"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41618"
+msgid "Committed source"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41619"
+msgid "Consider Reference"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41620"
+msgid "Creative trims"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41621"
+msgid "Curve reference"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41622"
+msgid "DV L1 min/max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41623"
+msgid "DV L3 min/max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41624"
+msgid "DV metadata generation"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41625"
+msgid "Data"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41626"
+msgid "Decoded surface"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41627"
+msgid "Decoder"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41628"
+msgid "Default"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41629"
+msgid "Deinterlacing"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41630"
+msgid "Display mapping"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41631"
+msgid "Display output"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41632"
+msgid "Dolby Vision · TV-Led"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41633"
+msgid "Drop / skip"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41634"
+msgid "Error / retry / restored"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41635"
+msgid "Expansion target"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41636"
+msgid "FEL / upscaling"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41637"
+msgid "Fallback"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41638"
+msgid "File metadata"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41639"
+msgid "Format"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41640"
+msgid "Framebuffer"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41641"
+msgid "Framebuffer / link min"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41642"
+msgid "Full FEL"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41643"
+msgid "Game"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41644"
+msgid "Gamut / peak / gamma"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41645"
+msgid "Green xy"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41646"
+msgid "HDMI format"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41647"
+msgid "HDR10+ max · min/avg AI"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41648"
+msgid "HDR10+ max · min/avg est."
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41649"
+msgid "HDR10+ max/avg · min est."
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41650"
+msgid "HDR10+ metadata"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41651"
+msgid "HDR10+ v{} / {} windows"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41652"
+msgid "HDR10+ · unavailable"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41653"
+msgid "HDR10+ · window 1/{}"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41654"
+msgid "Input"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41655"
+msgid "Kodi output"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41656"
+msgid "L1 PQ max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41657"
+msgid "L1 PQ min/max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41658"
+msgid "L1 nits max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41659"
+msgid "L1 nits min/max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41660"
+msgid "L10 target displays"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41661"
+msgid "L11 content type"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41662"
+msgid "L2 trim targets"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41663"
+msgid "L254 DM mode / version"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41664"
+msgid "L255 run mode / version"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41665"
+msgid "L3 offset max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41666"
+msgid "L3 offset min/max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41667"
+msgid "L4 anchor PQ / power"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41668"
+msgid "L6 max"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41669"
+msgid "L6 max / min"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41670"
+msgid "L8 trim targets"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41671"
+msgid "L9 source primaries"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41672"
+msgid "Layers"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41673"
+msgid "Levels"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41674"
+msgid "Mapping metadata"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41675"
+msgid "Mapping target"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41676"
+msgid "Mastering max"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41677"
+msgid "Mastering max / min"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41678"
+msgid "Mastering min"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41679"
+msgid "Measured L1 / neutral L3"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41680"
+msgid "Memory"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41681"
+msgid "Metadata"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41682"
+msgid "Mid"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41683"
+msgid "Min/max/avg: AI"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41684"
+msgid "Min/max/avg: estimated"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41685"
+msgid "Mode change"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41686"
+msgid "Native Kodi rendering"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41687"
+msgid "No"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41688"
+msgid "No FEL"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41689"
+msgid "No audio"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41690"
+msgid "No audio track"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41691"
+msgid "None"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41692"
+msgid "Not active"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41693"
+msgid "Out L1 min/max/avg"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41694"
+msgid "Output channels"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41695"
+msgid "Pixel format"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41696"
+msgid "Player cache"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41697"
+msgid "Processing"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41698"
+msgid "Profile / level"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41699"
+msgid "Red xy"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41700"
+msgid "Reference GPU"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41701"
+msgid "Render engine"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41702"
+msgid "Render warning"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41703"
+msgid "Rendering"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41704"
+msgid "Saturation mapping"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41705"
+msgid "Scanout container"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41706"
+msgid "Sent codec"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41707"
+msgid "Sent to TV"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41708"
+msgid "Signal"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41709"
+msgid "Source HDR metadata"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41710"
+msgid "Source HDR10+ metadata"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41711"
+msgid "Source metadata"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41712"
+msgid "Source reference"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41713"
+msgid "Sport"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41714"
+msgid "Stream"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41715"
+msgid "Target display"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41716"
+msgid "Temperature"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41717"
+msgid "Transport"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41718"
+msgid "Type {}"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41719"
+msgid "Used by CB1"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41720"
+msgid "Useful / HDMI bits"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41721"
+msgid "User-generated"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41722"
+msgid "Version / CM"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41723"
+msgid "Video"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41724"
+msgid "Yes"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41725"
+msgid "authored"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41726"
+msgid "mixed"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41727"
+msgid "reference mode"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41728"
+msgid "{} anchors · knee {:.3f} / {:.3f}"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41729"
+msgid "{} custom · #{}–#{}"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41730"
+msgid "{} displays · {}–{} nits · {}"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41731"
+msgid "{} targets · {}–{} nits"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41732"
+msgid "{} · version {}"
+msgstr ""
+
+#. CB1 player information display text
+msgctxt "#41733"
+msgid "{}: {}–{} nits · {} custom"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41734"
+msgid "Treatment unavailable"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41735"
+msgid "Neutral"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41736"
+msgid "Applied locally"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41737"
+msgid "No compatible trims"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41738"
+msgid "Metadata-guided expansion"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41739"
+msgid "Metadata adjusted for TV"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41740"
+msgid "Original metadata"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41741"
+msgid "Not applied"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41742"
+msgid "Forwarded to TV"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41743"
+msgid "HDR10 fallback"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41744"
+msgid "HDR10+ curve from L8"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41745"
+msgid "HDR10+ curve from L2"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41746"
+msgid "HDR10+ scene curve"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41747"
+msgid "Statistics only"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41748"
+msgid "CM4 added locally"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41749"
+msgid "RPU source max"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41750"
+msgid "Compatibility fallback"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41751"
+msgid "TV-Led / IPT-PQc2 tunnel"
+msgstr ""
+
+#. CB1 player information display value
+msgctxt "#41752"
+msgid "TV-Led / YCbCr tunnel"
+msgstr ""

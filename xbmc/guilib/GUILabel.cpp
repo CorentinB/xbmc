@@ -34,6 +34,7 @@ CGUILabel::CGUILabel(const CGUILabel& label)
     m_scrollInfo(label.m_scrollInfo),
     m_renderRect(label.m_renderRect),
     m_maxRect(label.m_maxRect),
+    m_fitted(label.m_fitted),
     m_invalid(label.m_invalid),
     m_color(label.m_color),
     m_maxScrollLoops(label.m_maxScrollLoops)
@@ -54,6 +55,7 @@ bool CGUILabel::SetScrolling(bool scrolling)
 void CGUILabel::SetLabelFont(CGUIFont* font)
 {
   m_label.font = font;
+  m_fitted = false;
   m_textLayout.SetFont(font);
 }
 
@@ -169,6 +171,8 @@ bool CGUILabel::SetMaxRect(float x, float y, float w, float h)
   CRect oldRect = m_maxRect;
 
   m_maxRect.SetRect(x, y, x + w, y + h);
+  if (m_label.fitFont && oldRect.Width() != m_maxRect.Width())
+    m_invalid = true;
   UpdateRenderRect();
 
   return oldRect != m_maxRect;
@@ -195,7 +199,22 @@ bool CGUILabel::SetStyledText(const vecText& text,
 bool CGUILabel::SetText(const std::string &label)
 {
   if (m_textLayout.Update(label, m_maxRect.Width(), m_invalid))
-  { // needed an update - reset scrolling and update our text layout
+  {
+    if (m_label.fitFont && m_overflowType == OVER_FLOW_TRUNCATE)
+    {
+      if (m_fitted)
+      {
+        m_textLayout.SetFont(m_label.font);
+        m_textLayout.Update(label, m_maxRect.Width(), true);
+        m_fitted = false;
+      }
+      if (m_textLayout.GetTextWidth() > GetMaxWidth() + 0.5f)
+      {
+        m_textLayout.SetFont(m_label.fitFont);
+        m_textLayout.Update(label, m_maxRect.Width(), true);
+        m_fitted = true;
+      }
+    } // needed an update - reset scrolling and update our text layout
     m_scrollInfo.Reset();
     UpdateRenderRect();
     m_invalid = false;
@@ -209,6 +228,21 @@ bool CGUILabel::SetTextW(const std::wstring &label)
 {
   if (m_textLayout.UpdateW(label, m_maxRect.Width(), m_invalid))
   {
+    if (m_label.fitFont && m_overflowType == OVER_FLOW_TRUNCATE)
+    {
+      if (m_fitted)
+      {
+        m_textLayout.SetFont(m_label.font);
+        m_textLayout.UpdateW(label, m_maxRect.Width(), true);
+        m_fitted = false;
+      }
+      if (m_textLayout.GetTextWidth() > GetMaxWidth() + 0.5f)
+      {
+        m_textLayout.SetFont(m_label.fitFont);
+        m_textLayout.UpdateW(label, m_maxRect.Width(), true);
+        m_fitted = true;
+      }
+    }
     m_scrollInfo.Reset();
     UpdateRenderRect();
     m_invalid = false;

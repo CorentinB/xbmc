@@ -12,6 +12,7 @@
 #include "input/actions/ActionIDs.h"
 #ifdef HAVE_DVBRIDGE
 #include "DVPlaybackModes.h"
+#include "LangInfo.h"
 #include "DVPixelFormat.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackInfo.h"
@@ -73,7 +74,11 @@ bool CGUIDialogPlayerProcessInfo::OnMessage(CGUIMessage& message)
       SetCoordsRes(resolution);
       // Noto Sans ships with Estuary, which every Kodi installs; DejaVu Sans is the fallback.
       const std::string noto = "special://xbmc/addons/skin.estuary/fonts/NotoSans-Regular.ttf";
-      const std::string face = XFILE::CFile::Exists(noto) ? noto : "special://xbmc/media/Fonts/arial.ttf";
+      const auto lang = g_langInfo.GetLocale().GetLanguageCode();
+      const bool broadFont = lang == "zh" || lang == "ja" || lang == "ko" || lang == "ar" ||
+          lang == "fa" || lang == "he" || lang == "hy" || lang == "hi" || lang == "th" ||
+          lang == "ta" || lang == "te" || lang == "ml" || lang == "si" || lang == "my";
+      const std::string face = !broadFont && XFILE::CFile::Exists(noto) ? noto : "special://xbmc/media/Fonts/arial.ttf";
       g_fontManager.LoadTTF("CB1.InfoCaption", face, 0xfff4f6f6, 0, 16,
                             FONT_STYLE_BOLD | FONT_STYLE_UPPERCASE, false, 1.0f, 1.0f, &resolution);
       g_fontManager.LoadTTF("CB1.InfoBody", face, 0xfff4f6f6, 0, 20, FONT_STYLE_NORMAL, false,
@@ -84,6 +89,12 @@ bool CGUIDialogPlayerProcessInfo::OnMessage(CGUIMessage& message)
                             1.0f, 1.0f, &resolution);
       g_fontManager.LoadTTF("CB1.InfoHero", face, 0xfff4f6f6, 0, 32, FONT_STYLE_BOLD, false,
                             1.0f, 1.0f, &resolution);
+      g_fontManager.LoadTTF("CB1.InfoBodyCompact", face, 0xfff4f6f6, 0, 16, FONT_STYLE_NORMAL, false,
+                            1.0f, 1.0f, &resolution);
+      g_fontManager.LoadTTF("CB1.InfoLeadCompact", face, 0xfff4f6f6, 0, 18, FONT_STYLE_NORMAL, false,
+                            1.0f, 1.0f, &resolution);
+      g_fontManager.LoadTTF("CB1.InfoCaptionCompact", face, 0xfff4f6f6, 0, 13,
+                            FONT_STYLE_BOLD | FONT_STYLE_UPPERCASE, false, 1.0f, 1.0f, &resolution);
     }
     if (trace)
     {
@@ -135,12 +146,17 @@ void CGUIDialogPlayerProcessInfo::OnDeinitWindow(int nextWindowID)
 #ifdef HAVE_DVBRIDGE
 namespace
 {
+const std::string& Text(unsigned id)
+{
+  return CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(id);
+}
+
 // RPU primaries indexes of L9 and L10, as dovi_tool and MediaInfo decode them.
 std::string RPUPrimaries(unsigned index)
 {
   static constexpr const char* names[] = {"P3-D65", "BT.709", "BT.2020", "BT.601 NTSC",
       "BT.601 PAL", "DCI-P3", "ACES", "S-Gamut", "S-Gamut3.Cine"};
-  return index < std::size(names) ? names[index] : "Custom";
+  return index < std::size(names) ? names[index] : Text(41037);
 }
 
 // Preset target displays named by L8 trims, the table CB1 resolves (cm4_preset).
@@ -160,8 +176,8 @@ long PresetTargetNits(unsigned index)
 
 std::string DVContentType(unsigned type)
 {
-  static constexpr const char* names[] = {"Default", "Cinema", "Game", "Sport", "User-generated"};
-  return type < std::size(names) ? names[type] : StringUtils::Format("Type {}", type);
+  static constexpr unsigned names[] = {41628, 41614, 41643, 41713, 41721};
+  return type < std::size(names) ? Text(names[type]) : StringUtils::Format(Text(41718), type);
 }
 
 // Use the real panel font and its original 284-pixel value column, not a byte limit.
@@ -182,18 +198,30 @@ std::string LldvTrimText(unsigned levels, unsigned groups)
     return {};
   std::string text = levels & (1u << 8) ? "L8" : "L2";
   if (groups & Trims::SOP) text += " · SOP";
-  if (groups & Trims::Colour) text += " · Colour";
-  if (groups & Trims::Mid) text += " · Mid";
-  if (groups & Trims::Clip) text += " · Clip";
+  if (groups & Trims::Colour) text += " · " + Text(41617);
+  if (groups & Trims::Mid) text += " · " + Text(41682);
+  if (groups & Trims::Clip) text += " · " + Text(41615);
   return text;
 }
 
 std::string PolicyText(std::string text)
 {
-  if (text.starts_with("Dolby Vision "))
-    text.replace(0, 13, "DV ");
-  if (const auto at = text.find("Adaptive HDR Mapping"); at != std::string::npos)
-    text.replace(at, 20, "Adaptive");
+  constexpr std::string_view suffix = " / compatibility fallback";
+  if (text.ends_with(suffix))
+  {
+    text.resize(text.size() - suffix.size());
+    return PolicyText(std::move(text)) + " / " + Text(41750);
+  }
+  if (text == "Dolby Vision : Master Reference") return Text(40913);
+  if (text == "Dolby Vision : Reference") return Text(40812);
+  if (text == "HDR10 : Rendering") return Text(40822);
+  if (text == "HDR10 : LLDV Reference conversion") return Text(40823);
+  if (text == "Dolby Vision : Adaptive HDR Mapping") return Text(40914);
+  if (text == "HDR10+ : Conversion") return Text(40922);
+  if (text == "SDR : Conversion") return Text(41130);
+  if (text == "Dolby Vision : LLDV Reference") return Text(41221);
+  if (text == "Dolby Vision : Rendering") return Text(40970);
+  if (text == "Kodi : Default") return Text(40866);
   return text;
 }
 
@@ -212,13 +240,13 @@ std::string TargetList(std::vector<long> nits, const std::vector<unsigned>& unkn
     return text;
   // State a count with the bounds; this does not invent intermediate authored targets.
   if (nits.empty())
-    return StringUtils::Format("{} custom · #{}–#{}", unknown.size(),
+    return StringUtils::Format(Text(41729), unknown.size(),
         *std::min_element(unknown.begin(), unknown.end()), *std::max_element(unknown.begin(), unknown.end()));
-  text = nits.size() == 1 ? StringUtils::Format("1 target · {} nits", nits.front()) :
-      StringUtils::Format("{} targets · {}–{} nits", nits.size(), nits.front(), nits.back());
+  text = nits.size() == 1 ? StringUtils::Format(Text(41600), nits.front()) :
+      StringUtils::Format(Text(41731), nits.size(), nits.front(), nits.back());
   if (!unknown.empty())
-    text = nits.size() == 1 ? StringUtils::Format("1: {} nits · {} custom", nits.front(), unknown.size()) :
-        StringUtils::Format("{}: {}–{} nits · {} custom", nits.size(), nits.front(), nits.back(), unknown.size());
+    text = nits.size() == 1 ? StringUtils::Format(Text(41601), nits.front(), unknown.size()) :
+        StringUtils::Format(Text(41733), nits.size(), nits.front(), nits.back(), unknown.size());
   return text;
 }
 
@@ -283,8 +311,8 @@ std::string L10Displays(const VideoDVLevels& levels)
   }
   if (text.empty() || InfoValueFits(text))
     return text;
-  return StringUtils::Format("{} displays · {}–{} nits · {}", levels.l10Count, minimum, maximum,
-      mixed ? std::string("mixed") : RPUPrimaries(levels.l10[0].primaries));
+  return StringUtils::Format(Text(41730), levels.l10Count, minimum, maximum,
+      mixed ? std::string(Text(41726)) : RPUPrimaries(levels.l10[0].primaries));
 }
 
 // White points step by 375 K from D65; index 8 is D93.
@@ -294,7 +322,7 @@ std::string L11Content(const VideoDVLevels& levels)
   return StringUtils::Format("{} · {}{}", DVContentType(levels.contentType),
       white == 0 ? std::string("D65") : white == 8 ? std::string("D93") :
           StringUtils::Format("{} K", 6504 + 375 * white),
-      levels.referenceMode ? " · reference mode" : "");
+      levels.referenceMode ? " · " + Text(41727) : "");
 }
 
 } // namespace
@@ -369,17 +397,17 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     SetProperty("DV.ParsedBlocks", metadata ? CDVPlaybackInfo::Blocks(data.blocks) : "");
     SetProperty("DV.AppliedBlocks", metadata ? CDVPlaybackInfo::Blocks(applied | (active & CDVPlaybackInfo::HDR10PLUS ? data.blocks & std::bitset<256>(data.output.creativeEdited) : std::bitset<256>{})) : "");
     SetProperty("DV.TransmittedBlocks", active & CDVPlaybackInfo::HDMI ? CDVPlaybackInfo::Blocks(data.TransmittedBlocks())+
-        (data.output.authoredLegacy ? " (authored)" : "") : "");
+        (data.output.authoredLegacy ? " (" + Text(41725) + ")" : "") : "");
     SetProperty("DV.UnappliedBlocks", metadata ? CDVPlaybackInfo::Blocks(data.blocks & ~(applied | data.TransmittedBlocks())) : "");
     SetProperty("DV.RPU", data.profile ? yesno(data.rpu) : "N/A");
     SetProperty("DV.BL", data.profile ? yesno(data.bl) : "N/A");
     SetProperty("DV.EL", data.profile ? yesno(data.el) : "N/A");
-    SetProperty("DV.FEL", active ? (active & CDVPlaybackInfo::FEL ? "Full FEL" : "No FEL") : "");
+    SetProperty("DV.FEL", active ? (active & CDVPlaybackInfo::FEL ? Text(41642) : Text(41688)) : "");
     SetProperty("DV.FELUpscaling", active & CDVPlaybackInfo::FEL ?
-        (data.output.felUpscaling == 2 ? "Reference GPU" : data.output.felUpscaling == 0 ? "VAAPI" : data.output.felUpscaling == 1 ? "Bilinear GPU" : "") : "");
-    const auto actualMode = VideoProcessingInfoGUI::Mode(data,
-        CServiceBroker::GetDataCacheCore().HasVideoHDR10PlusSource());
-    SetProperty("DV.Mode", actualMode.empty() ? "Kodi : Default" : actualMode);
+        (data.output.felUpscaling == 2 ? Text(41700) : data.output.felUpscaling == 0 ? "VAAPI" : data.output.felUpscaling == 1 ? Text(41610) : "") : "");
+    const auto actualMode = PolicyText(VideoProcessingInfoGUI::Mode(data,
+        CServiceBroker::GetDataCacheCore().HasVideoHDR10PlusSource()));
+    SetProperty("DV.Mode", actualMode.empty() ? Text(40866) : actualMode);
     const int upscaler = CServiceBroker::GetDataCacheCore().GetVideoUpscaler();
     SetProperty("DV.VideoUpscaler", upscaler < 0 ? "" : KODI::VIDEO::UPSCALER::Name(upscaler));
     SetProperty("DV.Engine", data.output.engine);
@@ -393,10 +421,10 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     SetProperty("DV.PartialBlocks", hdr10 && data.output.effective==3 && metadata ?
         std::string(data.blocks[1] ? "L1 max/avg" : "")+
         (data.blocks[3] ? (data.blocks[1] ? "; L3 max/avg" : "L3 max/avg") : "") : "");
-    SetProperty("DV.ActivePolicy", actualMode.empty() ? "Kodi : Default" : actualMode);
+    SetProperty("DV.ActivePolicy", actualMode.empty() ? Text(40866) : actualMode);
     if (active && data.output.sdrExpanded && (data.output.flags & CDVPlaybackInfo::HDMI))
     {
-      SetProperty("DV.Reconstruction", "Measured L1 / neutral L3");
+      SetProperty("DV.Reconstruction", Text(41679));
       const auto& raw=data.output.aiL1L3;
       SetProperty("DV.AIL1", StringUtils::Format("{} | {} | {}",raw[0],raw[1],raw[2]));
       SetProperty("DV.AIL3", StringUtils::Format("{} | {} | {}",raw[3],raw[4],raw[5]));
@@ -411,7 +439,7 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
       SetProperty("DV.Mode", localizer.Get(label));
       SetProperty("DV.ActivePolicy", localizer.Get(label));
       const bool ai=!data.output.aiModel.empty();
-      SetProperty("DV.Reconstruction", "AI-generated L1/L3");
+      SetProperty("DV.Reconstruction", Text(41603));
       if (ai)
       {
         SetProperty("DV.AIModel", data.output.aiModel);
@@ -420,9 +448,9 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
       }
       if (data.output.hdr10PlusDV)
         SetProperty("DV.Reconstruction", std::string(data.output.guidedSourceFields & 4u ?
-            "HDR10+ max/avg · min est." : data.output.guidedSourceFields & 2u ?
-            (ai ? "HDR10+ max · min/avg AI" : "HDR10+ max · min/avg est.") :
-            (ai ? "Min/max/avg: AI" : "Min/max/avg: estimated")));
+            Text(41649) : data.output.guidedSourceFields & 2u ?
+            (ai ? Text(41647) : Text(41648)) :
+            (ai ? Text(41683) : Text(41684))));
       SetProperty("DV.Profile", "");
       SetProperty("DV.ProfileDetail", "");
       SetProperty("DV.Layers", "");
@@ -454,6 +482,9 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
         (data.output.iptTransport ? "TV-Led / IPT-PQc2 tunnel" : "TV-Led / YCbCr tunnel") :
         active & CDVPlaybackInfo::HDR10PLUS ? "PQ / BT.2020 / HDR10+" :
         hdr10 ? "PQ / BT.2020" : "");
+    SetProperty("DV.SignalDisplay", active & CDVPlaybackInfo::HDMI && !lldv ?
+        Text(data.output.iptTransport ? 41751 : 41752) :
+        GetProperty("DV.SignalIntent").asString());
     const char* sdrGamut = "";
     if (data.outputType == VideoOutputType::SDR)
     {
@@ -486,10 +517,10 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     SetProperty("DV.AdmissionReason", transaction ? reasonText(data.transaction.reason) : "");
     SetProperty("DV.AtomicResult", transaction && data.transaction.atomicError ?
         StringUtils::Format("{} / {} / {}",data.transaction.atomicError,
-            data.transaction.retryCount,yesno(data.transaction.restored)) : "");
+            data.transaction.retryCount,Text(data.transaction.restored ? 41724 : 41687)) : "");
     SetProperty("DV.OutputStage", transaction ?
         std::string(data.transaction.stage) : "");
-    SetProperty("DV.ReferenceWarning", data.referenceWarning ? "Consider Reference" : "");
+    SetProperty("DV.ReferenceWarning", data.referenceWarning ? Text(41619) : "");
     SetProperty("DV.TVProfile", lldv ? StringUtils::Format("EDID v{} / {:.0f} nits",
         data.output.lldv->edidVersion, data.output.target) : active && data.output.effective==8 ?
         StringUtils::Format("{} / {:g} nits / {:g}",
@@ -514,32 +545,32 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
       }
       SetProperty(keys[i], value);
     }
-    SetProperty("DV.HDR10Policy", hdr10 ? CDVPlaybackInfo::Policy(data.output) : "");
+    SetProperty("DV.HDR10Policy", hdr10 ? PolicyText(CDVPlaybackInfo::Policy(data.output)) : "");
     SetProperty("DV.HDR10Target", hdr10 && data.output.effective!=3 ? StringUtils::Format("{:g} nits", data.output.target) : "");
-    SetProperty("DV.HDR10TargetLabel", hdr10 && data.output.effective!=3 ? (data.output.sdrExpanded ? "Expansion target" : data.output.effective==2 ? "Source reference" :
-        data.output.effective==7 ? "Curve reference" : "Mapping target") : "");
+    SetProperty("DV.HDR10TargetLabel", hdr10 && data.output.effective!=3 ? (data.output.sdrExpanded ? Text(41635) : data.output.effective==2 ? Text(41712) :
+        data.output.effective==7 ? Text(41621) : Text(41675)) : "");
     // Basic takes its reference from L6 max_luminance, else the RPU's source_max_pq (dvbridge_hdr10_target).
     SetProperty("DV.HDR10TargetOrigin", hdr10 && data.output.effective==2 && !data.output.sdrExpanded ?
-        (data.output.level6 ? "L6 max" : "RPU source max") : "");
+        (data.output.level6 ? Text(41668) : Text(41749)) : "");
     SetProperty("DV.CreativeTrims", active && data.output.effective != 8 ? (data.output.creativeKnown ?
         (data.output.creativeStatus==static_cast<int>(VideoCreativeStatus::Invalid) ||
          data.output.creativeStatus==static_cast<int>(VideoCreativeStatus::Unsupported) ?
-            "Treatment unavailable" :
+            Text(41734) :
          data.output.creativeStatus==static_cast<int>(VideoCreativeStatus::Neutral) ?
-            "Neutral" :
+            Text(41735) :
          hdr10 ? (data.output.creativeApplied & ((1u<<2)|(1u<<8)) ?
-            "Applied locally" : "No compatible trims") :
-          data.output.creativeApplied ? "Metadata-guided expansion" :
-          data.output.creativeEdited ? "Metadata adjusted for TV" : "Original metadata") :
-        data.output.authoredLegacy || hdr10 ? "Not applied" : "Forwarded to TV") : "");
+            Text(41736) : Text(41737)) :
+          data.output.creativeApplied ? Text(41738) :
+          data.output.creativeEdited ? Text(41739) : Text(41740)) :
+        data.output.authoredLegacy || hdr10 ? Text(41741) : Text(41742)) : "");
     if (active && data.output.effective==7)
-      SetProperty("DV.CreativeTrims", !(active & CDVPlaybackInfo::HDR10PLUS) ? "HDR10 fallback" :
-          data.output.creativeEdited & (1u<<8) ? "HDR10+ curve from L8" :
-          data.output.creativeEdited & (1u<<2) ? "HDR10+ curve from L2" :
-          data.output.creativeEdited & (1u<<1) ? "HDR10+ scene curve" : "Statistics only");
+      SetProperty("DV.CreativeTrims", !(active & CDVPlaybackInfo::HDR10PLUS) ? Text(41743) :
+          data.output.creativeEdited & (1u<<8) ? Text(41744) :
+          data.output.creativeEdited & (1u<<2) ? Text(41745) :
+          data.output.creativeEdited & (1u<<1) ? Text(41746) : Text(41747));
     if (lldv)
       SetProperty("DV.CreativeTrims", LldvTrimText(data.output.creativeApplied, data.output.lldv->trimGroups));
-    SetProperty("DV.LocalCM4", lldv && data.output.lldv->cm4Appended ? "CM4 added locally" : "");
+    SetProperty("DV.LocalCM4", lldv && data.output.lldv->cm4Appended ? Text(41748) : "");
     SetProperty("DV.Precision", active ? StringUtils::Format("{}-bit", data.output.bits) : "N/A");
     SetProperty("DV.L1PQ", metadata && data.l1 ? StringUtils::Format("{} | {} | {}", data.pq[0], data.pq[1], data.pq[2]) : "N/A");
     SetProperty("DV.L1Nits", metadata && data.l1 ? StringUtils::Format("{:.1f} | {:.1f} | {:.1f} nits",
@@ -607,13 +638,13 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
         importedValues[0], importedValues[1], importedValues[2]) : "");
     SetProperty("DV.UsedHDR10PlusAverage", imported & 16u ? StringUtils::Format("{:.1f} nits", importedValues[3]) : "");
     const double display = plus ? av_q2d(plus->targeted_system_display_maximum_luminance) : 0.0;
-    SetProperty("DV.HDR10PlusCarried", plus ? StringUtils::Format("HDR10+ v{} / {} windows",
+    SetProperty("DV.HDR10PlusCarried", plus ? StringUtils::Format(Text(41651),
         plus->application_version, plus->num_windows) :
-        side && (side->RejectedSections() & 4u) ? std::string("HDR10+ · unavailable") : "");
+        side && (side->RejectedSections() & 4u) ? std::string(Text(41652)) : "");
     SetProperty("DV.HDR10PlusSection", plus ? (plus->num_windows > 1 ?
-        StringUtils::Format("HDR10+ · window 1/{}", plus->num_windows) : std::string("HDR10+ metadata")) : "");
-    SetProperty("DV.HDR10PlusTarget", plus ? StringUtils::Format("{} · version {}",
-        display > 0 ? StringUtils::Format("{:.0f} nits", display) : std::string("Unset"),
+        StringUtils::Format(Text(41653), plus->num_windows) : std::string(Text(41650))) : "");
+    SetProperty("DV.HDR10PlusTarget", plus ? StringUtils::Format(Text(41732),
+        display > 0 ? StringUtils::Format("{:.0f} nits", display) : std::string(Text(40833)),
         plus->application_version) : "");
     SetProperty("DV.HDR10PlusMaxSCL", plus ? StringUtils::Format("{:.0f} | {:.0f} | {:.0f} nits",
         scaled(plus->params[0].maxscl[0]), scaled(plus->params[0].maxscl[1]),
@@ -621,11 +652,11 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     SetProperty("DV.HDR10PlusAverage", plus ?
         StringUtils::Format("{:.1f} nits", scaled(plus->params[0].average_maxrgb)) : "");
     SetProperty("DV.HDR10PlusCurve", !plus ? "" : plus->params[0].tone_mapping_flag ?
-        StringUtils::Format("{} anchors · knee {:.3f} / {:.3f}", plus->params[0].num_bezier_curve_anchors,
+        StringUtils::Format(Text(41728), plus->params[0].num_bezier_curve_anchors,
             av_q2d(plus->params[0].knee_point_x), av_q2d(plus->params[0].knee_point_y)) :
-        std::string("None"));
+        std::string(Text(41691)));
     SetProperty("DV.HDR10PlusSaturation", !plus ? "" : plus->params[0].color_saturation_mapping_flag ?
-        StringUtils::Format("{:.3f}×", av_q2d(plus->params[0].color_saturation_weight)) : std::string("None"));
+        StringUtils::Format("{:.3f}×", av_q2d(plus->params[0].color_saturation_weight)) : std::string(Text(41691)));
 }
 #endif
 
