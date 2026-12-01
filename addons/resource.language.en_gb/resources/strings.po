@@ -27931,3 +27931,23 @@ msgstr ""
 msgctxt "#41752"
 msgid "TV-Led / YCbCr tunnel"
 msgstr ""
+
+#. CB1 decoded source colour description
+msgctxt "#41753"
+msgid "Assumed"
+msgstr ""
+
+#. CB1 decoded source colour description
+msgctxt "#41754"
+msgid "Full"
+msgstr ""
+
+#. CB1 decoded source colour description
+msgctxt "#41755"
+msgid "Limited"
+msgstr ""
+
+#. CB1 decoded source colour description
+msgctxt "#41756"
+msgid "Grayscale"
+msgstr ""

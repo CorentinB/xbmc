@@ -161,6 +161,8 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
                             0xfff2f5f6, 0, 17, 0, false, 1.0f, 1.0f, &resolution);
         g_fontManager.LoadTTF("CB1.SwitchTitleCompact", "special://xbmc/media/Fonts/arial.ttf",
                             0xfff2f5f6, 0, 21, FONT_STYLE_BOLD, false, 1.0f, 1.0f, &resolution);
+        g_fontManager.LoadTTF("CB1.SwitchSymbol", "special://xbmc/media/Fonts/arial.ttf",
+                            0xffc2cccf, 0, 18, 0, false, 1.0f, 1.0f, &resolution);
         g_fontManager.LoadTTF("CB1.SwitchHelpCompact", "special://xbmc/media/Fonts/arial.ttf",
                             0xffc2cccf, 0, 15, 0, false, 1.0f, 1.0f, &resolution);
       }
