@@ -130,7 +130,8 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
       }
       m_vecList->Clear();
 #ifdef HAVE_DVBRIDGE
-      m_cb1OtherItems.reset(); // selected page remains readable by the modal caller
+      m_cb1OtherItems.reset();
+      m_cb1SelectUpscaler = {};
 #endif
       return true;
     }
@@ -213,6 +214,13 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
             CFileItemPtr item(m_vecList->Get(iSelected));
             if (item->GetProperty("disabled").asBoolean())
               return true;
+#ifdef HAVE_DVBRIDGE
+            if (m_cb1ShowingUpscalers && m_cb1SelectUpscaler)
+            {
+              m_cb1SelectUpscaler(static_cast<int>(item->GetProperty("CB1.UpscalerMethod").asInteger()));
+              return true;
+            }
+#endif
             if (m_multiSelection)
               item->Select(!item->IsSelected());
             else
@@ -305,6 +313,7 @@ void CGUIDialogSelect::Reset()
   m_selectedItems.clear();
 #ifdef HAVE_DVBRIDGE
   m_cb1OtherItems.reset();
+  m_cb1SelectUpscaler = {};
   m_cb1ShowingUpscalers = false;
   SetProperty("CB1.SwitchTabs", CVariant{});
   SetProperty("CB1.SwitchUpscalers", CVariant{});
@@ -461,16 +470,31 @@ void CGUIDialogSelect::OnWindowLoaded()
 }
 
 #ifdef HAVE_DVBRIDGE
-void CGUIDialogSelect::SetPlaybackUpscalers(const CFileItemList& items, int selected,
-                                             const std::string& input, const std::string& output)
+void CGUIDialogSelect::SetPlaybackUpscalers(const CFileItemList& items,
+                                             int selected,
+                                             const std::string& input,
+                                             const std::string& output,
+                                             std::function<void(int)> selectUpscaler)
 {
   if (items.IsEmpty())
     return;
+  const int focus = std::clamp(selected, 0, items.Size() - 1);
+  if (selected >= 0 && selected < items.Size())
+    items.Get(selected)->Select(true);
+
+  if (m_cb1ShowingUpscalers)
+  {
+    SetProperty("CB1.SwitchInput", input);
+    SetProperty("CB1.SwitchOutput", output);
+    SetItems(items);
+    m_viewControl.SetSelectedItem(focus);
+    return;
+  }
+
   m_cb1OtherItems = std::make_unique<CFileItemList>();
   m_cb1OtherItems->Append(items);
-  m_cb1OtherFocus = std::clamp(selected, 0, items.Size() - 1);
-  if (selected >= 0 && selected < items.Size())
-    m_cb1OtherItems->Get(selected)->Select(true);
+  m_cb1OtherFocus = focus;
+  m_cb1SelectUpscaler = std::move(selectUpscaler);
   m_cb1OtherInput = input;
   m_cb1OtherOutput = output;
   SetProperty("CB1.SwitchTabs", true);
