@@ -66,7 +66,7 @@ inline std::optional<uint64_t> TakeExternalDepth(const std::filesystem::path& pa
   uint64_t ceiling{};
   if (!(input >> phase >> invocation >> std::quoted(previousSink) >> ceiling) ||
       (input >> extra) || phase != "ready" || sink.empty() || previousSink != sink ||
-      current != 8 || ceiling <= current || ceiling < limits.first || ceiling > limits.second)
+      current < 8 || current < limits.first || ceiling <= current || ceiling > limits.second)
     return {};
 
   return ceiling;
