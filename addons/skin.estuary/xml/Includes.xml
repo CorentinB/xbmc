@@ -249,7 +249,7 @@
 					</control>
 				</control>
 				<control type="label">
-					<left>480</left>
+					<left>380</left>
 					<top>0</top>
 					<right>20</right>
 					<bottom>0</bottom>
@@ -257,7 +257,7 @@
 					<align>right</align>
 					<aligny>center</aligny>
 					<label>$INFO[ListItem.Property(CB1.LldvNote)]$INFO[ListItem.Property(CB1.LldvFocusNote)]</label>
-					<fitfont>font10</fitfont>
+					<fitfont>CB1LldvNoteCompact</fitfont>
 					<scroll>false</scroll>
 					<visible>$PARAM[notes]</visible>
 				</control>
@@ -316,7 +316,7 @@
 					</control>
 				</control>
 				<control type="label">
-					<left>480</left>
+					<left>380</left>
 					<top>0</top>
 					<right>20</right>
 					<bottom>0</bottom>
@@ -324,7 +324,7 @@
 					<align>right</align>
 					<aligny>center</aligny>
 					<label>$INFO[ListItem.Property(CB1.LldvNote)]$INFO[ListItem.Property(CB1.LldvFocusNote)]</label>
-					<fitfont>font10</fitfont>
+					<fitfont>CB1LldvNoteCompact</fitfont>
 					<scroll>false</scroll>
 					<visible>$PARAM[notes]</visible>
 				</control>

@@ -205,6 +205,15 @@ std::string LldvTrimText(unsigned levels, unsigned groups)
 }
 
 
+std::string PolicyText(std::string text)
+{
+  if (text.starts_with("Dolby Vision "))
+    text.replace(0, 13, "DV ");
+  if (const auto at = text.find("Adaptive HDR Mapping"); at != std::string::npos)
+    text.replace(at, 20, "Adaptive");
+  return text;
+}
+
 std::string TargetList(std::vector<long> nits, const std::vector<unsigned>& unknown)
 {
   std::sort(nits.begin(), nits.end());
@@ -385,8 +394,8 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
     SetProperty("DV.FEL", active ? (active & CDVPlaybackInfo::FEL ? Text(41642) : Text(41688)) : "");
     SetProperty("DV.FELUpscaling", active & CDVPlaybackInfo::FEL ?
         (data.output.felUpscaling == 2 ? Text(41700) : data.output.felUpscaling == 0 ? "VAAPI" : data.output.felUpscaling == 1 ? Text(41610) : "") : "");
-    const auto actualMode = VideoProcessingInfoGUI::Mode(data,
-        CServiceBroker::GetDataCacheCore().HasVideoHDR10PlusSource());
+    const auto actualMode = VideoProcessingInfoGUI::LocalizeMode(VideoProcessingInfoGUI::Mode(data,
+        CServiceBroker::GetDataCacheCore().HasVideoHDR10PlusSource()));
     SetProperty("DV.Mode", actualMode.empty() ? Text(40866) : actualMode);
     const int upscaler = CServiceBroker::GetDataCacheCore().GetVideoUpscaler();
     SetProperty("DV.VideoUpscaler", upscaler < 0 ? "" : KODI::VIDEO::UPSCALER::Name(upscaler));
@@ -490,10 +499,10 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
           data.transaction.reason!=data.output.reason) :
           (data.transaction.requested || data.transaction.reason!=VideoProcessingReason::None)));
     SetProperty("DV.ProcessingVisible", bool(active) || transaction || data.nativeHDR10PlusFallbackLabel);
-    SetProperty("DV.RequestedPolicy", transaction ? VideoProcessingInfoGUI::LocalizeMode(CDVPlaybackInfo::RequestedPolicy(data.transaction.requested,
-        data.transaction.hdr10AI || data.transaction.sdrExpanded)) :
-        active ? VideoProcessingInfoGUI::LocalizeMode(data.output.sdrExpanded ? CDVPlaybackInfo::Policy(data.output) :
-            CDVPlaybackInfo::RequestedPolicy(data.output.requested,data.output.hdr10AI)) : "");
+    SetProperty("DV.RequestedPolicy", transaction ? VideoProcessingInfoGUI::LocalizeMode(PolicyText(CDVPlaybackInfo::RequestedPolicy(data.transaction.requested,
+        data.transaction.hdr10AI || data.transaction.sdrExpanded))) :
+        active ? VideoProcessingInfoGUI::LocalizeMode(PolicyText(data.output.sdrExpanded ? CDVPlaybackInfo::Policy(data.output) :
+            CDVPlaybackInfo::RequestedPolicy(data.output.requested,data.output.hdr10AI))) : "");
     SetProperty("DV.AdmissionReason", transaction ? reasonText(data.transaction.reason) : "");
     SetProperty("DV.AtomicResult", transaction && data.transaction.atomicError ?
         StringUtils::Format("{} / {} / {}",data.transaction.atomicError,

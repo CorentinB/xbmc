@@ -12,6 +12,15 @@ struct VideoProcessingInfoGUI
   static std::string LocalizeMode(std::string text)
   {
     const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    if (text == "DV : Adaptive" || text == "DV Adaptive")
+      return "DV : " + strings.Get(36932);
+    if (text.starts_with("DV "))
+    {
+      auto label = LocalizeMode("Dolby Vision " + text.substr(3));
+      if (label.starts_with("Dolby Vision"))
+        label.replace(0, 12, "DV");
+      return label;
+    }
     constexpr std::string_view suffix = " / compatibility fallback";
     if (text.ends_with(suffix))
     {
@@ -54,11 +63,11 @@ struct VideoProcessingInfoGUI
         return strings.Get(41311);
       return "";
     }
-    if (CDVPlaybackInfo::IsHDR10PlusDV(info.output)) return LocalizeMode(CDVPlaybackInfo::Mode(info.output));
+    if (CDVPlaybackInfo::IsHDR10PlusDV(info.output)) return CDVPlaybackInfo::Mode(info.output);
     if (info.output.hdr10AI)
       return CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(
           info.output.effective==1 ? 40867 : 40868);
-    return LocalizeMode(CDVPlaybackInfo::Mode(info.output));
+    return CDVPlaybackInfo::Mode(info.output);
   }
   static bool GetLabel(uint32_t id, const VideoProcessingInfo& info, std::string& value)
   {

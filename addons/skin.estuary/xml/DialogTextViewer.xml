@@ -78,10 +78,10 @@
 			<centerleft>50%</centerleft>
 			<centertop>50%</centertop>
 			<width>780</width>
-			<height>570</height>
+			<height>600</height>
 			<include content="DialogBackgroundCommons">
 				<param name="width" value="780" />
-				<param name="height" value="570" />
+				<param name="height" value="600" />
 				<param name="header_label" value="$LOCALIZE[41320]" />
 			</include>
 			<control type="textbox">
@@ -102,10 +102,10 @@
 				<label>$INFO[Window.Property(CB1.LldvDetailValues)]</label>
 			</control>
 			<control type="textbox">
-				<top>420</top>
+				<top>430</top>
 				<left>30</left>
 				<width>720</width>
-				<height>74</height>
+				<height>60</height>
 				<font>font10</font>
 				<textcolor>white</textcolor>
 				<label>$INFO[Window.Property(CB1.LldvDetailNote)]</label>
@@ -113,7 +113,7 @@
 			</control>
 			<control type="group">
 				<left>520</left>
-				<top>490</top>
+				<top>497</top>
 				<include content="DefaultDialogButton">
 					<param name="id" value="9901" />
 					<param name="width" value="250" />
