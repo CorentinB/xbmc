@@ -14,7 +14,7 @@ uniform sampler2D u_samp;       // GUI FBO texture (sRGB, rendered by GUI shader
 uniform sampler2D u_lutDegamma; // sRGB -> linear LUT (IEC 61966-2-1)
 uniform bool u_sdrBT2020;
 uniform bool u_unpremultiplyGui;
-uniform sampler2D u_lutTF;      // linear -> PQ LUT (1024 entries, sdrPeak baked in)
+uniform sampler2D u_lutTF;      // linear -> PQ LUT (256 entries, sdrPeak baked in)
 uniform float u_ootfGamma;      // HLG OOTF or negative SDR target gamma
                                 // PQ: 0.0 (use LUT path instead)
 uniform bool u_inputPQ;         // CB1 subtitle layer already contains BT.2020 PQ.
@@ -28,6 +28,12 @@ const mat3 bt709_to_bt2020 = mat3(
   0.3293,  0.9195,  0.0880,
   0.0433,  0.0114,  0.8956
 );
+
+// Match the 256 LUT samples generated at i / 255.
+vec3 LutCoord(vec3 value)
+{
+  return value * (255.0 / 256.0) + (0.5 / 256.0);
+}
 
 void main()
 {
@@ -57,10 +63,11 @@ void main()
   // Convert the native SDR GUI's straight colors before the final SRC_ALPHA blend.
   vec3 rgb = u_unpremultiplyGui ? clamp(gui.rgb / gui.a, 0.0, 1.0) : gui.rgb;
   // sRGB -> linear via LUT (IEC 61966-2-1 EOTF, replaces inline pow)
+  vec3 degammaCoord = LutCoord(rgb);
   vec3 linear = vec3(
-    texture(u_lutDegamma, vec2(rgb.r, 0.5)).r,
-    texture(u_lutDegamma, vec2(rgb.g, 0.5)).r,
-    texture(u_lutDegamma, vec2(rgb.b, 0.5)).r
+    texture(u_lutDegamma, vec2(degammaCoord.r, 0.5)).r,
+    texture(u_lutDegamma, vec2(degammaCoord.g, 0.5)).r,
+    texture(u_lutDegamma, vec2(degammaCoord.b, 0.5)).r
   );
 
   if (u_playerLedScale > 0.0)
@@ -113,10 +120,11 @@ void main()
   else
   {
     // PQ path: LUT lookup (sdrPeak baked into LUT range)
+    vec3 tfCoord = LutCoord(linear);
     result = vec3(
-      texture(u_lutTF, vec2(linear.r, 0.5)).r,
-      texture(u_lutTF, vec2(linear.g, 0.5)).r,
-      texture(u_lutTF, vec2(linear.b, 0.5)).r
+      texture(u_lutTF, vec2(tfCoord.r, 0.5)).r,
+      texture(u_lutTF, vec2(tfCoord.g, 0.5)).r,
+      texture(u_lutTF, vec2(tfCoord.b, 0.5)).r
     );
   }
 
