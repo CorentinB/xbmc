@@ -217,7 +217,13 @@ function mergeLog(previous,chunk,before) {
   combined.set(before?bytes:previous.bytes);combined.set(before?previous.bytes:bytes,before?bytes.length:previous.bytes.length);
   return before?{...previous,bytes:combined,start,beforeCursor:chunk.beforeCursor,more:chunk.more,earlier:chunk.earlier}:{...previous,bytes:combined,end,cursor:chunk.cursor,length:chunk.length};
 }
-if(typeof module==='object')module.exports={portable,captureMatches,framePeakMarker,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+function playbackRoute(source, output, playerLed = false){
+  const hdr = value=>['HDR10','HDR10+','HLG'].includes(value) || /^Dolby Vision(?:$| )/.test(value ?? '');
+  const input = source==='SDR' ? 'SDR' : hdr(source) ? 'HDR' : '';
+  const tv = output==='SDR' ? 'SDR' : output && (playerLed || hdr(output)) ? 'HDR' : '';
+  return input && tv ? input+' → '+tv : '';
+}
+if(typeof module==='object')module.exports={playbackRoute,portable,captureMatches,framePeakMarker,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -704,7 +710,7 @@ function startStudio() {
       legend.hidden=!r?.id;
       legend.disabled=!graphReady;
       $('compare-ref-status-'+slot).textContent=referenceErrors[i]||(r?.loading?'Loading…':
-        r?.ready?(graphReady?'Read only':'Graph requires matching input axes.'):r?'Sampling…':'');
+        r?.ready?(graphReady?'':'Graph requires matching input axes.'):r?'Sampling…':'');
       $('compare-ref-status-'+slot).classList.toggle('bad',Boolean(referenceErrors[i]));
     }
   }
@@ -1064,7 +1070,7 @@ function startStudio() {
         (dormant?'<small class="filter-dormant">'+(filtersUseSource(draft)?'Inactive at this threshold. Set it within the source luminance range.':
           'Inactive at this target. Threshold must be between display black and output peak.')+'</small>':'')+'</div>';
     }).join('');
-    return (rows||'<p class="muted">Add a filter to shape the tone curve.</p>')+
+    return (rows||'<p class="muted">'+esc(t('Add an adjustment to shape the tone curve.'))+'</p>')+
       (toneFeedback?'<p class="muted" role="status">'+esc(toneFeedback)+'</p>':'');
   }
   function makeFilter(type,name,enabled,peak,black){
@@ -1102,7 +1108,7 @@ function startStudio() {
     el.classList.toggle('has-tonal',tonal);
     if(tonal){
       if(!$('tonal-filters')){
-        el.innerHTML='<div class="tonal-panel"><h2 class="tonal-title">Tone mapping filters</h2><div id="recipe-slot"></div><div id="tonal-filters"></div></div>';
+        el.innerHTML='<div class="tonal-panel"><h2 class="tonal-title">'+esc(t('Curve adjustments'))+'</h2><div id="recipe-slot"></div><div id="tonal-filters"></div></div>';
         $('recipe-slot').append(output);
       }
       const locked=toneLocked();
@@ -1591,7 +1597,7 @@ function startStudio() {
     const base=sourceAxis?ctx?.basePoints:null;
     const showNeutral=!base?.length||sameDestination(draft.route);
     $('graph-neutral').hidden=!showNeutral;
-    $('graph-neutral').textContent=sourceAxis?'Neutral':'No filters';
+    $('graph-neutral').textContent=sourceAxis?t('Neutral'):t('No adjustments');
     if(graphToggles[0]&&showNeutral){
       const diagonal=Math.min(max,outputMax);
       svg+='<path class="baseline" d="M '+x(0)+' '+y(0)+' L '+x(diagonal)+' '+y(diagonal)+'"/>';
@@ -1809,9 +1815,10 @@ function startStudio() {
   const presentedChoice=(data,player)=>equalId(data?.serial,player?.serial)?
     data.options?.find(o=>equalId(o.value,data.current)):null;
   const playbackLabel=o=>nativeText(o.value,o.label);
-  const playbackOption=(key,id,label,selected,detail='',disabled=false)=>
+  const playbackOption=(key,id,label,selected,detail='',disabled=false,route='')=>
     '<button type="button" data-playback-'+key+'="'+esc(id)+'" aria-pressed="'+selected+'"'+
-    (disabled?' disabled':'')+'>'+esc(label)+(detail?'<small>'+esc(detail)+'</small>':'')+'</button>';
+    (disabled?' disabled':'')+'><span class="choice-route">'+esc(route)+'</span><span class="choice-label">'+
+    esc(label)+(detail?'<small>'+esc(detail)+'</small>':'')+'</span></button>';
   function setPlaybackOptions(key,html){
     const choices=$('playback-'+key+'-choices');
     if(choices.dataset.markup!==html){choices.innerHTML=html;choices.dataset.markup=html;}
@@ -1824,11 +1831,13 @@ function startStudio() {
        equalId(observed.revision,data.revision)||data.effectiveId!=null);
     if(!player?.playing||!equalId(presentedPlayback?.serial,player.serial))presentedPlayback=null;
     if(fresh){
-      const route=data.output?(data.source==='SDR'?'SDR':'HDR')+' → '+(data.output==='SDR'?'SDR':'HDR'):routes[current.route];
+      const route=playbackRoute(data.source,data.output,current.lldv);
       const id=data.effectiveId??observed?.effectiveId;
       const profile=current.legacy?'':state.enabled===false?'Profiles off':
         Number(id)?byId(id)?.name??'Profile applied':'No profile';
-      presentedPlayback={serial:player.serial,route,label:playbackLabel(current),profile};
+      presentedPlayback={serial:player.serial,route,label:playbackLabel(current),profile,
+        source:data.source==='Dolby Vision'?'DV':data.source,
+        output:route?(current.lldv?'Dolby Vision LLDV':data.output):''};
     }
     const shown=presentedPlayback;
     $('playback-idle').hidden=Boolean(shown);
@@ -1839,21 +1848,23 @@ function startStudio() {
       equalId(live.receipt.generation,p?.generation));
     $('playback-live').hidden=!liveConfirmed;
     if(!shown){if(playbackOpen())playbackMenu.hidePopover();return;}
-    $('playback-route').textContent=shown.route??'';
+    $('playback-input').textContent=shown.source||t('Unavailable');
+    $('playback-output').textContent=shown.output?t('TV')+' '+shown.output:t('TV output pending');
     $('playback-active').textContent=shown.label;
     $('playback-applied').textContent=t(shown.profile);
     $('playback-applied').hidden=liveConfirmed||!shown.profile;
-    $('playback-trigger').title=[shown.route,shown.label,t(liveConfirmed?'Live Edit':shown.profile)].filter(Boolean).join(' · ');
+    $('playback-trigger').title=[shown.source,shown.label,t(liveConfirmed?'Live Edit':shown.profile),shown.output].filter(Boolean).join(' · ');
     $('playback-circuit-value').textContent=shown.label;
     const busy=controlBusy()||!fresh;
     const choices=current?data.options:[];
     $('playback-circuit').disabled=busy||!choices.length;
     setPlaybackOptions('circuit',choices.map(o=>playbackOption('circuit',o.value,playbackLabel(o),o===current,
-      o!==current&&!o.enabled&&o.reason?o.reason.replaceAll('-',' '):routes[o.route],busy||!o.enabled)).join(''));
+      o!==current&&!o.enabled&&o.reason?o.reason.replaceAll('-',' '):'',busy||!o.enabled,
+      routes[o.route])).join(''));
     const reason=current?.legacy?'Profiles unavailable for Legacy circuits':
       state.enabled===false?'Profiles are off':
       current?.profileSwitch===false?'Change profiles for this circuit in Kodi.':
-      data?.fallback?'Select the playing circuit to enable profile changes.':
+      data?.fallback?'Playback is using a fallback circuit. Profile switching is unavailable.':
       !targetMatches(p,c)?'Waiting for Kodi to confirm the playing circuit.':'';
     $('playback-profile').hidden=Boolean(reason);
     $('playback-profile-note').hidden=!reason;
@@ -1864,7 +1875,7 @@ function startStudio() {
     if(reason&&playbackSection==='profile')showPlaybackSection();
     const id=data?.effectiveId??observed?.effectiveId??0;
     setPlaybackOptions('profile',reason?'':catalogue.profiles.filter(o=>o.route===c.route)
-      .map(o=>playbackOption('profile',o.id,o.name,equalId(o.id,id),'',profileBusy))
+      .map(o=>playbackOption('profile',o.id,o.name,equalId(o.id,id),'',profileBusy,routes[o.route]))
       .concat(playbackOption('profile',0,t('No profile'),equalId(id,0),'',profileBusy)).join(''));
     $('circuit-status').hidden=!circuitFeedback;
     const feedback=t(circuitFeedback);
@@ -2054,10 +2065,14 @@ function startStudio() {
     if(!state.enabled)return 'Enable processing profiles in Kodi or Studio.';
     if(isLegacy())return 'Legacy free-point profiles are read only in Studio.';
     if(!p?.circuit||!p.generation||!p.revision)return 'Waiting for Kodi to confirm the playing circuit.';
+    const current=presentedChoice(circuitChoices,state.player);
+    const route=current&&equalId(circuitChoices.generation,p.generation)&&equalId(circuitChoices.revision,p.revision)
+      ?playbackRoute(circuitChoices.source,circuitChoices.output,current.lldv):'';
+    if(route&&route!==routes[draft.route])return 'Profile and playback routes differ.';
     if(p.circuit!==editCircuit||c?.route!==draft.route||c?.advanced===false)
       return 'The playing circuit does not support this profile.';
     if(!presetFitsCircuit(draft,p.circuit))
-      return 'Select a compatible conversion circuit in Kodi to apply this preset.';
+      return 'This preset requires a compatible conversion circuit.';
     if(!draft.advanced?.conversionPreset&&!draft.advanced?.autoPeak&&state.target?.available&&state.target.circuit===p.circuit&&state.target.peak<draft.targetNits)
       return 'The profile target exceeds the playing output peak.';
     if(p.state!=='presented'||!currentRef().native)return 'Wait for the confirmed playback target.';
@@ -2068,7 +2083,17 @@ function startStudio() {
   function livePresented(){return !circuitPending()&&!presetPending()&&state.ok&&intentPresented(live,intentVersion)&&state.playback?.circuit===editCircuit&&equalId(live.receipt.generation,state.playback?.generation);}
   function renderLive(){
     if(!draft)return;
+    renderCircuits();
     const pending=presetPending()||toneBusy||circuitSwitching,why=admission(),present=livePresented(),adjusted=present&&live.receipt.adjusted,waiting=live&&!present;
+    const profileRoute=routes[draft.route];
+    const activeRoute=presentedPlayback?.route;
+    const mismatch=activeRoute&&profileRoute!==activeRoute&&!circuitPending();
+    const compatibility=$('profile-live-compatibility');
+    compatibility.hidden=Boolean(live);
+    const message=mismatch?t('Live Edit unavailable. Profile and playback routes differ.'):
+      why?t('Live Edit unavailable.')+' '+t(why):t('Live Edit available for this playback.');
+    const summary=t('Profile')+' '+profileRoute+(mismatch?'  ·  '+t('Playback')+' '+activeRoute:'')+'  ·  '+message;
+    if(compatibility.textContent!==summary)compatibility.textContent=summary;
     $('draft-badge').textContent=live?'Live draft':isLegacy()?'Read only':'Browser draft';$('draft-badge').classList.toggle('good',Boolean(live));
     $('activate-live').disabled=Boolean(selectedSlot||live||why||pending||liveBusy||saveBusy||openingEditor);
     $('activate-live').textContent=live?'Live Edit active':'Start live edit';$('activate-live').hidden=Boolean(live);$('activate-live').title=why;
@@ -2086,7 +2111,7 @@ function startStudio() {
     $('save-profile').disabled=!canSave||!dirty&&!live;$('save-as').disabled=!canSave;
     $('export-json').disabled=Boolean(selectedSlot||pending);
     $('remove-profile').disabled=Boolean(selectedSlot||live||liveBusy||saveBusy||openingEditor||pending);
-    renderComparisons();renderCircuits();
+    renderComparisons();
   }
   function setReceipt(r){
     if(!live)return;
@@ -2342,16 +2367,10 @@ function startStudio() {
   $('timeline').addEventListener('pointerup',()=>seekDragging=false);
   $('timeline').addEventListener('pointercancel',()=>seekDragging=false);
   bind('timeline',e=>{seekDragging=false;return playback('seek',e.target.valueAsNumber);},'change');
-  bind('more-player',()=>dialog('Playback controls','<div class="actions"><button id="more-stop">Stop</button><button id="more-full">Full screen</button></div>','Close',()=>{}));
+  bind('more-player',()=>dialog('Playback controls','<div class="actions"><button id="more-stop">Stop</button></div>','Close',()=>{}));
   $('dialog-body').addEventListener('click',handle(e=>{
     if(e.target.id==='more-stop')return stopPlayer();
-    if(e.target.id==='more-full'){$('dialog').close();return fullscreen();}
   }));
-  async function fullscreen(){
-    if(document.fullscreenElement)await document.exitFullscreen();else if($('onscreen').requestFullscreen)await $('onscreen').requestFullscreen();else throw Error('Full screen is unavailable in this browser.');
-  }
-  bind('fullscreen',fullscreen);
-  document.addEventListener('fullscreenchange',()=>{const active=document.fullscreenElement===$('onscreen');$('fullscreen-label').textContent=active?'Exit full screen':'Full screen';$('fullscreen').setAttribute('aria-pressed',String(active));});
   bind('enabled',async e=>{
     const requested=e.target.checked;e.target.disabled=true;
     try{await api('bypass',{enabled:requested});}finally{await refreshState();}
