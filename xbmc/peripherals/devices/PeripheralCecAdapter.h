@@ -48,6 +48,7 @@ public:
 #include "threads/CriticalSection.h"
 #include "threads/Thread.h"
 
+#include <atomic>
 #include <chrono>
 #include <queue>
 #include <vector>
@@ -197,7 +198,7 @@ private:
   CEC::ICECAdapter* m_cecAdapter{nullptr};
   bool m_bStarted;
   bool m_bHasButton;
-  bool m_bIsReady;
+  std::atomic_bool m_bIsReady{false};
   /* device that receives volume and mute commands, or CECDEVICE_UNKNOWN when Kodi's own mixer
      handles them */
   CEC::cec_logical_address m_volumeTarget;
