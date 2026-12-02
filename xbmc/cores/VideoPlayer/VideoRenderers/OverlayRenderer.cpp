@@ -393,12 +393,16 @@ float CRenderer::SubtitleDepth() const
          static_cast<float>(*m_subtitlePlaneOffset) * scale;
 }
 
-bool CRenderer::HasVisibleOverlay(int idx) const
+bool CRenderer::HasVisibleOverlay(int idx, bool* discMenu) const
 {
+  if (discMenu)
+    *discMenu = false;
+
   std::unique_lock lock(m_section);
   if (idx < 0 || idx >= MAX_RENDER_BUFFERS)
     return false;
 
+  bool visible = false;
   for (const auto& e : m_buffers[idx])
   {
     if (!e.overlay_dvd)
@@ -408,20 +412,28 @@ bool CRenderer::HasVisibleOverlay(int idx) const
     // PGS/DVB and DVD SPU: ProcessOverlays inserts these into m_buffers
     // only at PTS values where the bitmap is on screen, so finding one
     // here means it is visible.
-    if (o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE) || o.IsOverlayType(DVDOVERLAY_TYPE_SPU))
-      return true;
+    const bool bitmap = o.IsOverlayType(DVDOVERLAY_TYPE_IMAGE) ||
+                        o.IsOverlayType(DVDOVERLAY_TYPE_SPU);
 
     // libass (TEXT/SSA): the container stays in m_buffers for the whole
     // video (iPTSStopTime=DVD_NOPTS_VALUE). Visibility means
     // ass_render_frame returned images for the current PTS, cached by
     // PrepareOverlays in e.renderedImages.
-    if (o.IsOverlayType(DVDOVERLAY_TYPE_TEXT) || o.IsOverlayType(DVDOVERLAY_TYPE_SSA))
+    const bool text = (o.IsOverlayType(DVDOVERLAY_TYPE_TEXT) ||
+                       o.IsOverlayType(DVDOVERLAY_TYPE_SSA)) && e.renderedImages;
+    if (!bitmap && !text)
+      continue;
+    if (!discMenu)
+      return true;
+
+    visible = true;
+    if (o.IsDiscMenu())
     {
-      if (e.renderedImages != nullptr)
-        return true;
+      *discMenu = true;
+      break;
     }
   }
-  return false;
+  return visible;
 }
 
 void CRenderer::SetVideoRect(CRect &source, CRect &dest, CRect &view)

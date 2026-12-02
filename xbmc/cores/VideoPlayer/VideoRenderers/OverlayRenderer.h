@@ -168,7 +168,7 @@ namespace OVERLAY {
      *  Must be called after PrepareOverlays has run this frame; before that
      *  e.renderedImages reflects the previous frame's state.
      */
-    bool HasVisibleOverlay(int idx) const;
+    bool HasVisibleOverlay(int idx, bool* discMenu = nullptr) const;
     void SetVideoRect(CRect &source, CRect &dest, CRect &view);
     void SetStereoMode(const std::string &stereomode);
 

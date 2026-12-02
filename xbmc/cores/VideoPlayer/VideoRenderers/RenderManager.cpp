@@ -1187,7 +1187,9 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
 #ifdef HAVE_DVBRIDGE
     if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(CServiceBroker::GetWinSystem()))
     {
-      window->SetDVBridgeOverlays(m_renderDebug || m_overlays.HasVisibleOverlay(m_presentsource));
+      bool discMenuVisible = false;
+      const bool overlayVisible = m_overlays.HasVisibleOverlay(m_presentsource, &discMenuVisible);
+      window->SetDVBridgeOverlays(m_renderDebug || overlayVisible, m_renderDebug || discMenuVisible);
       window->SetCB1RenderPts(m_Queue[m_presentsource].pts);
     }
 #endif

@@ -1865,12 +1865,13 @@ CDVBridgeGLES::~CDVBridgeGLES()
   }
 }
 
-void CDVBridgeGLES::SetOverlayVisible(bool visible)
+void CDVBridgeGLES::SetOverlayVisibility(bool visible, bool requiresFullRaster)
 {
-  // Outgoing L5 differs, so a paused or packed picture must be prepared again.
-  if (visible != m_overlayVisible)
+  // Reprepare a paused or packed picture after a composition or metadata change.
+  if (visible != m_overlayVisible || requiresFullRaster != m_overlayRequiresFullRaster)
     ++m_nativeOverlayRevision;
   m_overlayVisible = visible;
+  m_overlayRequiresFullRaster = requiresFullRaster;
 }
 
 bool CDVBridgeGLES::SetNativeOverlay(unsigned texture, unsigned degamma, unsigned pq,
@@ -2091,7 +2092,12 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
     return Failure("metadata-unavailable");
   dvbridge_renderer_set_optimized_dv(m_renderer,m_requested.optimizedDV);
   dvbridge_renderer_set_processing_optimizations(m_renderer,m_requested.processingOptimizations);
-  dvbridge_renderer_set_overlay_visible(m_renderer,m_overlayVisible);
+#if CB1_OVERLAY_METADATA_API >= 2
+  if (m_effectiveMode == DVBRIDGE_MODE_MASTER_REFERENCE)
+    dvbridge_renderer_set_overlay_visibility(m_renderer,m_overlayVisible,m_overlayRequiresFullRaster);
+  else
+#endif
+    dvbridge_renderer_set_overlay_visible(m_renderer,m_overlayVisible);
   dvbridge_gl_frame bl{}, el{};
   if (!ImportDVLayer(&bl,m_gl->gpu,base))
     return Failure("base-import");
