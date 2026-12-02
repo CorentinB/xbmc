@@ -3662,7 +3662,9 @@ void CVideoPlayer::HandleMessages()
         m_State.dts = start;
         m_State.lastSeek = m_clock.GetAbsoluteClock();
 
-        FlushBuffers(start, accurate, msg.GetSync());
+        // A shared layer key is a decoding entry point. Resume at the requested time.
+        const bool keepTarget = accurate || (!msg.GetTrickPlay() && m_pDemuxer->HasSeekPreroll());
+        FlushBuffers(start, keepTarget, msg.GetSync());
       }
       else if (m_pDemuxer)
       {
