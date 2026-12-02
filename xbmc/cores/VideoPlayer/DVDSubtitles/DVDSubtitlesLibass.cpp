@@ -352,7 +352,7 @@ ASS_Image* CDVDSubtitlesLibass::RenderImage(double pts,
   // from: >1 tighter pixels, <1 wider pixels
   // to: <1 tighter pixels, >1 wider pixels
   // libass stretches glyphs horizontally by the inverse of Kodi's output pixel ratio.
-  ass_set_pixel_aspect(m_renderer, opts.m_par > 0.0f ? 1.0 / opts.m_par : 1.0);
+  ass_set_pixel_aspect(m_renderer, opts.m_par > 0.0f ? 1.0 / static_cast<double>(opts.m_par) : 1.0);
 
   ass_set_frame_size(m_renderer, static_cast<int>(opts.frameWidth),
                      static_cast<int>(opts.frameHeight));
