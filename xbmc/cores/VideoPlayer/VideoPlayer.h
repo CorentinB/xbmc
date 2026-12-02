@@ -739,8 +739,5 @@ protected:
       what places its plane in depth, or -1 when the title gives it none. */
   std::atomic<int> m_subtitleOffsetSequence{-1};
 
-  /*! Blu-ray 3D: the plane offsets of the title being played, filled in by the demuxer as
-      the dependent view is read. Asked for by the render thread, so guarded. */
-  std::shared_ptr<KODI::VIDEO::BLURAY::COffsetMetadataStore> m_offsetMetadata;
-  mutable CCriticalSection m_offsetMetadataSection;
+  KODI::VIDEO::BLURAY::COffsetMetadataStore m_offsetMetadata;
 };

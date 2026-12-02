@@ -134,16 +134,8 @@ public:
    */
   static bool SupportsMultiviewDecode(AVCodecID codecId);
 
-  /*!
-   * \brief The plane offset metadata an H.264 MVC stream carries in its dependent view,
-   *        for placing subtitles in depth. Null until such a stream has been added; the
-   *        store then lives as long as the demuxer, so a holder keeps receiving updates
-   *        across a stream rebuild.
-   */
-  const std::shared_ptr<KODI::VIDEO::BLURAY::COffsetMetadataStore>& GetOffsetMetadata() const
-  {
-    return m_offsetMetadata;
-  }
+  //! Whether the selected MVC stream is configured to parse plane offset metadata.
+  bool HasOffsetMetadata() const { return m_offsetStreamIndex >= 0; }
 
 #ifdef HAVE_LIBBLURAY
   void CaptureBlurayClip(int bytes);
@@ -194,7 +186,7 @@ protected:
   std::string GetStereoModeFromSideData(const AVStream* pStream, bool& multiview);
   bool HasMvcExtension(const AVStream* pStream);
   void ConfigureOffsetMetadata(const AVStream* pStream, const CDemuxStreamVideo* stream);
-  void ReadOffsetMetadata(const DemuxPacket& packet);
+  void ReadOffsetMetadata(DemuxPacket& packet);
   void ResetOffsetMetadata();
   std::string ConvertCodecToInternalStereoMode(const std::string& mode, const StereoModeConversionMap* conversionMap);
 
@@ -235,7 +227,7 @@ protected:
 
   // An MVC remux carries the disc's plane offsets in the dependent view's SEI, inside
   // the same length-prefixed access units as the base view
-  std::shared_ptr<KODI::VIDEO::BLURAY::COffsetMetadataStore> m_offsetMetadata;
+  bool m_offsetNewSegment{true};
   int m_offsetStreamIndex{-1};
   unsigned int m_offsetNalLengthSize{0};
   double m_offsetFrameDuration{0.0};

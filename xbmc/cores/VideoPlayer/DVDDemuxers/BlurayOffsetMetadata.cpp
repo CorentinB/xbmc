@@ -214,7 +214,7 @@ void COffsetMetadataStore::Add(double startPts, double frameDuration, OffsetMeta
 
   std::unique_lock lock(m_section);
 
-  m_entries.push_back({startPts, frameDuration, std::move(metadata)});
+  m_entries.push_back({startPts, frameDuration, std::move(metadata), startPts});
   while (m_entries.size() > MAX_ENTRIES)
     m_entries.pop_front();
 }
@@ -223,10 +223,11 @@ void COffsetMetadataStore::NoteFrame(double pts)
 {
   std::unique_lock lock(m_section);
 
-  if (m_entries.empty())
+  if (m_entries.empty() || m_entries.back().closed)
     return;
 
   SEntry& newest{m_entries.back()};
+  newest.latestPts = std::max(newest.latestPts, pts);
   if (pts < newest.startPts && newest.startPts - pts <= MAX_LEADING_FRAMES * newest.frameDuration)
     newest.startPts = pts;
 }
@@ -238,6 +239,8 @@ std::optional<int> COffsetMetadataStore::GetOffset(double pts, unsigned int sequ
   // Most recent first: after a loop or a stream change the newer entry is the wanted one.
   for (const SEntry& entry : m_entries | std::views::reverse)
   {
+    if (entry.closed && pts >= entry.latestPts + entry.frameDuration / 2.0)
+      continue;
     const long frame{std::lround((pts - entry.startPts) / entry.frameDuration)};
     if (sequence < entry.metadata.sequences && frame >= 0 &&
         frame < static_cast<long>(entry.metadata.frames))
@@ -245,6 +248,18 @@ std::optional<int> COffsetMetadataStore::GetOffset(double pts, unsigned int sequ
   }
 
   return std::nullopt;
+}
+
+void COffsetMetadataStore::EndSegment()
+{
+  std::unique_lock lock(m_section);
+
+  for (SEntry& entry : m_entries | std::views::reverse)
+  {
+    if (entry.closed)
+      break;
+    entry.closed = true;
+  }
 }
 
 void COffsetMetadataStore::Flush()

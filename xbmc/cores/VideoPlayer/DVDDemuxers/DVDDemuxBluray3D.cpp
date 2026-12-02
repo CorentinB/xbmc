@@ -8,6 +8,7 @@
 
 #include "DVDDemuxBluray3D.h"
 
+#include "BlurayOffsetMetadata.h"
 #include "DVDDemuxFFmpeg.h"
 #include "DVDDemuxUtils.h"
 #include "DVDInputStreams/DVDInputStreamBluray.h"
@@ -18,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <utility>
 
 namespace
 {
@@ -225,8 +227,7 @@ void CDVDDemuxBluray3D::CloseDependentView()
     m_pendingDependent = nullptr;
   }
 
-  // The offsets describe the play item being left behind.
-  m_bluray->GetOffsetMetadata()->Flush();
+  m_offsetNewSegment = true;
 
   {
     std::unique_lock lock(m_dependentSection);
@@ -267,17 +268,16 @@ void CDVDDemuxBluray3D::CalculateFrameDuration()
     m_frameDuration = DVD_TIME_BASE * static_cast<double>(stream->iFpsScale) / stream->iFpsRate;
 }
 
-void CDVDDemuxBluray3D::ReadOffsetMetadata(const DemuxPacket& dependent, double pts)
+void CDVDDemuxBluray3D::ReadOffsetMetadata(const DemuxPacket& dependent, DemuxPacket& base)
 {
-  if (m_frameDuration <= 0.0 || pts == DVD_NOPTS_VALUE)
+  base.mvcOffsetFrameDuration = m_frameDuration;
+  base.mvcOffsetNewSegment = std::exchange(m_offsetNewSegment, false);
+  if (m_frameDuration <= 0.0)
     return;
 
   KODI::VIDEO::BLURAY::OffsetMetadata metadata;
   if (!KODI::VIDEO::BLURAY::ParseOffsetMetadata(dependent.pData, dependent.iSize, metadata))
-  {
-    m_bluray->GetOffsetMetadata()->NoteFrame(pts);
     return;
-  }
 
   if (!m_loggedOffsetMetadata)
   {
@@ -286,7 +286,7 @@ void CDVDDemuxBluray3D::ReadOffsetMetadata(const DemuxPacket& dependent, double 
               metadata.sequences);
   }
 
-  m_bluray->GetOffsetMetadata()->Add(pts, m_frameDuration, std::move(metadata));
+  base.mvcOffsetGop = std::make_shared<KODI::VIDEO::BLURAY::OffsetMetadata>(std::move(metadata));
 }
 
 void CDVDDemuxBluray3D::CalculatePtsOffset()
@@ -358,7 +358,7 @@ DemuxPacket* CDVDDemuxBluray3D::ReadDependent()
 
 DemuxPacket* CDVDDemuxBluray3D::MergeViews(DemuxPacket* base, DemuxPacket* dependent)
 {
-  ReadOffsetMetadata(*dependent, base->pts);
+  ReadOffsetMetadata(*dependent, *base);
 
   const size_t skip{LeadingAccessUnitDelimiter(dependent->pData, dependent->iSize)};
 
@@ -400,7 +400,10 @@ DemuxPacket* CDVDDemuxBluray3D::Read()
   CheckDependentView();
 
   if (!m_dependent || packet->pts == DVD_NOPTS_VALUE)
+  {
+    packet->mvcOffsetNewSegment = std::exchange(m_offsetNewSegment, false);
     return packet;
+  }
 
   if (m_resyncPending)
     AlignDependent(packet->pts);
@@ -445,6 +448,7 @@ DemuxPacket* CDVDDemuxBluray3D::Read()
     m_resyncPending = true;
   }
 
+  packet->mvcOffsetNewSegment = std::exchange(m_offsetNewSegment, false);
   return packet;
 }
 
@@ -480,7 +484,7 @@ void CDVDDemuxBluray3D::FlushDependent()
   }
 
   m_dependentEnded = false;
-  m_bluray->GetOffsetMetadata()->Flush();
+  m_offsetNewSegment = true;
 
   if (m_dependent)
     m_dependent->Flush();
@@ -506,7 +510,7 @@ void CDVDDemuxBluray3D::PlaceDependent(double targetMs)
 
   m_dependentEnded = false;
   m_unmergedBase = 0;
-  m_bluray->GetOffsetMetadata()->Flush();
+  m_offsetNewSegment = true;
 
   if (!m_dependent)
     return;

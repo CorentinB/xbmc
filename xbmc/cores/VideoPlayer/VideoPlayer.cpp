@@ -1035,16 +1035,7 @@ bool CVideoPlayer::OpenInputStream()
     } // end loop over all subtitle files
   }
 
-  // A Blu-ray 3D title says how deep its subtitles sit, once per GOP, in the dependent
-  // view. The input stream owns what the demuxer reads out of it.
-  {
-    std::unique_lock lock(m_offsetMetadataSection);
-    m_offsetMetadata.reset();
-#if defined(HAVE_LIBBLURAY)
-    if (const auto bluray = std::dynamic_pointer_cast<CDVDInputStreamBluray>(m_pInputStream))
-      m_offsetMetadata = bluray->GetOffsetMetadata();
-#endif
-  }
+  m_offsetMetadata.Flush();
   m_subtitleOffsetSequence = -1;
 
   m_clock.Reset();
@@ -1161,16 +1152,6 @@ bool CVideoPlayer::OpenDemuxStream()
     static_cast<CDVDInputStreamBluray&>(*m_pInputStream).CaptureBdjClockEpoch();
 #endif
 
-  // A matroska remux of a 3D disc carries the same plane offsets in its dependent view.
-  // The Blu-ray input stream's store wins when there is one; otherwise the demuxer's is
-  // the one to read
-  if (!IsBlurayInput())
-  {
-    std::unique_lock lock(m_offsetMetadataSection);
-    if (const auto* ffmpeg = dynamic_cast<CDVDDemuxFFmpeg*>(m_pDemuxer.get()))
-      m_offsetMetadata = ffmpeg->GetOffsetMetadata();
-  }
-
   m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_DEMUX);
   m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_NAV);
   m_SelectionStreams.Update(m_pInputStream, m_pDemuxer.get());
@@ -1201,13 +1182,8 @@ bool CVideoPlayer::OpenDemuxStream()
 
 void CVideoPlayer::CloseDemuxer()
 {
-  // the demuxer owns the remux offset store; the Blu-ray one outlives the demuxer
   if (!IsBlurayInput())
-  {
-    std::unique_lock lock(m_offsetMetadataSection);
-    m_offsetMetadata.reset();
     m_subtitleOffsetSequence = -1;
-  }
 
   m_pDemuxer.reset();
   m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_DEMUX);
@@ -2368,10 +2344,23 @@ void CVideoPlayer::ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket)
   CheckStreamChanges(m_CurrentVideo, pStream);
   bool checkcont = false;
 
+  if (pPacket->mvcOffsetNewSegment)
+    m_offsetMetadata.EndSegment();
+
   if( pPacket->iSize != 4) //don't check the EOF_SEQUENCE of stillframes
   {
     checkcont = CheckContinuity(m_CurrentVideo, pPacket);
     UpdateTimestamps(m_CurrentVideo, pPacket);
+
+    if (pPacket->pts != DVD_NOPTS_VALUE && pPacket->mvcOffsetFrameDuration > 0.0)
+    {
+      // The renderer uses corrected PTS, while the demuxer may already be on the next play item.
+      if (pPacket->mvcOffsetGop)
+        m_offsetMetadata.Add(pPacket->pts, pPacket->mvcOffsetFrameDuration,
+                             std::move(*pPacket->mvcOffsetGop));
+      else
+        m_offsetMetadata.NoteFrame(pPacket->pts);
+    }
   }
   if (checkcont && (m_CurrentVideo.avsync == CCurrentStream::AV_SYNC_CHECK))
     m_CurrentVideo.avsync = CCurrentStream::AV_SYNC_NONE;
@@ -5311,9 +5300,9 @@ void CVideoPlayer::UpdateSubtitleOffsetSequence(const CDemuxStream* stream)
   if (!isBluray && stream && m_pDemuxer && stream->codec == AV_CODEC_ID_HDMV_PGS_SUBTITLE &&
       stream->demuxerId == m_pDemuxer->GetDemuxerId())
   {
-    std::unique_lock lock(m_offsetMetadataSection);
     const auto* tagged = dynamic_cast<const CDemuxStreamSubtitleFFmpeg*>(stream);
-    if (m_offsetMetadata && tagged && tagged->m_offsetSequence)
+    const auto* ffmpeg = dynamic_cast<const CDVDDemuxFFmpeg*>(m_pDemuxer.get());
+    if (ffmpeg && ffmpeg->HasOffsetMetadata() && tagged && tagged->m_offsetSequence)
     {
       if (*tagged->m_offsetSequence != KODI::VIDEO::BLURAY::NO_OFFSET_SEQUENCE)
         sequence = static_cast<int>(*tagged->m_offsetSequence);
@@ -5328,16 +5317,10 @@ void CVideoPlayer::UpdateSubtitleOffsetSequence(const CDemuxStream* stream)
 std::optional<int> CVideoPlayer::GetSubtitlePlaneOffset(double pts)
 {
   const int sequence{m_subtitleOffsetSequence};
-  if (sequence < 0)
+  if (sequence < 0 || pts == DVD_NOPTS_VALUE)
     return std::nullopt;
 
-  std::unique_lock lock(m_offsetMetadataSection);
-  if (!m_offsetMetadata)
-    return std::nullopt;
-
-  // The store is keyed by the demuxer's timestamps and this is a presentation time, which
-  // ReadPacket() has already had m_offset_pts taken off (see UpdateCorrection).
-  return m_offsetMetadata->GetOffset(pts + m_offset_pts, static_cast<unsigned int>(sequence));
+  return m_offsetMetadata.GetOffset(pts, static_cast<unsigned int>(sequence));
 }
 
 bool CVideoPlayer::OpenSubtitleStream(const CDVDStreamInfo& hint)
@@ -5526,6 +5509,7 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   m_CurrentAudioID3.startpts = startpts;
   m_CurrentAudioID3.packets = 0;
 
+  m_offsetMetadata.Flush();
   m_VideoPlayerAudio->Flush(sync);
   m_VideoPlayerVideo->Flush(sync);
   m_VideoPlayerSubtitle->Flush();

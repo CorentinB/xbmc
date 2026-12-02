@@ -17,6 +17,11 @@
 #ifdef __cplusplus
 #include <memory>
 struct AVPacket;
+
+namespace KODI::VIDEO::BLURAY
+{
+struct OffsetMetadata;
+}
 extern "C"
 {
 #endif /* __cplusplus */
@@ -45,6 +50,11 @@ extern "C"
 
     //! @brief PTS offset correction applied to the PTS and DTS.
     double m_ptsOffsetCorrection{0};
+
+    // MVC plane offsets travel with the video packet until its presentation time is known.
+    std::shared_ptr<KODI::VIDEO::BLURAY::OffsetMetadata> mvcOffsetGop;
+    double mvcOffsetFrameDuration{0.0};
+    bool mvcOffsetNewSegment{false};
 
     // Decode the original reference AU while suppressing its reordered picture.
     bool videoDecodeOnly{false};
