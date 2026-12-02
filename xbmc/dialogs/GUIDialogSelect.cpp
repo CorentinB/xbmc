@@ -19,6 +19,7 @@
 #include "utils/StringUtils.h"
 #ifdef HAVE_DVBRIDGE
 #include "GUIDialogTextViewer.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/GUIFont.h"
@@ -84,14 +85,18 @@ bool CGUIDialogSelect::OnAction(const CAction& action)
 #ifdef HAVE_DVBRIDGE
   if (action.GetID() != ACTION_MOVE_RIGHT)
     m_pendingCurveRow = -1;
-  // R1.3 keeps the scaler page on Left and returns on Right; V2 owns
-  // Right from a circuit that has (or is awaiting) a processing profile.
-  if (m_cb1OtherItems && GetProperty("CB1.PlaybackModes").asBoolean() &&
-      (action.GetID() == ACTION_MOVE_LEFT ||
-       (m_cb1ShowingUpscalers && action.GetID() == ACTION_MOVE_RIGHT)))
+  // Keep the Left shortcut for upscalers. With profiles disabled, Right
+  // follows the remaining two tabs.
+  if (m_cb1OtherItems && GetProperty("CB1.PlaybackModes").asBoolean())
   {
-    SwitchPlaybackPage(action.GetID() == ACTION_MOVE_LEFT);
-    return true;
+    const bool goToUpscalers = !m_cb1ShowingUpscalers && action.GetID() == ACTION_MOVE_RIGHT &&
+                               !DVBRIDGE::ProcessingTweaksEnabled();
+    if (action.GetID() == ACTION_MOVE_LEFT ||
+        (m_cb1ShowingUpscalers && action.GetID() == ACTION_MOVE_RIGHT) || goToUpscalers)
+    {
+      SwitchPlaybackPage(action.GetID() == ACTION_MOVE_LEFT || goToUpscalers);
+      return true;
+    }
   }
   if (!m_cb1ShowingUpscalers && NavigatePlaybackModes(action.GetID()))
     return true;
@@ -123,6 +128,8 @@ bool CGUIDialogSelect::NavigatePlaybackModes(int action)
   const bool hasCurves = row >= 0 && row < m_vecList->Size() &&
       m_vecList->Get(row)->GetProperty("CB1.HasCurves").asBoolean();
   const bool inCurves = GetProperty("CB1.PlaybackCurves").asBoolean();
+  if (!inCurves && !DVBRIDGE::ProcessingTweaksEnabled())
+    return false;
   if (!inCurves && action == ACTION_MOVE_RIGHT && !hasCurves && m_playbackRefresh &&
       row >= 0 && row < m_vecList->Size() &&
       m_vecList->Get(row)->GetProperty("CB1.CurvesPending").asBoolean())
@@ -146,6 +153,11 @@ void CGUIDialogSelect::FrameMove()
   CGUIDialogBoxBase::FrameMove();
   if (m_cb1ShowingUpscalers || m_bConfirmed || m_vecList->IsEmpty())
     return;
+  if (GetProperty("CB1.PlaybackCurves").asBoolean() && !DVBRIDGE::ProcessingTweaksEnabled())
+  {
+    NavigatePlaybackModes(ACTION_MOVE_LEFT);
+    return;
+  }
   if (m_playbackRefresh && m_playbackRefresh(*m_vecList))
     m_playbackRefresh = {};
   if (m_vecList->IsEmpty())
@@ -622,7 +634,7 @@ void CGUIDialogSelect::ResizePlaybackPanel()
 {
   if (GetProperty("CB1.PlaybackModes").asBoolean())
   {
-    constexpr int listTop = 104;
+    constexpr int listTop = 144;
     constexpr int footerGap = 10;
     constexpr int footerHeight = 32;
     constexpr int footerBottom = 24;
