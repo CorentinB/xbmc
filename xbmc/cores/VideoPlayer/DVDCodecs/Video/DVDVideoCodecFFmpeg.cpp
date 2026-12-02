@@ -1785,6 +1785,8 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
     pVideoPicture->hasLightMetadata = true;
   }
 
+  pVideoPicture->hdrTypeAlt = StreamHdrType::HDR_TYPE_NONE;
+  pVideoPicture->strDVELType.clear();
   pVideoPicture->doviMetadata.Reset();
   pVideoPicture->doviSourceBinding = {};
 #ifdef HAVE_DVBRIDGE

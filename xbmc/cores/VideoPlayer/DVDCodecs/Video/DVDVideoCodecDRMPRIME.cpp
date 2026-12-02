@@ -569,6 +569,7 @@ void CDVDVideoCodecDRMPRIME::SetPictureParams(VideoPicture* pVideoPicture)
 
   pVideoPicture->hdrType = m_hints.hdrType;
   pVideoPicture->hdrTypeAlt = StreamHdrType::HDR_TYPE_NONE;
+  pVideoPicture->strDVELType.clear();
 
   if (pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_HDR10 ||
       pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
