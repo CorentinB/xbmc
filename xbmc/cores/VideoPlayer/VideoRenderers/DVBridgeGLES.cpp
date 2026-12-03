@@ -386,19 +386,6 @@ private:
     using namespace KODI::VIDEO::UPSCALER;
     const bool carrier = domain == DVBRIDGE_SPATIAL_DOVI_CARRIER;
     const bool external = UsesExternalHooks(m_method);
-    if (external)
-    {
-      // Only the optional compute scaler opts into GLES compute. The engine's
-      // existing graphics capabilities and fast paths remain unchanged.
-      if (!ExternalContext())
-        return false;
-    }
-    else if (!m_hookRenderer)
-      m_hookRenderer = pl_renderer_create(m_log, m_gpu);
-    const auto gpu = external ? m_externalGL->gpu : m_gpu;
-    const auto renderer = external ? m_externalRenderer : m_hookRenderer;
-    if (!renderer)
-      return false;
     const int signal = carrier || image.color.transfer == PL_COLOR_TRC_PQ ||
         image.color.transfer == PL_COLOR_TRC_HLG || image.color.transfer == PL_COLOR_TRC_LINEAR;
     const bool referenceCoefficients = carrier || image.color.primaries == PL_COLOR_PRIM_BT_2020;
@@ -411,10 +398,22 @@ private:
       if (!ClipExternalSource(sourceRect, destRect, size.w, size.h))
         return false;
       request = ExternalRequest::Create(m_method, signal, size.w, size.h, sourceRect, destRect,
-          fitted.planes[0].texture->params.w, fitted.planes[0].texture->params.h);
+          fitted.planes[0].texture->params.w, fitted.planes[0].texture->params.h,
+          ExternalSkipsMinorUpscaling(m_method));
       if (!request || !ExternalSupportsSignal(m_method, signal))
         return false;
+      // Only the optional compute scaler opts into GLES compute. The engine's
+      // existing graphics capabilities and fast paths remain unchanged.
+      if (!ExternalContext())
+        return false;
     }
+    else if (!m_hookRenderer)
+      m_hookRenderer = pl_renderer_create(m_log, m_gpu);
+    const auto gpu = external ? m_externalGL->gpu : m_gpu;
+    const auto renderer = external ? m_externalRenderer : m_hookRenderer;
+    if (!renderer)
+      return false;
+
     if (m_hookMethod != m_method || m_referenceCoefficients != referenceCoefficients ||
         (request && m_externalKey != request->key))
     {

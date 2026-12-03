@@ -71,6 +71,9 @@ int UpscalerUnavailable(int method, const VideoStreamInfo& stream,
     return 41521;
   if (method == KODI_DEFAULT)
     return 0;
+  if (ExternalSkipsMinorUpscaling(method) &&
+      IsMinorExternalEnlargement(src.Width(), src.Height(), dst.Width(), dst.Height()))
+    return 41530;
   // CB1 fits its processed picture through the shared spatial stage.
   // The actual representation is supplied by the renderer, not its circuit name.
   if (video.output.flags)

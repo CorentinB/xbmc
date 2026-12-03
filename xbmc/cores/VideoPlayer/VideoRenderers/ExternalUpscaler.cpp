@@ -212,6 +212,15 @@ std::string ExternalLabel(int method)
   return UsesExternalHooks(method) ? Manifest()[method - EXTERNAL_FIRST].label : std::string{};
 }
 
+bool ExternalSkipsMinorUpscaling(int method)
+{
+  if (!UsesExternalHooks(method))
+    return false;
+
+  const auto& label = Manifest()[method - EXTERNAL_FIRST].label;
+  return label == "CB1 NScale" || label == "CB1 NScale Fast";
+}
+
 bool ExternalSupportsSignal(int method, int signal)
 {
   return UsesExternalHooks(method) && signal >= 0 && signal <= 1 &&
