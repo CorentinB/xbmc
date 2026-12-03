@@ -44,8 +44,6 @@ CLogindUPowerSyscall::CLogindUPowerSyscall()
   m_canHibernate = LogindCheckCapability("CanHibernate");
   m_canSuspend   = LogindCheckCapability("CanSuspend");
 
-  InhibitDelayLockSleep();
-
   m_batteryLevel = 0;
   if (m_hasUPower)
     UpdateBatteryLevel();
@@ -57,7 +55,17 @@ CLogindUPowerSyscall::CLogindUPowerSyscall()
 
   CDBusError error;
   dbus_connection_set_exit_on_disconnect(m_connection, false);
-  dbus_bus_add_match(m_connection, "type='signal',interface='org.freedesktop.login1.Manager',member='PrepareForSleep'", error);
+  dbus_bus_add_match(m_connection,
+                     "type='signal',sender='" LOGIND_DEST "',path='" LOGIND_PATH
+                     "',interface='" LOGIND_IFACE "',member='PrepareForSleep'",
+                     error);
+
+  if (!error)
+    dbus_bus_add_match(m_connection,
+                       "type='signal',sender='" DBUS_SERVICE_DBUS "',path='" DBUS_PATH_DBUS
+                       "',interface='" DBUS_INTERFACE_DBUS "',member='NameOwnerChanged',arg0='"
+                       LOGIND_DEST "'",
+                       error);
 
   if (!error && m_hasUPower)
     dbus_bus_add_match(m_connection, "type='signal',interface='org.freedesktop.UPower',member='DeviceChanged'", error);
@@ -68,7 +76,10 @@ CLogindUPowerSyscall::CLogindUPowerSyscall()
   {
     error.Log("UPowerSyscall: Failed to attach to signal");
     m_connection.Destroy();
+    return;
   }
+
+  InhibitDelayLockSleep();
 }
 
 CLogindUPowerSyscall::~CLogindUPowerSyscall()
@@ -224,72 +235,152 @@ void CLogindUPowerSyscall::UpdateBatteryLevel()
   }
 }
 
-bool CLogindUPowerSyscall::PumpPowerEvents(IPowerEventsCallback *callback)
+bool CLogindUPowerSyscall::PumpPowerEvents(IPowerEventsCallback* callback)
 {
+  if (!m_connection)
+    return false;
+
+  dbus_connection_read_write(m_connection, 0);
+  DBusMessagePtr msg(dbus_connection_pop_message(m_connection));
+
   bool result = false;
-  bool releaseLockSleep = false;
-
-  if (m_connection)
+  if (msg)
   {
-    dbus_connection_read_write(m_connection, 0);
-    DBusMessagePtr msg(dbus_connection_pop_message(m_connection));
-
-    if (msg)
+    if (dbus_message_is_signal(msg.get(), LOGIND_IFACE, "PrepareForSleep"))
     {
-      if (dbus_message_is_signal(msg.get(), "org.freedesktop.login1.Manager", "PrepareForSleep"))
+      dbus_bool_t preparing;
+      // the boolean argument defines whether we are going to sleep (true) or just woke up (false)
+      if (dbus_message_get_args(msg.get(), nullptr, DBUS_TYPE_BOOLEAN, &preparing, DBUS_TYPE_INVALID))
       {
-        dbus_bool_t arg;
-        // the boolean argument defines whether we are going to sleep (true) or just woke up (false)
-        dbus_message_get_args(msg.get(), NULL, DBUS_TYPE_BOOLEAN, &arg, DBUS_TYPE_INVALID);
-        CLog::Log(LOGDEBUG, "LogindUPowerSyscall: Received PrepareForSleep with arg {}", (int)arg);
-        if (arg)
-        {
-          callback->OnSleep();
-          releaseLockSleep = true;
-        }
-        else
-        {
-          callback->OnWake();
-          InhibitDelayLockSleep();
-        }
-
-        result = true;
+        CLog::Log(LOGDEBUG, "LogindUPowerSyscall: Received PrepareForSleep with arg {}", preparing);
+        result = HandlePrepareForSleep(preparing, callback);
       }
-      else if (dbus_message_is_signal(msg.get(), "org.freedesktop.UPower", "DeviceChanged"))
-      {
-        bool lowBattery = m_lowBattery;
-        UpdateBatteryLevel();
-        if (m_lowBattery && !lowBattery)
-          callback->OnLowBattery();
-
-        result = true;
-      }
-      else
-        CLog::Log(LOGDEBUG, "LogindUPowerSyscall - Received unknown signal {}",
-                  dbus_message_get_member(msg.get()));
     }
+    else if (dbus_message_is_signal(msg.get(), DBUS_INTERFACE_DBUS, "NameOwnerChanged") &&
+             dbus_message_has_sender(msg.get(), DBUS_SERVICE_DBUS))
+    {
+      const char* name;
+      const char* oldOwner;
+      const char* newOwner;
+      if (dbus_message_get_args(msg.get(), nullptr, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING,
+                                &oldOwner, DBUS_TYPE_STRING, &newOwner, DBUS_TYPE_INVALID) &&
+          strcmp(name, LOGIND_DEST) == 0)
+      {
+        ReleaseDelayLockSleep();
+        m_logindOwner = newOwner;
+        CancelSleepCheck();
+        if (!m_logindOwner.empty())
+        {
+          if (m_sleeping)
+            m_nextSleepCheck = std::chrono::steady_clock::now();
+          else
+            InhibitDelayLockSleep();
+        }
+      }
+    }
+    else if (m_sleepCheckSerial != 0 &&
+             dbus_message_get_reply_serial(msg.get()) == m_sleepCheckSerial)
+    {
+      m_sleepCheckSerial = 0;
+      m_nextSleepCheck = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+      if (dbus_message_get_type(msg.get()) == DBUS_MESSAGE_TYPE_METHOD_RETURN &&
+          dbus_message_has_sender(msg.get(), m_logindOwner.c_str()) &&
+          dbus_message_has_signature(msg.get(), "v"))
+      {
+        DBusMessageIter outer;
+        DBusMessageIter value;
+        dbus_message_iter_init(msg.get(), &outer);
+        dbus_message_iter_recurse(&outer, &value);
+        if (dbus_message_iter_get_arg_type(&value) == DBUS_TYPE_BOOLEAN)
+        {
+          dbus_bool_t preparing;
+          dbus_message_iter_get_basic(&value, &preparing);
+          if (preparing)
+            CancelSleepCheck();
+          else
+            result = HandlePrepareForSleep(false, callback);
+        }
+      }
+    }
+    else if (dbus_message_is_signal(msg.get(), "org.freedesktop.UPower", "DeviceChanged"))
+    {
+      bool lowBattery = m_lowBattery;
+      UpdateBatteryLevel();
+      if (m_lowBattery && !lowBattery)
+        callback->OnLowBattery();
+
+      result = true;
+    }
+    else if (dbus_message_get_type(msg.get()) == DBUS_MESSAGE_TYPE_SIGNAL)
+      CLog::Log(LOGDEBUG, "LogindUPowerSyscall - Received unknown signal {}",
+                dbus_message_get_member(msg.get()));
   }
 
-  if (releaseLockSleep)
-    ReleaseDelayLockSleep();
+  if (std::chrono::steady_clock::now() >= m_nextSleepCheck)
+    RequestSleepCheck();
 
   return result;
 }
 
+bool CLogindUPowerSyscall::HandlePrepareForSleep(bool preparing, IPowerEventsCallback* callback)
+{
+  if (preparing == m_sleeping)
+    return false;
+
+  m_sleeping = preparing;
+  if (preparing)
+  {
+    callback->OnSleep();
+    ReleaseDelayLockSleep();
+  }
+  else
+  {
+    CancelSleepCheck();
+    callback->OnWake();
+    InhibitDelayLockSleep();
+  }
+
+  return true;
+}
+
+void CLogindUPowerSyscall::CancelSleepCheck()
+{
+  m_sleepCheckSerial = 0;
+  m_nextSleepCheck = std::chrono::steady_clock::time_point::max();
+}
+
+void CLogindUPowerSyscall::RequestSleepCheck()
+{
+  // Resolve the outstanding sleep against the replacement, without blocking the event pump.
+  m_nextSleepCheck = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  m_sleepCheckSerial = 0;
+  DBusMessagePtr request(dbus_message_new_method_call(m_logindOwner.c_str(), LOGIND_PATH,
+                                                     DBUS_INTERFACE_PROPERTIES, "Get"));
+  const char* interface = LOGIND_IFACE;
+  const char* property = "PreparingForSleep";
+  if (request && dbus_message_append_args(request.get(), DBUS_TYPE_STRING, &interface,
+                                          DBUS_TYPE_STRING, &property, DBUS_TYPE_INVALID) &&
+      dbus_connection_send(m_connection, request.get(), &m_sleepCheckSerial))
+  {
+    m_nextSleepCheck = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  }
+}
+
 void CLogindUPowerSyscall::InhibitDelayLockSleep()
 {
-  m_delayLockSleepFd = InhibitDelayLock("sleep");
+  m_delayLockSleepFd =
+      InhibitDelayLock("sleep", m_logindOwner.empty() ? LOGIND_DEST : m_logindOwner.c_str());
 }
 
 void CLogindUPowerSyscall::InhibitDelayLockShutdown()
 {
-  m_delayLockShutdownFd = InhibitDelayLock("shutdown");
+  m_delayLockShutdownFd = InhibitDelayLock("shutdown", LOGIND_DEST);
 }
 
-int CLogindUPowerSyscall::InhibitDelayLock(const char *what)
+int CLogindUPowerSyscall::InhibitDelayLock(const char* what, const char* owner)
 {
 #ifdef DBUS_TYPE_UNIX_FD
-  CDBusMessage message("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Inhibit");
+  CDBusMessage message(owner, LOGIND_PATH, LOGIND_IFACE, "Inhibit");
   message.AppendArgument(what); // what to inhibit
   message.AppendArgument("XBMC"); // who
   message.AppendArgument(""); // reason
