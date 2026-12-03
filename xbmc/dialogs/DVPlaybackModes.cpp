@@ -46,6 +46,7 @@
 #include "threads/IRunnable.h"
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -107,13 +108,17 @@ int UpscalerUnavailable(int method, const VideoStreamInfo& stream,
   return 0;
 }
 
-void FillPlaybackUpscalers(CGUIDialogSelect& dialog, const CApplicationPlayer& player,
-                          const VideoProcessingInfo& video)
+void FillPlaybackUpscalers(CGUIDialogSelect& dialog,
+                           const CApplicationPlayer& player,
+                           const VideoProcessingInfo& video,
+                           std::function<void(int)> selectUpscaler)
 {
   using namespace KODI::VIDEO::UPSCALER;
   VideoStreamInfo stream;
   player.GetVideoStreamInfo(CURRENT_STREAM, stream);
-  int selectedMethod = Requested(std::max(0, stream.width), std::max(0, stream.height));
+  const unsigned int width = std::max(0, stream.width);
+  const unsigned int height = std::max(0, stream.height);
+  int selectedMethod = Requested(width, height);
   IntegerSettingOptions options;
   FillOptions({}, options, selectedMethod);
   // Quick access to the existing default and modern scalers. Keep every
@@ -123,6 +128,7 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog, const CApplicationPlayer& p
         UsesFSR1(option.value) || UsesShaderHooks(option.value);
   });
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const auto& settingLabel = strings.Get(IsAtLeast1080p(width, height) ? 41302 : 41303);
   CFileItemList items;
   int selected = -1;
   for (const auto& option : options)
@@ -135,14 +141,15 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog, const CApplicationPlayer& p
     item->SetProperty("disabled", reason != 0);
     item->SetProperty("CB1.TextColor", reason ? "FFBEC7CB" : active ? "FF65E18D" : "FFF2F5F6");
     item->SetProperty("CB1.SwitchStatus", reason ? strings.Get(40851) : active ? strings.Get(40878) : std::string{});
-    item->SetLabel2(strings.Get(reason ? reason : 41520));
+    item->SetLabel2(reason ? strings.Get(reason) : settingLabel);
     items.Add(item);
   }
   const auto size = [&](const CRect& rect) {
     return rect.Width() > 0 && rect.Height() > 0 ?
         StringUtils::Format("{:.0f} × {:.0f}", rect.Width(), rect.Height()) : strings.Get(40877);
   };
-  dialog.SetPlaybackUpscalers(items, selected, size(stream.SrcRect), size(stream.DestRect));
+  dialog.SetPlaybackUpscalers(items, selected, size(stream.SrcRect), size(stream.DestRect),
+                              std::move(selectUpscaler));
 }
 
 void ResetCB1Settings()
@@ -457,33 +464,45 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       if (upscalerToken && KODI::VIDEO::UPSCALER::PlaybackToken() == upscalerToken)
       {
         const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-        FillPlaybackUpscalers(*dialog, *player, video);
+        const auto selectUpscaler = [dialog, settings, &strings, upscalerToken, nativeSource](int method) {
+          using namespace KODI::VIDEO::UPSCALER;
+          if (PlaybackToken() != upscalerToken || SourceType() != nativeSource)
+            return;
+
+          const auto currentPlayer =
+              CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+          VideoStreamInfo stream;
+          currentPlayer->GetVideoStreamInfo(CURRENT_STREAM, stream);
+          if (stream.width <= 0 || stream.height <= 0)
+            return;
+          const auto currentVideo = CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo();
+          if (currentPlayer->IsPlayingVideo() &&
+              !UpscalerUnavailable(method, stream, currentVideo, *currentPlayer) &&
+              SetPlaybackMethod(upscalerToken, method))
+          {
+            const auto setting =
+                IsAtLeast1080p(stream.width, stream.height) ? AT_LEAST_1080P : BELOW_1080P;
+            const int previous = settings->GetInt(setting);
+            if (previous != method && (!settings->SetInt(setting, method) || !settings->Save()))
+            {
+              settings->SetInt(setting, previous);
+              CLog::Log(LOGERROR, "Quick Switch: could not save upscaler {} to {}", method, setting);
+              CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error, strings.Get(257),
+                                                   strings.Get(2104));
+            }
+            FillPlaybackUpscalers(*dialog, *currentPlayer, currentVideo, {});
+          }
+        };
+        FillPlaybackUpscalers(*dialog, *player, video, selectUpscaler);
       }
     }
     dialog->Open();
-    const bool upscalePage = dialog->IsPlaybackUpscalerPage();
     dialog->SetProperty("CB1.PlaybackModes", CVariant{});
     dialog->SetProperty("CB1.SwitchInput", CVariant{});
     dialog->SetProperty("CB1.SwitchOutput", CVariant{});
     dialog->SetProperty("CB1.SwitchTabs", CVariant{});
     dialog->SetProperty("CB1.SwitchUpscalers", CVariant{});
     if (!dialog->IsConfirmed()) return true;
-    if (!settingsMenu && upscalePage)
-    {
-      using namespace KODI::VIDEO::UPSCALER;
-      const auto item = dialog->GetSelectedFileItem();
-      if (!item || !item->HasProperty("CB1.UpscalerMethod") || PlaybackToken() != upscalerToken ||
-          SourceType() != nativeSource)
-        return true;
-      const int method = static_cast<int>(item->GetProperty("CB1.UpscalerMethod").asInteger());
-      const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-      VideoStreamInfo stream;
-      player->GetVideoStreamInfo(CURRENT_STREAM, stream);
-      if (player->IsPlayingVideo() && !UpscalerUnavailable(method, stream,
-          CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo(), *player))
-        SetPlaybackMethod(upscalerToken, method);
-      return true;
-    }
     const int selected=dialog->GetSelectedItem();
     if (selected<0 || selected>=count) return true;
     // Admission may change during the dialog's nested event loop.

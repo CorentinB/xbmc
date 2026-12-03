@@ -11,6 +11,7 @@
 #include "GUIDialogBoxBase.h"
 #include "view/GUIViewControl.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -49,9 +50,11 @@ public:
   void SetMultiSelection(bool multiSelection);
   void SetButtonFocus(bool buttonFocus);
 #ifdef HAVE_DVBRIDGE
-  void SetPlaybackUpscalers(const CFileItemList& items, int selected,
-                            const std::string& input, const std::string& output);
-  bool IsPlaybackUpscalerPage() const { return m_cb1ShowingUpscalers; }
+  void SetPlaybackUpscalers(const CFileItemList& items,
+                            int selected,
+                            const std::string& input,
+                            const std::string& output,
+                            std::function<void(int)> selectUpscaler);
 #endif
 
 protected:
@@ -85,6 +88,7 @@ private:
   void SwitchPlaybackPage(bool upscalers);
   void ResizePlaybackPanel();
   std::unique_ptr<CFileItemList> m_cb1OtherItems;
+  std::function<void(int)> m_cb1SelectUpscaler;
   std::string m_cb1OtherInput, m_cb1OtherOutput;
   int m_cb1OtherFocus{};
   bool m_cb1ShowingUpscalers{};
