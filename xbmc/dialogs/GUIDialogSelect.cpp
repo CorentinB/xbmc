@@ -217,7 +217,9 @@ bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
 #ifdef HAVE_DVBRIDGE
             if (m_cb1ShowingUpscalers && m_cb1SelectUpscaler)
             {
-              m_cb1SelectUpscaler(static_cast<int>(item->GetProperty("CB1.UpscalerMethod").asInteger()));
+              if (item->HasProperty("CB1.UpscalerMethod"))
+                m_cb1SelectUpscaler(
+                    static_cast<int>(item->GetProperty("CB1.UpscalerMethod").asInteger()));
               return true;
             }
 #endif

@@ -464,7 +464,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       if (upscalerToken && KODI::VIDEO::UPSCALER::PlaybackToken() == upscalerToken)
       {
         const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-        const auto selectUpscaler = [dialog, settings, upscalerToken, nativeSource](int method) {
+        const auto selectUpscaler = [dialog, settings, &strings, upscalerToken, nativeSource](int method) {
           using namespace KODI::VIDEO::UPSCALER;
           if (PlaybackToken() != upscalerToken || SourceType() != nativeSource)
             return;
@@ -480,8 +480,14 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
           {
             const auto setting =
                 IsAtLeast1080p(stream.width, stream.height) ? AT_LEAST_1080P : BELOW_1080P;
-            if (!settings->SetInt(setting, method) || !settings->Save())
+            const int previous = settings->GetInt(setting);
+            if (previous != method && (!settings->SetInt(setting, method) || !settings->Save()))
+            {
+              settings->SetInt(setting, previous);
               CLog::Log(LOGERROR, "Quick Switch: could not save upscaler {} to {}", method, setting);
+              CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error, strings.Get(257),
+                                                   strings.Get(2104));
+            }
             FillPlaybackUpscalers(*dialog, *currentPlayer, currentVideo, {});
           }
         };
