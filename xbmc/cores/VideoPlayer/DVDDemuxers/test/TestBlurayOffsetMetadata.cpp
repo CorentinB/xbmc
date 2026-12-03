@@ -210,6 +210,47 @@ TEST(TestBlurayOffsetMetadata, StoreIgnoresAFrameFarBeforeTheNewestBlock)
   EXPECT_FALSE(store.GetOffset(20000.0, 0));
 }
 
+TEST(TestBlurayOffsetMetadata, StoreRetainsQueuedFramesAcrossAClipChange)
+{
+  OffsetMetadata oldClip;
+  ASSERT_TRUE(Parse(AccessUnit({0x40}, 1, 4, {1, 2, 3, 4}), oldClip));
+
+  COffsetMetadataStore store;
+  store.Add(5000.0, FRAME, std::move(oldClip));
+  store.NoteFrame(6000.0);
+  store.EndSegment();
+
+  // The new clip may have no offsets and decode a later frame before its leading frames.
+  store.NoteFrame(8000.0);
+  store.NoteFrame(7000.0);
+  EXPECT_EQ(store.GetOffset(6000.0, 0), 2);
+  EXPECT_FALSE(store.GetOffset(7000.0, 0));
+  EXPECT_FALSE(store.GetOffset(8000.0, 0));
+}
+
+TEST(TestBlurayOffsetMetadata, NewClipCanHaveALeadingFrameBeforeItsOffsetPacket)
+{
+  OffsetMetadata oldClip;
+  ASSERT_TRUE(Parse(AccessUnit({0x40}, 1, 4, {1, 2, 3, 4}), oldClip));
+  OffsetMetadata newClip;
+  ASSERT_TRUE(Parse(AccessUnit({0x40}, 1, 3, {7, 8, 9}), newClip));
+
+  COffsetMetadataStore store;
+  store.Add(5000.0, FRAME, std::move(oldClip));
+  store.NoteFrame(6000.0);
+  store.EndSegment();
+  store.Add(8000.0, FRAME, std::move(newClip));
+  store.NoteFrame(7000.0);
+
+  EXPECT_EQ(store.GetOffset(6000.0, 0), 2);
+  EXPECT_EQ(store.GetOffset(7000.0, 0), 7);
+  EXPECT_EQ(store.GetOffset(8000.0, 0), 8);
+
+  store.Flush();
+  EXPECT_FALSE(store.GetOffset(6000.0, 0));
+  EXPECT_FALSE(store.GetOffset(7000.0, 0));
+}
+
 TEST(TestBlurayOffsetMetadata, StoreForgetsWhatItIsToldTo)
 {
   OffsetMetadata metadata;

@@ -105,7 +105,7 @@ private:
    * says by how much once per GOP, in the dependent view. \p pts is the base view's, being
    * the time the player will present the first of the frames described.
    */
-  void ReadOffsetMetadata(const DemuxPacket& dependent, double pts);
+  void ReadOffsetMetadata(const DemuxPacket& dependent, DemuxPacket& base);
 
   //! \brief Read the next access unit of the dependent view, or nullptr at its end.
   DemuxPacket* ReadDependent();
@@ -175,6 +175,7 @@ private:
 
   //! Whether the title has been said to carry plane offsets, which is said once.
   bool m_loggedOffsetMetadata{false};
+  bool m_offsetNewSegment{true};
 
   //! Dependent view packet held back because it is ahead of the base view.
   DemuxPacket* m_pendingDependent{nullptr};

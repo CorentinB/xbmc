@@ -95,6 +95,8 @@ public:
   //! \brief Authored offset at \p pts, or no value when metadata is unavailable.
   std::optional<int> GetOffset(double pts, unsigned int sequence) const;
 
+  //! Close the old segment without discarding offsets for pictures still in the render queue.
+  void EndSegment();
   void Flush();
 
 private:
@@ -109,6 +111,8 @@ private:
     double startPts{0.0};
     double frameDuration{0.0};
     OffsetMetadata metadata;
+    double latestPts{0.0};
+    bool closed{false};
   };
 
   mutable CCriticalSection m_section;

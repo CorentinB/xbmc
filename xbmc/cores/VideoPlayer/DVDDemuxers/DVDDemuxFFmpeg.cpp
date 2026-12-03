@@ -847,8 +847,7 @@ void CDVDDemuxFFmpeg::Flush()
   m_seekToKeyFrame = false;
   m_seekPreroll = false;
 
-  if (m_offsetMetadata)
-    m_offsetMetadata->Flush();
+  m_offsetNewSegment = true;
 }
 
 void CDVDDemuxFFmpeg::Abort()
@@ -1513,7 +1512,7 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
     // Both sides of this test are ffmpeg stream indices: it has to run before iStreamId is
     // rewritten to the Kodi uniqueId below. Not on a seek probe (keep), which hands the
     // same access unit out again through Read().
-    if (!keep && m_offsetMetadata && pPacket->iStreamId == m_offsetStreamIndex &&
+    if (!keep && HasOffsetMetadata() && pPacket->iStreamId == m_offsetStreamIndex &&
         pPacket->pts != DVD_NOPTS_VALUE)
       ReadOffsetMetadata(*pPacket);
 
@@ -3019,15 +3018,15 @@ void CDVDDemuxFFmpeg::ConfigureOffsetMetadata(const AVStream* pStream,
   if (stream->iFpsRate <= 0 || stream->iFpsScale <= 0)
     return;
 
-  if (!m_offsetMetadata)
-    m_offsetMetadata = std::make_shared<KODI::VIDEO::BLURAY::COffsetMetadataStore>();
   m_offsetStreamIndex = pStream->index;
   m_offsetNalLengthSize = (extradata[4] & 0x03) + 1;
   m_offsetFrameDuration = DVD_TIME_BASE * static_cast<double>(stream->iFpsScale) / stream->iFpsRate;
 }
 
-void CDVDDemuxFFmpeg::ReadOffsetMetadata(const DemuxPacket& packet)
+void CDVDDemuxFFmpeg::ReadOffsetMetadata(DemuxPacket& packet)
 {
+  packet.mvcOffsetFrameDuration = m_offsetFrameDuration;
+  packet.mvcOffsetNewSegment = std::exchange(m_offsetNewSegment, false);
   // Enough access units to cover a couple of GOPs before concluding the stream has none
   constexpr unsigned int ACCESS_UNITS_BEFORE_GIVING_UP{120};
 
@@ -3035,8 +3034,6 @@ void CDVDDemuxFFmpeg::ReadOffsetMetadata(const DemuxPacket& packet)
   if (!KODI::VIDEO::BLURAY::ParseOffsetMetadataAvcc(packet.pData, packet.iSize,
                                                     m_offsetNalLengthSize, metadata))
   {
-    m_offsetMetadata->NoteFrame(packet.pts);
-
     if (!m_loggedOffsetMetadata && !m_loggedOffsetMetadataMissing &&
         ++m_offsetAccessUnitsWithout == ACCESS_UNITS_BEFORE_GIVING_UP)
     {
@@ -3058,14 +3055,13 @@ void CDVDDemuxFFmpeg::ReadOffsetMetadata(const DemuxPacket& packet)
               metadata.sequences);
   }
 
-  m_offsetMetadata->Add(packet.pts, m_offsetFrameDuration, std::move(metadata));
+  packet.mvcOffsetGop =
+      std::make_shared<KODI::VIDEO::BLURAY::OffsetMetadata>(std::move(metadata));
 }
 
 void CDVDDemuxFFmpeg::ResetOffsetMetadata()
 {
-  // Keep the store itself: CVideoPlayer holds a reference to it across a stream rebuild
-  if (m_offsetMetadata)
-    m_offsetMetadata->Flush();
+  m_offsetNewSegment = true;
   m_offsetStreamIndex = -1;
   m_offsetNalLengthSize = 0;
   m_offsetFrameDuration = 0.0;

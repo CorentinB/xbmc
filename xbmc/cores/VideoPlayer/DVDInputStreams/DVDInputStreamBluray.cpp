@@ -1765,7 +1765,6 @@ void CDVDInputStreamBluray::UpdatePlaylistInformation()
 {
   m_playlistInfoValid = false;
   m_playlistInfo = {};
-  m_offsetMetadata->Flush();
 
   if (m_vfsRoot.empty() || m_playlist > MAX_PLAYLIST_ID)
     return;
