@@ -473,6 +473,8 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
               CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
           VideoStreamInfo stream;
           currentPlayer->GetVideoStreamInfo(CURRENT_STREAM, stream);
+          if (stream.width <= 0 || stream.height <= 0)
+            return;
           const auto currentVideo = CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo();
           if (currentPlayer->IsPlayingVideo() &&
               !UpscalerUnavailable(method, stream, currentVideo, *currentPlayer) &&
