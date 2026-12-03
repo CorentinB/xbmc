@@ -126,6 +126,7 @@ public:
   static bool DVBridgeRequested(const VideoPicture* picture);
   bool CreateNewWindow(const std::string& name, bool fullScreen, RESOLUTION_INFO& res) override;
   void RefreshDVOutputCapabilities();
+  void RefreshNativeDVCapability();
   void BeginDVStartupEdidWait();
   bool PendingDVStartupEdid() const;
   CTVLedEdidRecovery::Owner TVLedEdidOwner(const VideoPicture& picture) const;

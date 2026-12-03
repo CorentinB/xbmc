@@ -479,6 +479,7 @@ void CWinSystemGbmGLESContext::PresentRender(bool rendered, bool videoLayer)
   PresentFrame(rendered, videoLayer);
 #ifdef HAVE_DVBRIDGE
   RefreshHDR10LinkDepth();
+  RefreshNativeDVCapability();
   if (m_lldvEdidRefresh.IsTimePast())
   {
     const bool startupEdid = PendingDVStartupEdid();
@@ -4325,6 +4326,16 @@ DVBRIDGE::OutputReason CWinSystemGbmGLESContext::ConsumeDVPlaybackFailure(
   return m_dvFatalReason;
 }
 
+void CWinSystemGbmGLESContext::RefreshNativeDVCapability()
+{
+  // A deferred modeset can change the active mode without a capability refresh.
+  if (const bool nativeDV = SupportsNativeDVOutput(); nativeDV != m_dvCapabilities.nativeDV)
+  {
+    std::lock_guard lock(m_dvCapabilityMutex);
+    m_dvCapabilities.nativeDV = nativeDV;
+  }
+}
+
 void CWinSystemGbmGLESContext::RefreshHDR10LinkDepth()
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
@@ -4970,6 +4981,7 @@ bool CWinSystemGbmGLESContext::SetVideoOutput(const VideoPicture* picture)
   const auto preferences = DVBRIDGE::FrameOutputSettings();
   if (!RecoverDVActivation()) return false;
   ResetDVActivation(picture);
+  RefreshNativeDVCapability();
   const auto capabilities = GetDVOutputCapabilities(picture);
   if (picture && ((capabilities.isDV && preferences.output != DVBRIDGE::OutputMode::Disabled &&
       (!capabilities.processingKnown || (picture->strDVELType == "FEL" && !picture->doviEnhancement))) ||

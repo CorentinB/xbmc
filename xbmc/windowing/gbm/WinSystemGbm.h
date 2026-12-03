@@ -92,6 +92,7 @@ public:
   bool CompleteDVBridgePage(int timeoutMs = 0);
   bool SupportsNativeDVOutput(bool requireCurrentMode = true) const;
   bool SupportsDVOutputMode(bool requireCurrentMode = true) const;
+  bool SupportsKernelNativeDVMode(bool requireCurrentMode = true) const;
   bool RefreshDisplayInfoForVideo();
 #endif
 

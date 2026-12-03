@@ -1349,6 +1349,15 @@ double DVOutputTimingRate(const drmModeModeInfo* mode)
                           : 0.0;
   return CResolutionUtils::IsCB1RefreshRate(rate) ? rate : 0.0;
 }
+
+// drm_dvbridge_validate() only accepts TV-Led Dolby Vision at 1080p and 2160p.
+bool IsKernelNativeDVMode(const drmModeModeInfo* mode)
+{
+  return mode &&
+         ((mode->hdisplay == 1920 && mode->vdisplay == 1080) ||
+          (mode->hdisplay == 3840 && mode->vdisplay == 2160)) &&
+         DVOutputTimingRate(mode) > 0.0;
+}
 } // namespace
 
 bool CWinSystemGbm::SupportsDVOutputMode(bool requireCurrentMode) const
@@ -1360,6 +1369,18 @@ bool CWinSystemGbm::SupportsDVOutputMode(bool requireCurrentMode) const
   if (!connector || !connector->IsConnected()) return false;
   for (int i = 0; i < connector->GetModesCount(); ++i)
     if (DVOutputTimingRate(connector->GetModeForIndex(i))) return true;
+  return false;
+}
+
+bool CWinSystemGbm::SupportsKernelNativeDVMode(bool requireCurrentMode) const
+{
+  if (!m_DRM) return false;
+  if (IsKernelNativeDVMode(m_DRM->GetSelectedMode())) return true;
+  if (requireCurrentMode) return false;
+  auto* connector = m_DRM->GetConnector();
+  if (!connector || !connector->IsConnected()) return false;
+  for (int i = 0; i < connector->GetModesCount(); ++i)
+    if (IsKernelNativeDVMode(connector->GetModeForIndex(i))) return true;
   return false;
 }
 
@@ -1389,7 +1410,8 @@ bool CWinSystemGbm::SupportsNativeDVOutput(bool requireCurrentMode) const
   if (!connector || !connector->IsConnected() || !SupportsDVOutputMode(requireCurrentMode))
     return false;
   const auto backend = CDVBridgeState::GetBackend(*connector);
-  return backend == CDVBridgeState::Backend::KERNEL ||
+  return (backend == CDVBridgeState::Backend::KERNEL &&
+          SupportsKernelNativeDVMode(requireCurrentMode)) ||
       (backend == CDVBridgeState::Backend::NVIDIA && m_info->SupportsRGBQuantizationSelection());
 }
 
