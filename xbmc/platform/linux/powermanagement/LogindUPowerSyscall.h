@@ -12,6 +12,9 @@
 #include "DBusUtil.h"
 #include "powermanagement/IPowerSyscall.h"
 
+#include <chrono>
+#include <string>
+
 class CLogindUPowerSyscall : public CAbstractPowerSyscall
 {
 public:
@@ -38,12 +41,20 @@ private:
   bool m_hasUPower;
   bool m_lowBattery;
   int m_batteryLevel;
+  bool m_sleeping{false};
+  std::string m_logindOwner;
+  dbus_uint32_t m_sleepCheckSerial{0};
+  std::chrono::steady_clock::time_point m_nextSleepCheck{
+      std::chrono::steady_clock::time_point::max()};
   int m_delayLockSleepFd = -1; // file descriptor for the logind sleep delay lock
   int m_delayLockShutdownFd = -1; // file descriptor for the logind powerdown delay lock
   void UpdateBatteryLevel();
+  bool HandlePrepareForSleep(bool preparing, IPowerEventsCallback* callback);
+  void CancelSleepCheck();
+  void RequestSleepCheck();
   void InhibitDelayLockSleep();
   void InhibitDelayLockShutdown();  
-  int InhibitDelayLock(const char *what);
+  int InhibitDelayLock(const char* what, const char* owner);
   void ReleaseDelayLockSleep();
   void ReleaseDelayLockShutdown();
   void ReleaseDelayLock(int lockFd, const char *what);
