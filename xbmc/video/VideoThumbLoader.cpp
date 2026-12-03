@@ -10,6 +10,7 @@
 
 #include "FileItem.h"
 #include "FileItemList.h"
+#include "GUIUserMessages.h"
 #include "ServiceBroker.h"
 #include "TextureCache.h"
 #include "URL.h"
@@ -19,8 +20,10 @@
 #include "filesystem/File.h"
 #include "filesystem/StackDirectory.h"
 #include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
 #include "guilib/StereoscopicsManager.h"
 #include "imagefiles/ImageFileURL.h"
+#include "jobs/JobManager.h"
 #include "music/MusicDatabase.h"
 #include "music/tags/MusicInfoTag.h"
 #include "network/NetworkFileItemClassify.h"
@@ -30,6 +33,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
+#include "utils/Variant.h"
 #include "utils/log.h"
 #include "video/VideoDatabase.h"
 #include "video/VideoFileItemClassify.h"
@@ -37,21 +41,204 @@
 #include "video/VideoManagerTypes.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
+#include <deque>
+#include <mutex>
 #include <utility>
 
 using namespace KODI;
 using namespace XFILE;
 
-CVideoThumbLoader::CVideoThumbLoader() : CThumbLoader()
+namespace
 {
+std::atomic<int64_t> nextProbeGeneration{1};
+
+const std::string& StreamProbePath(const CFileItem& item)
+{
+  const auto* tag = item.HasVideoInfoTag() ? item.GetVideoInfoTag() : nullptr;
+  return tag && !tag->m_strFileNameAndPath.empty() ? tag->m_strFileNameAndPath : item.GetDynPath();
+}
+
+bool NeedsStreamDetails(const CFileItem& item)
+{
+  if (!item.HasVideoInfoTag())
+    return true;
+
+  const auto& tag = *item.GetVideoInfoTag();
+  return !tag.HasStreamDetails() || tag.m_streamDetails.GetVideoHdrType() == "--";
+}
+} // namespace
+
+struct CVideoThumbLoader::RemoteProbe
+{
+  explicit RemoteProbe(int windowId) : window(windowId) {}
+
+  const int window;
+  std::mutex mutex;
+  int64_t generation{nextProbeGeneration++};
+  std::deque<CFileItemPtr> queuedItems;
+  bool running{false};
+  bool rawSmbListing{false};
+  bool accepting{false};
+
+  bool IsCurrent(int64_t value)
+  {
+    std::scoped_lock lock(mutex);
+    return generation == value;
+  }
+
+  static void Schedule(const std::shared_ptr<RemoteProbe>& probe)
+  {
+    auto task = [probe] {
+      probe->RunOne();
+      {
+        std::scoped_lock lock(probe->mutex);
+        if (probe->queuedItems.empty() || !CServiceBroker::GetJobManager()->IsRunning())
+        {
+          probe->running = false;
+          probe->queuedItems.clear();
+          return;
+        }
+      }
+      Schedule(probe);
+    };
+    if (!CServiceBroker::GetJobManager()->AddJob(
+            new CLambdaJob(std::move(task)), nullptr, CJob::PRIORITY_LOW_PAUSABLE))
+    {
+      std::scoped_lock lock(probe->mutex);
+      probe->running = false;
+      probe->queuedItems.clear();
+    }
+  }
+
+  void RunOne()
+  {
+    CFileItemPtr item;
+    int64_t revision;
+    {
+      std::scoped_lock lock(mutex);
+      if (queuedItems.empty() || !CServiceBroker::GetJobManager()->IsRunning())
+        return;
+      item = std::move(queuedItems.front());
+      queuedItems.pop_front();
+      revision = generation;
+    }
+
+    try
+    {
+      const auto* previous = item->HasVideoInfoTag() ? item->GetVideoInfoTag() : nullptr;
+      CVariant originalDetails;
+      if (previous && previous->HasStreamDetails())
+        previous->m_streamDetails.Serialize(originalDetails);
+
+      if (!CDVDFileInfo::GetFileStreamDetails(item.get(), true) || !IsCurrent(revision) ||
+          !CServiceBroker::GetJobManager()->IsRunning())
+        return;
+
+      auto& tag = *item->GetVideoInfoTag();
+      // A shared video database can be updated by a scanner on another client.
+      // Keep these browsing results local to the current view in that case.
+      const bool sharedDatabase =
+          CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_databaseVideo.type ==
+          "mysql";
+      CVideoDatabase database;
+      if (!sharedDatabase && database.Open() && IsCurrent(revision))
+      {
+        database.BeginTransaction();
+
+        CVideoInfoTag stored;
+        stored.m_iFileId = tag.m_iFileId;
+        const bool hasCurrent = stored.m_iFileId >= 0
+                                    ? database.GetStreamDetails(stored)
+                                    : database.GetStreamDetails(StreamProbePath(*item),
+                                                                stored.m_streamDetails);
+        CVariant currentDetails;
+        if (hasCurrent)
+          stored.m_streamDetails.Serialize(currentDetails);
+
+        if (currentDetails != originalDetails)
+        {
+          database.RollbackTransaction();
+          return;
+        }
+
+        if (IsCurrent(revision) &&
+            (stored.m_iFileId >= 0
+                 ? database.SetStreamDetailsForFileId(tag.m_streamDetails, stored.m_iFileId)
+                 : database.SetStreamDetailsForFile(tag.m_streamDetails, StreamProbePath(*item))))
+          database.CommitTransaction();
+        else
+          database.RollbackTransaction();
+      }
+
+      if (IsCurrent(revision) && CServiceBroker::GetJobManager()->IsRunning())
+      {
+        if (auto* gui = CServiceBroker::GetGUI())
+          gui->GetWindowManager().SendThreadMessage(
+              CGUIMessage(GUI_MSG_VIDEO_STREAM_DETAILS, 0, 0, revision, 0, item), window);
+      }
+    }
+    catch (...)
+    {
+      CLog::LogF(LOGERROR, "Remote video flag extraction failed for {}",
+                 CURL::GetRedacted(item->GetPath()));
+    }
+  }
+};
+
+CVideoThumbLoader::CVideoThumbLoader(int remoteProbeWindow) : CThumbLoader()
+{
+#if defined(HAS_FILESYSTEM_SMB) && !defined(TARGET_WINDOWS)
+  if (remoteProbeWindow)
+    m_remoteProbe = std::make_shared<RemoteProbe>(remoteProbeWindow);
+#endif
   m_videoDatabase = new CVideoDatabase();
 }
 
 CVideoThumbLoader::~CVideoThumbLoader()
 {
   StopThread();
+  CancelRemoteProbes();
   delete m_videoDatabase;
+}
+
+void CVideoThumbLoader::Load(CFileItemList& items)
+{
+  if (m_remoteProbe)
+  {
+    StopThread();
+    CancelRemoteProbes();
+    std::scoped_lock lock(m_remoteProbe->mutex);
+    m_remoteProbe->rawSmbListing = URIUtils::IsSmb(items.GetPath());
+    m_remoteProbe->accepting = m_remoteProbe->rawSmbListing;
+  }
+  CBackgroundInfoLoader::Load(items);
+}
+
+void CVideoThumbLoader::CancelRemoteProbes()
+{
+  if (m_remoteProbe)
+  {
+    std::scoped_lock lock(m_remoteProbe->mutex);
+    m_remoteProbe->generation = nextProbeGeneration++;
+    m_remoteProbe->accepting = false;
+    m_remoteProbe->queuedItems.clear();
+  }
+}
+
+void CVideoThumbLoader::QueueRemoteProbe(const CFileItem& item)
+{
+  {
+    std::scoped_lock lock(m_remoteProbe->mutex);
+    if (!m_remoteProbe->accepting)
+      return;
+    m_remoteProbe->queuedItems.emplace_back(std::make_shared<CFileItem>(item));
+    if (m_remoteProbe->running)
+      return;
+    m_remoteProbe->running = true;
+  }
+  RemoteProbe::Schedule(m_remoteProbe);
 }
 
 void CVideoThumbLoader::OnLoaderStart()
@@ -337,6 +524,7 @@ bool CVideoThumbLoader::LoadItemLookup(CFileItem* pItem)
       pItem->AppendArt(artwork);
   }
 
+  bool runRemoteProbe = false;
   // We can only extract flags/thumbs for file-like items
   if (!pItem->IsFolder() && VIDEO::IsVideo(*pItem))
   {
@@ -362,22 +550,21 @@ bool CVideoThumbLoader::LoadItemLookup(CFileItem* pItem)
 
     // flag extraction mostly for non-library items - should end up somewhere else,
     // like a VideoInfoLoader if it existed
-    bool update = false;
-    if (pItem->HasVideoInfoTag() && pItem->GetVideoInfoTag()->HasStreamDetails())
-    {
-      if (pItem->GetVideoInfoTag()->m_streamDetails.GetVideoHdrType() == std::string("--"))
-      {
-        update = true;
-      }
-    }
     if (settings->GetBool(CSettings::SETTING_MYVIDEOS_EXTRACTFLAGS) &&
-        CDVDFileInfo::CanExtract(*pItem) &&
-        (!pItem->HasVideoInfoTag() || !pItem->GetVideoInfoTag()->HasStreamDetails() || update))
+        CDVDFileInfo::CanExtract(*pItem) && NeedsStreamDetails(*pItem))
     {
       // No tag or no details set, so extract them
       CLog::LogF(LOGDEBUG, "trying to extract filestream details from video file {}",
                  CURL::GetRedacted(pItem->GetPath()));
-      if (CDVDFileInfo::GetFileStreamDetails(pItem))
+      if (m_remoteProbe && URIUtils::IsSmb(pItem->GetPath()) &&
+          URIUtils::IsSmb(StreamProbePath(*pItem)) &&
+          (!pItem->HasVideoInfoTag() || pItem->GetVideoInfoTag()->m_iDbId < 0))
+      {
+        std::scoped_lock lock(m_remoteProbe->mutex);
+        // Cancellation drops the queued probe instead of starting synchronous SMB I/O.
+        runRemoteProbe = m_remoteProbe->rawSmbListing;
+      }
+      if (!runRemoteProbe && CDVDFileInfo::GetFileStreamDetails(pItem))
       {
         CVideoInfoTag* info = pItem->GetVideoInfoTag();
         m_videoDatabase->BeginTransaction();
@@ -405,6 +592,8 @@ bool CVideoThumbLoader::LoadItemLookup(CFileItem* pItem)
   DetectAndAddMissingItemData(*pItem);
 
   m_videoDatabase->Close();
+  if (runRemoteProbe)
+    QueueRemoteProbe(*pItem);
   return true;
 }
 
@@ -650,11 +839,10 @@ std::string CVideoThumbLoader::GetEmbeddedThumbURL(const CFileItem &item)
   return IMAGE_FILES::URLFromFile(path, "video");
 }
 
-void CVideoThumbLoader::DetectAndAddMissingItemData(CFileItem &item)
+namespace
 {
-  if (VIDEO::IsBrowsableFolder(item))
-    return;
-
+void SetStreamDetailsProperties(CFileItem& item)
+{
   if (item.HasVideoInfoTag())
   {
     CStreamDetails& details = item.GetVideoInfoTag()->m_streamDetails;
@@ -683,6 +871,35 @@ void CVideoThumbLoader::DetectAndAddMissingItemData(CFileItem &item)
       item.SetProperty("SubtitleLanguage." + index, details.GetSubtitleLanguage(i).c_str());
     }
   }
+}
+} // namespace
+
+void CVideoThumbLoader::ApplyRemoteProbe(int64_t generation, const CFileItem& result, CFileItem& item)
+{
+  if (!m_remoteProbe || !m_remoteProbe->IsCurrent(generation) ||
+      StreamProbePath(item) != StreamProbePath(result) || !NeedsStreamDetails(item))
+    return;
+
+  const auto* tag = std::as_const(item).GetVideoInfoTag();
+  const auto& probedTag = *result.GetVideoInfoTag();
+  if (tag && (tag->m_iDbId >= 0 ||
+              (tag->m_iFileId >= 0 && probedTag.m_iFileId != tag->m_iFileId)))
+    return;
+
+  const auto& details = probedTag.m_streamDetails;
+  item.GetVideoInfoTag()->m_streamDetails = details;
+  SetStreamDetailsProperties(item);
+  if (!details.GetStereoMode().empty())
+    item.SetProperty("stereomode", CStereoscopicsManager::NormalizeStereoMode(details.GetStereoMode()));
+  item.SetInvalid();
+}
+
+void CVideoThumbLoader::DetectAndAddMissingItemData(CFileItem &item)
+{
+  if (VIDEO::IsBrowsableFolder(item))
+    return;
+
+  SetStreamDetailsProperties(item);
 
   const CStereoscopicsManager &stereoscopicsManager = CServiceBroker::GetGUI()->GetStereoscopicsManager();
 

@@ -20,6 +20,7 @@
 
 #include <cerrno>
 #include <cstdint>
+#include <memory>
 #include <string>
 
 #define NT_STATUS_CONNECTION_REFUSED long(0xC0000000 | 0x0236)
@@ -44,8 +45,8 @@ public:
   void SetActivityTime();
   void AddActiveConnection();
   void AddIdleConnection();
-  std::string URLEncode(const std::string &value);
-  std::string URLEncode(const CURL &url);
+  static std::string URLEncode(const std::string &value);
+  static std::string URLEncode(const CURL &url);
 
   DWORD ConvertUnixToNT(int error);
   static CURL GetResolvedUrl(const CURL& url);
@@ -54,7 +55,6 @@ private:
   SMBCCTX *m_context;
   int m_OpenConnections;
   unsigned int m_IdleTimeout;
-  static bool IsFirstInit;
 };
 
 extern CSMB smb;
@@ -117,6 +117,7 @@ class CSMBFile : public IFile
 {
 public:
   CSMBFile();
+  explicit CSMBFile(bool separateContext);
   int OpenFile(const CURL &url, std::string& strAuth);
   ~CSMBFile() override;
   void Close() override;
@@ -138,7 +139,9 @@ public:
   int IoControl(IOControl request, void* param) override;
 
 protected:
-  explicit CSMBFile(SMBFileRecovery::ISMBFileOperations& fileOperations);
+  explicit CSMBFile(
+      SMBFileRecovery::ISMBFileOperations& fileOperations,
+      std::unique_ptr<SMBFileRecovery::ISMBFileOperations> ownedFileOperations = nullptr);
   CURL m_url;
   bool IsValidFile(const std::string& strFileName);
   std::string GetAuthenticatedPath(const CURL &url);
@@ -155,6 +158,7 @@ private:
                               const std::string& reopenPath,
                               int64_t& resolvedPosition);
 
+  std::unique_ptr<SMBFileRecovery::ISMBFileOperations> m_ownedFileOperations;
   SMBFileRecovery::ISMBFileOperations& m_fileOperations;
   bool m_reopenEnabled{false};
   bool m_reopenOnNextRead{false};

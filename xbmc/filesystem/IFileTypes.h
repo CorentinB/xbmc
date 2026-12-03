@@ -42,6 +42,9 @@ static const unsigned int READ_REOPEN = 0x100;
 /* indicate that caller want open a file without intermediate buffer regardless to file type */
 static const unsigned int READ_NO_BUFFER = 0x200;
 
+// Isolate a raw SMB metadata read from the playback and directory context.
+static const unsigned int READ_SEPARATE_SMB_CONTEXT = 0x400;
+
 struct SNativeIoControl
 {
   unsigned long int request;

@@ -390,7 +390,7 @@ bool CDVDFileInfo::CanExtract(const CFileItem& fileItem)
  * \brief Open the item pointed to by pItem and extract streamdetails
  * \return true if the stream details have changed
  */
-bool CDVDFileInfo::GetFileStreamDetails(CFileItem *pItem)
+bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem, bool separateSMBContext)
 {
   if (!pItem)
     return false;
@@ -405,40 +405,42 @@ bool CDVDFileInfo::GetFileStreamDetails(CFileItem *pItem)
   if (strFileNameAndPath.empty())
     strFileNameAndPath = pItem->GetDynPath();
 
+  if (separateSMBContext && !CURL(strFileNameAndPath).IsProtocol("smb"))
+    return false;
+
   std::string playablePath = strFileNameAndPath;
   if (URIUtils::IsStack(playablePath))
     playablePath = XFILE::CStackDirectory::GetFirstStackedFile(playablePath);
 
   CFileItem item(playablePath, false);
   item.SetMimeTypeForInternetFile();
-  auto pInputStream = CDVDFactoryInputStream::CreateInputStream(NULL, item);
-  if (!pInputStream)
+  auto pInputStream = CDVDFactoryInputStream::CreateInputStream(
+      nullptr, item, false, separateSMBContext ? XFILE::READ_SEPARATE_SMB_CONTEXT : 0);
+  if (!pInputStream || pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) || !pInputStream->Open())
     return false;
 
-  if (pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) || !pInputStream->Open())
-  {
+  std::unique_ptr<CDVDDemux> pDemuxer(CDVDFactoryDemuxer::CreateDemuxer(pInputStream, true));
+  if (!pDemuxer)
     return false;
-  }
 
-  CDVDDemux* pDemuxer = CDVDFactoryDemuxer::CreateDemuxer(pInputStream, true);
-  if (pDemuxer)
+  // Filled locally and published once, as the item may be shown while its streams are probed
+  CStreamDetails details;
+  const bool retVal =
+      DemuxerToStreamDetails(pInputStream, pDemuxer.get(), details, strFileNameAndPath);
+
+  const bool scanSubtitles = !pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER);
+  if (separateSMBContext && pInputStream->IsStreamType(DVDSTREAM_TYPE_FILE))
   {
-    // Filled locally and published once, as the item may be shown while its streams are probed
-    CStreamDetails details;
-    bool retVal = DemuxerToStreamDetails(pInputStream, pDemuxer, details, strFileNameAndPath);
-
-    if (!pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER))
-      ProcessExternalSubtitles(*pItem, details);
-
-    pItem->GetVideoInfoTag()->m_streamDetails = details;
-
-    delete pDemuxer;
-    return retVal;
+    // Finish the private media connection before the regular subtitle directory scans.
+    pDemuxer.reset();
+    pInputStream.reset();
   }
-  else
-  {
-    return false;
-  }
+
+  if (scanSubtitles)
+    ProcessExternalSubtitles(*pItem, details);
+
+  pItem->GetVideoInfoTag()->m_streamDetails = details;
+  return retVal;
 }
 
 bool CDVDFileInfo::DemuxerToStreamDetails(const std::shared_ptr<CDVDInputStream>& pInputStream,

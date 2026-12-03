@@ -37,6 +37,7 @@
 #include <regex>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 
 #include <libsmbclient.h>
 
@@ -414,6 +415,7 @@ void ClearServerCache(SMBCCTX* c)
                "[SMB_SESSION_LIMIT] ClearServerCache: remove_unused_server not available");
   }
 }
+void FreeSmbContext(SMBCCTX* context);
 } // unnamed namespace
 
 void xb_smbc_log(void* private_ptr, int level, const char* msg)
@@ -448,7 +450,7 @@ void xb_smbc_auth(
 
 // Track whether initialization has completed so an existing SMB configuration
 // directory is accepted only during the first initialization.
-bool CSMB::IsFirstInit = true;
+static bool IsFirstInit = true;
 
 CSMB::CSMB()
 {
@@ -476,7 +478,7 @@ void CSMB::Deinit()
   if (m_context)
   {
     smbc_set_context(NULL);
-    smbc_free_context(m_context, 1);
+    FreeSmbContext(m_context);
     m_context = NULL;
   }
 
@@ -484,17 +486,20 @@ void CSMB::Deinit()
   g_removeUnusedFn = nullptr;
 }
 
-void CSMB::Init()
+namespace
 {
-  std::unique_lock lock(*this);
+// libsmbclient shares module initialization and configuration across contexts.
+std::mutex g_contextLifecycleMutex;
+unsigned int g_initializedContexts{0};
 
-  if (!m_context)
+SMBCCTX* NewSmbContext(const CSettings& settings)
+{
+  if (g_initializedContexts == 0)
   {
-    const std::shared_ptr<CSettings> settings =
-        CServiceBroker::GetSettingsComponent()->GetSettings();
-
     // force libsmbclient to use our own smb.conf by overriding HOME
-    std::string truehome(getenv("HOME"));
+    const char* userHome = getenv("HOME");
+    const bool hadHome = userHome != nullptr;
+    const std::string originalHome = hadHome ? userHome : "";
     setenv("HOME", CSpecialProtocol::TranslatePath("special://home").c_str(), 1);
 
     // Create ~/.kodi/.smb/smb.conf. This file is used by libsmbclient.
@@ -516,7 +521,7 @@ void CSMB::Init()
         fprintf(f, "\tlock directory = %s/.smb/\n", home.c_str());
 
         // set minimum smbclient protocol version
-        switch (settings->GetInt(CSettings::SETTING_SMB_MINPROTOCOL))
+        switch (settings.GetInt(CSettings::SETTING_SMB_MINPROTOCOL))
         {
           case 0:
           default:
@@ -536,7 +541,7 @@ void CSMB::Init()
         }
 
         // set maximum smbclient protocol version
-        switch (settings->GetInt(CSettings::SETTING_SMB_MAXPROTOCOL))
+        switch (settings.GetInt(CSettings::SETTING_SMB_MAXPROTOCOL))
         {
           case 0:
           default:
@@ -556,8 +561,8 @@ void CSMB::Init()
         }
 
         // set legacy security options
-        if (settings->GetBool(CSettings::SETTING_SMB_LEGACYSECURITY) &&
-            (settings->GetInt(CSettings::SETTING_SMB_MAXPROTOCOL) == 1))
+        if (settings.GetBool(CSettings::SETTING_SMB_LEGACYSECURITY) &&
+            (settings.GetInt(CSettings::SETTING_SMB_MAXPROTOCOL) == 1))
         {
           fprintf(f, "\tclient NTLMv2 auth = no\n");
           fprintf(f, "\tclient use spnego = no\n");
@@ -565,12 +570,12 @@ void CSMB::Init()
 
         // set wins server if there's one. name resolve order defaults to 'lmhosts host wins bcast'.
         // if no WINS server has been specified the wins method will be ignored.
-        if (!settings->GetString(CSettings::SETTING_SMB_WINSSERVER).empty() &&
-            !StringUtils::EqualsNoCase(settings->GetString(CSettings::SETTING_SMB_WINSSERVER),
+        if (!settings.GetString(CSettings::SETTING_SMB_WINSSERVER).empty() &&
+            !StringUtils::EqualsNoCase(settings.GetString(CSettings::SETTING_SMB_WINSSERVER),
                                        "0.0.0.0"))
         {
           fprintf(f, "\twins server = %s\n",
-                  settings->GetString(CSettings::SETTING_SMB_WINSSERVER).c_str());
+                  settings.GetString(CSettings::SETTING_SMB_WINSSERVER).c_str());
           fprintf(f, "\tname resolve order = bcast wins host\n");
         }
         else
@@ -593,48 +598,167 @@ void CSMB::Init()
       }
     }
 
-    // setup our context
-    m_context = smbc_new_context();
-    if (!m_context)
-    {
-      CLog::LogF(LOGERROR, "smbc_new_context() failed");
-      setenv("HOME", truehome.c_str(), 1);
-      return;
-    }
+    SMBCCTX* context = smbc_new_context();
 
     // restore HOME
-    setenv("HOME", truehome.c_str(), 1);
+    if (hadHome)
+      setenv("HOME", originalHome.c_str(), 1);
+    else
+      unsetenv("HOME");
+    return context;
+  }
 
-    // Use the modern Samba 4 API (non-deprecated setter functions).
-    smbc_setDebug(m_context, CServiceBroker::GetLogging().CanLogComponent(LOGSAMBA) ? 10 : 0);
-    smbc_setLogCallback(m_context, this, xb_smbc_log);
-    smbc_setFunctionAuthData(m_context, xb_smbc_auth);
+  return smbc_new_context();
+}
+
+SMBCCTX* CreateSmbContext(bool shared)
+{
+  std::unique_lock lock(g_contextLifecycleMutex);
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  SMBCCTX* context = NewSmbContext(*settings);
+  if (!context)
+  {
+    CLog::LogF(LOGERROR, "smbc_new_context() failed");
+    return nullptr;
+  }
+
+  // Use the modern Samba 4 API (non-deprecated setter functions).
+  smbc_setDebug(context, CServiceBroker::GetLogging().CanLogComponent(LOGSAMBA) ? 10 : 0);
+  if (g_initializedContexts == 0)
+    smbc_setLogCallback(context, nullptr, xb_smbc_log);
+  smbc_setFunctionAuthData(context, xb_smbc_auth);
+  if (shared)
+  {
     // Install our cache hooks: get, add, remove, purge - we are
     // the sole authoritative owner of server caching.
-    smbc_setFunctionGetCachedServer(m_context, xb_smbc_cache_get);
-    smbc_setFunctionAddCachedServer(m_context, xb_smbc_cache_add);
-    smbc_setFunctionRemoveCachedServer(m_context, xb_smbc_cache_remove);
-    smbc_setFunctionPurgeCachedServers(m_context, xb_smbc_cache_purge);
-    smbc_setOptionOneSharePerServer(m_context, false);
-    smbc_setOptionBrowseMaxLmbCount(m_context, 0);
-    smbc_setTimeout(
-        m_context,
-        CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_sambaclienttimeout * 1000);
+    smbc_setFunctionGetCachedServer(context, xb_smbc_cache_get);
+    smbc_setFunctionAddCachedServer(context, xb_smbc_cache_add);
+    smbc_setFunctionRemoveCachedServer(context, xb_smbc_cache_remove);
+    smbc_setFunctionPurgeCachedServers(context, xb_smbc_cache_purge);
+  }
+  smbc_setOptionOneSharePerServer(context, false);
+  smbc_setOptionBrowseMaxLmbCount(context, 0);
+  smbc_setTimeout(
+      context,
+      CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_sambaclienttimeout * 1000);
 
-    // Some older Samba 4.x headers (pre-4.9 / 4.8) still declare these functions
-    // with non-const char* parameters, so a const_cast is needed for compatibility.
-    if (!settings->GetString(CSettings::SETTING_SMB_WORKGROUP).empty())
-      smbc_setWorkgroup(
-          m_context,
-          const_cast<char*>(settings->GetString(CSettings::SETTING_SMB_WORKGROUP).c_str()));
-    smbc_setUser(m_context, const_cast<char*>("guest"));
+  // Some older Samba 4.x headers (pre-4.9 / 4.8) still declare these functions
+  // with non-const char* parameters, so a const_cast is needed for compatibility.
+  const std::string workgroup = settings->GetString(CSettings::SETTING_SMB_WORKGROUP);
+  if (!workgroup.empty())
+    smbc_setWorkgroup(context, const_cast<char*>(workgroup.c_str()));
+  smbc_setUser(context, const_cast<char*>("guest"));
 
-    // initialize samba and do some hacking into the settings
-    if (smbc_init_context(m_context))
+  // initialize samba and do some hacking into the settings
+  if (!smbc_init_context(context))
+  {
+    smbc_free_context(context, 1);
+    CLog::LogF(LOGERROR, "smbc_init_context() failed");
+    return nullptr;
+  }
+
+  IsFirstInit = false;
+  ++g_initializedContexts;
+  return context;
+}
+
+void FreeSmbContext(SMBCCTX* context)
+{
+  std::unique_lock lock(g_contextLifecycleMutex);
+  smbc_free_context(context, 1);
+  --g_initializedContexts;
+}
+class CLibsmbProbeFileOperations final : public SMBFileRecovery::ISMBFileOperations
+{
+public:
+  ~CLibsmbProbeFileOperations() override
+  {
+    if (m_context)
+    {
+      // Disconnect cached sessions before taking the lifecycle lock.
+      smbc_getFunctionPurgeCachedServers(m_context)(m_context);
+      FreeSmbContext(m_context);
+    }
+  }
+
+  void Init() override
+  {
+    std::unique_lock lock(m_lock);
+    if (!m_context)
+      m_context = CreateSmbContext(false);
+  }
+
+  void AddActiveConnection() override {}
+  void AddIdleConnection() override {}
+  void SetActivityTime() override {}
+  bool IsValid() const override { return m_context != nullptr; }
+  CCriticalSection& GetCriticalSection() override { return m_lock; }
+  CURL Resolve(const CURL& url) override { return CSMB::GetResolvedUrl(url); }
+  std::string URLEncode(const CURL& url) override { return CSMB::URLEncode(url); }
+
+  int Open(const std::string& path, int flags) override
+  {
+    if (flags != O_RDONLY || m_file)
+    {
+      errno = flags != O_RDONLY ? EROFS : EBUSY;
+      return -1;
+    }
+
+    m_file = smbc_getFunctionOpen(m_context)(m_context, path.c_str(), flags, 0);
+    // CSMBFile closes its old handle before opening a replacement.
+    return m_file ? 0 : -1;
+  }
+
+  int Close(int) override
+  {
+    return smbc_getFunctionClose(m_context)(m_context, std::exchange(m_file, nullptr));
+  }
+  ssize_t Read(int, void* buffer, size_t size) override
+  {
+    return smbc_getFunctionRead(m_context)(m_context, m_file, buffer, size);
+  }
+  int64_t Seek(int, int64_t offset, int whence) override
+  {
+    return smbc_getFunctionLseek(m_context)(m_context, m_file, offset, whence);
+  }
+  int Stat(const std::string& path, struct stat* buffer) override
+  {
+    return smbc_getFunctionStat(m_context)(m_context, path.c_str(), buffer);
+  }
+  int FStat(int, struct stat* buffer) override
+  {
+    return smbc_getFunctionFstat(m_context)(m_context, m_file, buffer);
+  }
+
+  int Create(const std::string&) override { return ReadOnlyError(); }
+  ssize_t Write(int, const void*, size_t) override { return ReadOnlyError(); }
+  int Unlink(const std::string&) override { return ReadOnlyError(); }
+  int Rename(const std::string&, const std::string&) override { return ReadOnlyError(); }
+
+private:
+  static int ReadOnlyError()
+  {
+    errno = EROFS;
+    return -1;
+  }
+
+  CCriticalSection m_lock;
+  SMBCCTX* m_context{nullptr};
+  SMBCFILE* m_file{nullptr};
+};
+} // unnamed namespace
+
+void CSMB::Init()
+{
+  std::unique_lock lock(*this);
+
+  if (!m_context)
+  {
+    m_context = CreateSmbContext(true);
+    if (m_context)
     {
       // setup context using the smb old interface compatibility
       smbc_set_context(m_context);
-      IsFirstInit = false;
 
       // Cache the remove_unused_server function pointer.
       g_removeUnusedFn = smbc_getFunctionRemoveUnusedServer(m_context);
@@ -643,11 +767,6 @@ void CSMB::Init()
         CLog::LogF(LOGWARNING, "[SMB_SESSION_LIMIT] remove_unused_server function not available; "
                                "sessions may not be closed on eviction");
       }
-    }
-    else
-    {
-      smbc_free_context(m_context, 1);
-      m_context = NULL;
     }
   }
   m_IdleTimeout = 180;
@@ -767,8 +886,16 @@ CSMBFile::CSMBFile() : CSMBFile(GetDefaultFileOperations())
 {
 }
 
-CSMBFile::CSMBFile(SMBFileRecovery::ISMBFileOperations& fileOperations)
-  : m_fileOperations(fileOperations)
+CSMBFile::CSMBFile(bool separateContext)
+  : CSMBFile(GetDefaultFileOperations(),
+             separateContext ? std::make_unique<CLibsmbProbeFileOperations>() : nullptr)
+{
+}
+
+CSMBFile::CSMBFile(SMBFileRecovery::ISMBFileOperations& fileOperations,
+                   std::unique_ptr<SMBFileRecovery::ISMBFileOperations> ownedFileOperations)
+  : m_ownedFileOperations(std::move(ownedFileOperations)),
+    m_fileOperations(m_ownedFileOperations ? *m_ownedFileOperations : fileOperations)
 {
   m_fileOperations.Init();
   m_fd = -1;

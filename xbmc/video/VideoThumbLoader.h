@@ -12,7 +12,9 @@
 #include "ThumbLoader.h"
 #include "utils/Artwork.h"
 
+#include <cstdint>
 #include <map>
+#include <memory>
 #include <vector>
 
 class CStreamDetails;
@@ -24,7 +26,7 @@ using ArtCache = std::map<std::pair<MediaType, int>, KODI::ART::Artwork>;
 class CVideoThumbLoader : public CThumbLoader
 {
 public:
-  CVideoThumbLoader();
+  explicit CVideoThumbLoader(int remoteProbeWindow = 0);
   ~CVideoThumbLoader() override;
 
   void OnLoaderStart() override;
@@ -33,6 +35,10 @@ public:
   bool LoadItem(CFileItem* pItem) override;
   bool LoadItemCached(CFileItem* pItem) override;
   bool LoadItemLookup(CFileItem* pItem) override;
+
+  void Load(CFileItemList& items);
+  void CancelRemoteProbes();
+  void ApplyRemoteProbe(int64_t generation, const CFileItem& result, CFileItem& item);
 
   /*! \brief Fill the thumb of a video item
    First uses a cached thumb from a previous run, then checks for a local thumb
@@ -86,5 +92,9 @@ protected:
   const KODI::ART::Artwork& GetArtFromCache(const std::string& mediaType, const int id);
 
 private:
+  struct RemoteProbe;
+  std::shared_ptr<RemoteProbe> m_remoteProbe;
+
+  void QueueRemoteProbe(const CFileItem& item);
   int SetDetailsForItem(CVideoInfoTag& details, const KODI::ART::Artwork& artwork);
 };
