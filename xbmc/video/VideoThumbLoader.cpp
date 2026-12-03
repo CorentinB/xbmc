@@ -79,6 +79,7 @@ struct CVideoThumbLoader::RemoteProbe
   int64_t generation{nextProbeGeneration++};
   std::deque<CFileItemPtr> queuedItems;
   bool running{false};
+  bool rawSmbListing{false};
   bool accepting{false};
 
   bool IsCurrent(int64_t value)
@@ -204,7 +205,8 @@ void CVideoThumbLoader::Load(CFileItemList& items)
     StopThread();
     CancelRemoteProbes();
     std::scoped_lock lock(m_remoteProbe->mutex);
-    m_remoteProbe->accepting = URIUtils::IsSmb(items.GetPath());
+    m_remoteProbe->rawSmbListing = URIUtils::IsSmb(items.GetPath());
+    m_remoteProbe->accepting = m_remoteProbe->rawSmbListing;
   }
   CBackgroundInfoLoader::Load(items);
 }
@@ -554,7 +556,8 @@ bool CVideoThumbLoader::LoadItemLookup(CFileItem* pItem)
           (!pItem->HasVideoInfoTag() || pItem->GetVideoInfoTag()->m_iDbId < 0))
       {
         std::scoped_lock lock(m_remoteProbe->mutex);
-        runRemoteProbe = m_remoteProbe->accepting;
+        // Cancellation drops the queued probe instead of starting synchronous SMB I/O.
+        runRemoteProbe = m_remoteProbe->rawSmbListing;
       }
       if (!runRemoteProbe && CDVDFileInfo::GetFileStreamDetails(pItem))
       {
