@@ -24,6 +24,6 @@ public:
   CFileFactory();
   virtual ~CFileFactory();
   static IFile* CreateLoader(const std::string& strFileName);
-  static IFile* CreateLoader(const CURL& url);
+  static IFile* CreateLoader(const CURL& url, bool separateSMBContext = false);
 };
 }

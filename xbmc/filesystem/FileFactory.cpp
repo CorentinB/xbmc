@@ -83,7 +83,7 @@ IFile* CFileFactory::CreateLoader(const std::string& strFileName)
   return CreateLoader(url);
 }
 
-IFile* CFileFactory::CreateLoader(const CURL& url)
+IFile* CFileFactory::CreateLoader(const CURL& url, [[maybe_unused]] bool separateSMBContext)
 {
   if (!CWakeOnAccess::GetInstance().WakeUpHost(url))
     return NULL;
@@ -166,7 +166,7 @@ IFile* CFileFactory::CreateLoader(const CURL& url)
 #ifdef TARGET_WINDOWS
   else if (url.IsProtocol("smb")) return new CWin32SMBFile();
 #else
-  else if (url.IsProtocol("smb")) return new CSMBFile();
+  else if (url.IsProtocol("smb")) return new CSMBFile(separateSMBContext);
 #endif
 #endif
 #ifdef HAS_FILESYSTEM_NFS

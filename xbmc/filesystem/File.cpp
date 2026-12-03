@@ -322,7 +322,7 @@ bool CFile::Open(const CURL& file, const unsigned int flags)
       }
     }
 
-    m_pFile.reset(CFileFactory::CreateLoader(url));
+    m_pFile.reset(CFileFactory::CreateLoader(url, m_flags & READ_SEPARATE_SMB_CONTEXT));
 
     if (!m_pFile)
       return false;
