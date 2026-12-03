@@ -86,7 +86,7 @@ public:
   int pict_type;
 
   StreamHdrType hdrType;
-  StreamHdrType hdrTypeAlt;
+  StreamHdrType hdrTypeAlt{StreamHdrType::HDR_TYPE_NONE};
   std::string strDVELType;
   std::shared_ptr<const VideoSourceSideData> sourceSideData;
   CDVMetadataBuffer doviMetadata;

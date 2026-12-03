@@ -50,9 +50,11 @@ struct DecodedPicture
   AVPixelFormat pixelFormat{AV_PIX_FMT_NONE};
   unsigned int colorBits{0};
   int depthFromDescriptor{0};
+  StreamHdrType hdrTypeAlt{StreamHdrType::HDR_TYPE_NONE};
+  std::string dvelType;
 };
 
-DecodedPicture DecodeFirstPicture(const std::string& path)
+DecodedPicture DecodeFirstPicture(const std::string& path, bool reuseHdrMetadata = false)
 {
   DecodedPicture result;
 
@@ -92,7 +94,12 @@ DecodedPicture DecodeFirstPicture(const std::string& path)
   if (!codec)
     return result;
 
-  VideoPicture picture = {};
+  VideoPicture picture{};
+  if (reuseHdrMetadata)
+  {
+    picture.hdrTypeAlt = StreamHdrType::HDR_TYPE_HDR10PLUS;
+    picture.strDVELType = "FEL";
+  }
   int packetsTried = 0;
   if (!CDVDFileInfo::SeekAndDecodeFirstPicture(*demuxer, *codec, videoStream, 0, picture,
                                                packetsTried))
@@ -101,6 +108,8 @@ DecodedPicture DecodeFirstPicture(const std::string& path)
   result.decoded = true;
   result.pixelFormat = picture.pixelFormat;
   result.colorBits = picture.colorBits;
+  result.hdrTypeAlt = picture.hdrTypeAlt;
+  result.dvelType = picture.strDVELType;
 
   const AVPixFmtDescriptor* description = av_pix_fmt_desc_get(picture.pixelFormat);
   result.depthFromDescriptor = description ? description->comp[0].depth : 0;
@@ -132,4 +141,27 @@ TEST(TestVideoCodecPictureFormat, H264ReportsItsPixelFormatAndBitDepth)
   EXPECT_NE(AV_PIX_FMT_NONE, picture.pixelFormat);
   EXPECT_EQ(8, picture.depthFromDescriptor);
   EXPECT_EQ(8u, picture.colorBits);
+}
+
+TEST(TestVideoCodecPictureFormat, SdrPictureDoesNotKeepPreviousHdrMetadata)
+{
+  const DecodedPicture picture{DecodeFirstPicture(
+      XBMC_REF_FILE_PATH("xbmc/cores/VideoPlayer/test/testdata/h264_8bit_320x240.mkv"), true)};
+
+  ASSERT_TRUE(picture.decoded);
+  EXPECT_EQ(StreamHdrType::HDR_TYPE_NONE, picture.hdrTypeAlt);
+  EXPECT_TRUE(picture.dvelType.empty());
+}
+
+TEST(TestVideoCodecPictureFormat, ResetClearsAlternativeHdrAndDolbyVisionLayer)
+{
+  VideoPicture picture;
+  EXPECT_EQ(StreamHdrType::HDR_TYPE_NONE, picture.hdrTypeAlt);
+
+  picture.hdrTypeAlt = StreamHdrType::HDR_TYPE_HDR10PLUS;
+  picture.strDVELType = "FEL";
+  picture.Reset();
+
+  EXPECT_EQ(StreamHdrType::HDR_TYPE_NONE, picture.hdrTypeAlt);
+  EXPECT_TRUE(picture.strDVELType.empty());
 }
