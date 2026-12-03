@@ -110,6 +110,14 @@ bool IsKnownLanguage(const CLanguageTag& language)
 {
   return !language.IsUndetermined();
 }
+
+#if defined(HAVE_LIBBLURAY)
+bool IsExternalSubtitleSource(int source)
+{
+  const int type = STREAM_SOURCE_MASK(source);
+  return type == STREAM_SOURCE_TEXT || type == STREAM_SOURCE_DEMUX_SUB;
+}
+#endif
 } // unnamed namespace
 
 class PredicateSubtitleFilter
@@ -991,6 +999,7 @@ bool CVideoPlayer::OpenInputStream()
     return false;
   }
 
+  m_bluraySubtitleVisible.reset();
   if (!m_pInputStream->Open())
   {
     CLog::Log(LOGERROR, "CVideoPlayer::OpenInputStream - error opening [{}]",
@@ -3895,17 +3904,25 @@ void CVideoPlayer::HandleMessages()
         else if (!st.IsCurrent(m_CurrentSubtitle) || m_CurrentSubtitle.demuxDisabled)
         {
 #if defined(HAVE_LIBBLURAY)
+          std::optional<bool> restoreVisibility;
           if (IsBlurayInput() && STREAM_SOURCE_MASK(st.source) == STREAM_SOURCE_DEMUX && m_pDemuxer)
           {
+            auto& bluray = static_cast<CDVDInputStreamBluray&>(*m_pInputStream);
+            if (bluray.IsNavigationPlayback() && IsExternalSubtitleSource(m_CurrentSubtitle.source))
+              restoreVisibility = m_bluraySubtitleVisible;
+
             CDemuxStream* stream = m_pDemuxer->GetStream(st.demuxerId, st.id);
-            if (stream && static_cast<CDVDInputStreamBluray&>(*m_pInputStream)
-                              .SetActiveSubtitleStream(stream->dvdNavId,
-                                                       m_VideoPlayerVideo->IsSubtitleEnabled()))
+            const bool visible = restoreVisibility.value_or(m_VideoPlayerVideo->IsSubtitleEnabled());
+            if (stream && bluray.SetActiveSubtitleStream(stream->dvdNavId, visible))
               m_dvd.iSelectedSPUStream = stream->dvdNavId;
           }
 #endif
           // a stream disabled in the demuxer is only enabled again by a reopen
           ReopenSubtitleStream(st);
+#if defined(HAVE_LIBBLURAY)
+          if (restoreVisibility && st.IsCurrent(m_CurrentSubtitle))
+            SetSubtitleVisibleInternal(*restoreVisibility);
+#endif
         }
       }
     }
@@ -3936,8 +3953,11 @@ void CVideoPlayer::HandleMessages()
       SetSubtitleVisibleInternal(isVisible);
 
 #if defined(HAVE_LIBBLURAY)
-      if (IsBlurayInput())
+      if (IsBlurayInput() && !IsExternalSubtitleSource(m_CurrentSubtitle.source))
+      {
+        m_bluraySubtitleVisible = isVisible;
         static_cast<CDVDInputStreamBluray&>(*m_pInputStream).SetSubtitleVisible(isVisible);
+      }
 #endif
 
       // Image type subtitles (e.g. VOBSUB) can support "forced" flag on overlays (images)
@@ -5645,8 +5665,10 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
       break;
     case BD_EVENT_PG_TEXTST:
     {
-      bool enable = (*static_cast<int*>(pData) != 0);
-      m_VideoPlayerVideo->EnableSubtitle(enable);
+      const bool enable = *static_cast<int*>(pData) != 0;
+      m_bluraySubtitleVisible = enable;
+      if (!IsExternalSubtitleSource(m_CurrentSubtitle.source))
+        m_VideoPlayerVideo->EnableSubtitle(enable);
     }
     break;
     case BD_EVENT_STILL_TIME:

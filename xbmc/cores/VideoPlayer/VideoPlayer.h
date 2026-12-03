@@ -715,6 +715,7 @@ protected:
     int iSelectedAudioStream; // mpeg stream id, or -1 if disabled
     int iSelectedVideoStream; // mpeg stream id or angle, -1 if disabled
   } m_dvd;
+  std::optional<bool> m_bluraySubtitleVisible;
 
   SPlayerState m_State;
   double m_stateClock{0.0}; // GetCaughtUpClock() when m_State.time was set
