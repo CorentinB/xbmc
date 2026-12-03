@@ -137,8 +137,13 @@ struct CVideoThumbLoader::RemoteProbe
         return;
 
       auto& tag = *item->GetVideoInfoTag();
+      // A shared video database can be updated by a scanner on another client.
+      // Keep these browsing results local to the current view in that case.
+      const bool sharedDatabase =
+          CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_databaseVideo.type ==
+          "mysql";
       CVideoDatabase database;
-      if (database.Open() && IsCurrent(revision))
+      if (!sharedDatabase && database.Open() && IsCurrent(revision))
       {
         database.BeginTransaction();
 
