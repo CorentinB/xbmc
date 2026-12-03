@@ -416,9 +416,7 @@ bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem, bool separateSMBContex
   item.SetMimeTypeForInternetFile();
   auto pInputStream = CDVDFactoryInputStream::CreateInputStream(
       nullptr, item, false, separateSMBContext ? XFILE::READ_SEPARATE_SMB_CONTEXT : 0);
-  if (!pInputStream || pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) ||
-      (separateSMBContext && !pInputStream->IsStreamType(DVDSTREAM_TYPE_FILE)) ||
-      !pInputStream->Open())
+  if (!pInputStream || pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) || !pInputStream->Open())
     return false;
 
   std::unique_ptr<CDVDDemux> pDemuxer(CDVDFactoryDemuxer::CreateDemuxer(pInputStream, true));
@@ -431,7 +429,7 @@ bool CDVDFileInfo::GetFileStreamDetails(CFileItem* pItem, bool separateSMBContex
       DemuxerToStreamDetails(pInputStream, pDemuxer.get(), details, strFileNameAndPath);
 
   const bool scanSubtitles = !pInputStream->IsStreamType(DVDSTREAM_TYPE_PVRMANAGER);
-  if (separateSMBContext)
+  if (separateSMBContext && pInputStream->IsStreamType(DVDSTREAM_TYPE_FILE))
   {
     // Finish the private media connection before the regular subtitle directory scans.
     pDemuxer.reset();
