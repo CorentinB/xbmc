@@ -296,6 +296,10 @@ function startStudio() {
   const nits=v=>typeof v==='number'&&Number.isFinite(v)?num(v)+' nits':'Unavailable';
   const blackNits=v=>v>0&&v<.01?'<' + num(.01) + ' nits':nits(v);
   const decimalValue=v=>Number(v.toFixed(2));
+  function sliderReadout(value,key){
+    const digits=key==='blackLiftNits'||key==='blackNits'||key==='blackLevel'?2:1;
+    return Number(value.toFixed(digits)).toFixed(digits);
+  }
   const graphNits=(value,places=0)=>Number.isFinite(value)?value.toLocaleString(languageTag,{
     minimumFractionDigits:places,maximumFractionDigits:places})+' nits':'Unavailable';
   const routes=['SDR → SDR','SDR → HDR','HDR → SDR','HDR → HDR'],families=['SDR','Dolby Vision','HDR10','HDR10+','HLG'];
@@ -827,11 +831,14 @@ function startStudio() {
       const max=sameDestination(draft.route)&&field==='thresholdNits'?Math.floor(nextNits(peak,-1)*100)/100:limit;
       input.max=max;
       const value=a?.compressor?.[field];
-      if(input!==document.activeElement)input.value=value??'';
-      if(slider!==document.activeElement&&Number.isFinite(value))
-        slider.value=tonalSliderPosition(field==='thresholdNits'?'anchorNits':field,min,max,value);
+      if(input!==document.activeElement)input.value=Number.isFinite(value)?sliderReadout(value,field):'';
+      if(Number.isFinite(value)){
+        if(slider!==document.activeElement)
+          slider.value=tonalSliderPosition(field==='thresholdNits'?'anchorNits':field,min,max,value);
+        slider.setAttribute('aria-valuetext',sliderReadout(value,field));
+      }
       input.disabled=slider.disabled=toneLocked()||!compressor||fixed;
-      syncBaseSteps(input);
+      syncBaseSteps(input,value);
     }
     const threshold=draft.route===0?'Threshold':'HDR threshold';
     $('compressor-thresholdNits').labels[0].textContent=threshold;
@@ -882,13 +889,12 @@ function startStudio() {
     }catch(e){if(draft===origin&&version===draftVersion)toneFeedback='Change refused · '+e.message;}
     finally{toneBusy=false;if(draft){renderOutput();renderQuick();renderLive();}}
   }
-  function syncBaseSteps(input){
-    const value=input.valueAsNumber;
+  function syncBaseSteps(input,value=input.valueAsNumber){
     for(const button of input.closest('.recipe-adjust').querySelectorAll('[data-base-step]'))
       button.disabled=input.disabled||!Number.isFinite(value)||
         (button.dataset.baseStep==='1'?value>=Number(input.max):value<=Number(input.min));
   }
-  function bindBaseSteps(id,key,label){
+  function bindBaseSteps(id,key,label,readValue){
     const input=$(id),value=input.closest('.recipe-value');
     for(const [direction,text,action] of [[-1,'−','Decrease'],[1,'+','Increase']]){
       const button=document.createElement('button');
@@ -897,8 +903,9 @@ function startStudio() {
       button.setAttribute('aria-label',action+' '+label);button.textContent=text;
       if(direction<0)value.before(button);else value.after(button);
       button.addEventListener('click',()=>{
-        if(input.disabled||!Number.isFinite(input.valueAsNumber))return;
-        const stepped=stepFilterValue(key,input.valueAsNumber,direction);
+        const current=readValue?readValue():input.valueAsNumber;
+        if(input.disabled||!Number.isFinite(current))return;
+        const stepped=stepFilterValue(key,current,direction);
         input.value=Math.max(Number(input.min),Math.min(Number(input.max),stepped));
         input.dispatchEvent(new Event('change',{bubbles:true}));
       });
@@ -947,15 +954,17 @@ function startStudio() {
   for(const [key,label,,min,,step] of compressorFields){
     const number=$('compressor-'+key),slider=$('compressor-range-'+key);
     const scale=key==='thresholdNits'?'anchorNits':key;
-    bindBaseSteps('compressor-'+key,key==='kneeStops'?'widthStops':scale,label.toLowerCase());
+    bindBaseSteps('compressor-'+key,key==='kneeStops'?'widthStops':scale,label.toLowerCase(),
+      ()=>draft?.advanced?.compressor?.[key]);
     const update=(input,slide)=>{
       if(input.disabled||draft?.advanced?.baseCurve!==hdrCompressor||toneLocked())return;
       const compressor=draft.advanced.compressor,max=Number(number.max);
       const raw=slide?tonalSliderPosition(scale,min,max,input.valueAsNumber,true):input.valueAsNumber;
       const entered=slide?Math.round(raw/step)*step:raw;
       const value=Number.isFinite(entered)?Math.max(min,Math.min(max,Number(entered.toFixed(2)))):compressor[key];
-      number.value=value;
-      syncBaseSteps(number);
+      number.value=sliderReadout(value,key);
+      slider.setAttribute('aria-valuetext',number.value);
+      syncBaseSteps(number,value);
       if(!slide)slider.value=tonalSliderPosition(scale,min,max,value);
       if(value===compressor[key])return;
       compressor[key]=value;
@@ -1025,7 +1034,7 @@ function startStudio() {
       const number=(key,label,min,max,unit)=>{
         const step=(direction,symbol,verb)=>'<button type="button" class="tonal-step" data-step="'+direction+
           '" aria-label="'+verb+' '+prefix.toLowerCase()+' '+label+'"'+attrs+'>'+symbol+'</button>';
-        const value=range[key]??0,display=decimalValue(value);
+        const value=range[key]??0,display=sliderReadout(value,key);
         const ariaLabel=label+(unit&&unit!==':1'?' ('+unit+')':'');
         const sliderMax=key==='anchorNits'?Math.min(max,Math.max(min,resolvedPeak,value)):max;
         const position=tonalSliderPosition(key,min,sliderMax,value);
@@ -1099,8 +1108,10 @@ function startStudio() {
       menu.querySelector('[aria-selected=true]')).focus({preventScroll:true});
   }
   function quickField(label,key,value,min,max,step,disabled=false){
-    const attrs=' min="'+min+'" max="'+max+'" step="'+step+'" value="'+esc(value)+'" data-quick="'+key+'"'+(disabled?' disabled':'');
-    return '<div class="quick-field"><label for="quick-'+key+'">'+label+'</label><input type="range" id="quick-'+key+'" aria-label="'+label+'"'+attrs+'><input type="number" id="number-'+key+'" aria-label="'+label+'"'+attrs+'></div>';
+    const display=sliderReadout(value,key);
+    const attrs=' min="'+min+'" max="'+max+'" step="'+step+'" data-quick="'+key+'"'+(disabled?' disabled':'');
+    return '<div class="quick-field"><label for="quick-'+key+'">'+label+'</label><input type="range" id="quick-'+key+'" aria-label="'+label+'"'+attrs+
+      ' value="'+value+'" aria-valuetext="'+display+'"><input type="number" id="number-'+key+'" aria-label="'+label+'"'+attrs+' value="'+display+'"></div>';
   }
   function renderQuick(){
     const el=$('quick-controls'),a=draft.advanced,output=$('output-controls');
@@ -1265,7 +1276,7 @@ function startStudio() {
     }
     if(max<min){renderQuick();return;}
     const bounded=Math.min(max,Math.max(min,value));
-    input.value=decimalValue(bounded);
+    input.value=sliderReadout(bounded,key);
     return changeTone(candidate=>{
       const edited=candidate.advanced.tonalRanges[index];
       edited[key]=bounded;
@@ -1341,7 +1352,8 @@ function startStudio() {
     if(t.type!=='range')return;
     if(!t.dataset.tonal){quickChange(t);return;}
     const input=t.parentElement.querySelector('input[type=number]');
-    input.value=tonalSliderPosition(t.dataset.tonal,Number(input.min),Number(t.dataset.max),t.valueAsNumber,true);
+    const key=t.dataset.tonal;
+    input.value=sliderReadout(tonalSliderPosition(key,Number(input.min),Number(t.dataset.max),t.valueAsNumber,true),key);
     t.style.setProperty('--progress',t.valueAsNumber/10+'%');
     t.setAttribute('aria-valuetext',input.value+' '+input.nextElementSibling.textContent);
   }));
@@ -1360,7 +1372,10 @@ function startStudio() {
       }
       if(k.startsWith('shadow'))cancelPreset('shadow');
       else if(k.startsWith('highlight'))cancelPreset('highlight');
-      const other=t.type==='range'?$('number-'+k):$('quick-'+k);if(other&&other!==t)other.value=t.value;
+      const slider=$('quick-'+k),number=$('number-'+k),display=sliderReadout(t.valueAsNumber,k);
+      if(t===number)slider.value=t.value;
+      number.value=display;
+      slider.setAttribute('aria-valuetext',display);
     }else return;markDirty();
   }
   function acceptEditablePreview(r,ref,version,fit=false){
@@ -1674,7 +1689,8 @@ function startStudio() {
       '<select data-reference-mode="'+key+'"'+attrs+' aria-label="'+label+' mode">'+
       option('auto','Auto',!manual)+option('manual','Manual',manual)+'</select></label>'+
       (manual?'<input type="number" step="any" min="0" max="'+max+'" aria-label="'+label+' in nits" data-reference="'+key+
-        '" value="'+esc(decimalValue(value))+'"'+attrs+'>':'')+'<span>'+esc(key==='black'?blackNits(effective):nits(effective))+'</span></div>';
+        '" value="'+esc(key==='black'?sliderReadout(value,'blackNits'):decimalValue(value))+'"'+attrs+'>':'')+
+      '<span>'+esc(key==='black'?(effective>0&&effective<.01?blackNits(effective):sliderReadout(effective,'blackNits')+' nits'):nits(effective))+'</span></div>';
     el.innerHTML='<div class="references">'+
       reference('white','Reference white',a.referenceWhiteNits,a.referenceWhiteNits>0,ref.white,Math.min(ref.peak,draft.targetNits))+
       reference('black','Display black',draft.blackNits,draft.blackNits>=0,ref.black,5)+'</div>';
@@ -1713,7 +1729,12 @@ function startStudio() {
       }
       const disabled=selectedSlot!==0||isLegacy()||unsupported;
       const attrs=' min="'+formatTweak(d.minimum)+'" max="'+formatTweak(d.maximum)+'" step="'+(d.discrete?1:'any')+'" data-tweak="'+esc(k)+'"'+(disabled?' disabled':'');
-      return '<div class="tweak-field"><label class="slider-line" for="tweak-number-'+k+'">'+esc(title(k))+'<input type="number" id="tweak-number-'+k+'" aria-label="'+esc(title(k))+'"'+attrs+' value="'+decimalValue(tweakValue(k,d))+'"></label><input type="range" id="tweak-range-'+k+'" aria-label="'+esc(title(k))+'"'+attrs+' value="'+formatTweak(tweakValue(k,d))+'"><small class="tweak-help">'+esc(unsupported?'Unavailable on selected circuit':tweakHelp(d))+'</small></div>';
+      const value=tweakValue(k,d),display=sliderReadout(value,k);
+      return '<div class="tweak-field"><label class="slider-line" for="tweak-number-'+k+'">'+esc(title(k))+
+        '<input type="number" id="tweak-number-'+k+'" aria-label="'+esc(title(k))+'"'+attrs+' value="'+display+
+        '"></label><input type="range" id="tweak-range-'+k+'" aria-label="'+esc(title(k))+'"'+attrs+
+        ' value="'+formatTweak(value)+'" aria-valuetext="'+display+'"><small class="tweak-help">'+
+        esc(unsupported?'Unavailable on selected circuit':tweakHelp(d))+'</small></div>';
     }).join(''):'<p class="muted">No native descriptors reported.</p>';
     const overrides=tab==='calibration'&&draft.advanced&&(draft.advanced.referenceWhiteNits>0||draft.blackNits>=0);
     $('reset-group').disabled=selectedSlot!==0||isLegacy()||(!fields.length&&!overrides);
@@ -1727,11 +1748,13 @@ function startStudio() {
     const t=e.target,k=t.dataset.tweak,d=catalogue.descriptors[k];
     if(selectedSlot||t.disabled||!d)return;
     const value=t.valueAsNumber;
-    if(!Number.isFinite(value)){t.value=decimalValue(tweakValue(k,d));return;}
+    if(!Number.isFinite(value)){t.value=sliderReadout(tweakValue(k,d),k);return;}
     const v=Math.max(d.minimum,Math.min(d.maximum,Math.fround(d.discrete?Math.round(value):value)));
     if(v===d.neutral)delete draft.tweaks[k];else draft.tweaks[k]=v;
-    $('tweak-number-'+k).value=decimalValue(v);
-    $('tweak-range-'+k).value=formatTweak(v);
+    const display=sliderReadout(v,k),slider=$('tweak-range-'+k);
+    $('tweak-number-'+k).value=display;
+    slider.value=formatTweak(v);
+    slider.setAttribute('aria-valuetext',display);
     markDirty();
     if($('clf-lut'))$('clf-lut').disabled=true;if($('clf-calibration'))$('clf-calibration').disabled=true;
     for(const [key,desc] of Object.entries(catalogue.descriptors))if(desc.requiresNonNeutral===k){
