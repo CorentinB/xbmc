@@ -27167,6 +27167,10 @@ msgctxt "#41529"
 msgid "Insufficient memory for Dolby Vision analysis. Using native video output."
 msgstr ""
 
+msgctxt "#41530"
+msgid "Uses Kodi scaling for enlargement below 1%."
+msgstr ""
+
 #. CB1 player information display text
 msgctxt "#41600"
 msgid "1 target · {} nits"

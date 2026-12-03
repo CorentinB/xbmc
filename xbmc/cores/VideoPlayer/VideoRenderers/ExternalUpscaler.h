@@ -59,6 +59,12 @@ inline bool ClipExternalSource(std::array<float, 4>& source, std::array<float, 4
   return true;
 }
 
+constexpr bool IsMinorExternalEnlargement(float width, float height, float targetWidth,
+                                          float targetHeight)
+{
+  return targetWidth - width < width * 0.01f && targetHeight - height < height * 0.01f;
+}
+
 struct ExternalKey
 {
   int method, signal, sourceWidth, sourceHeight, targetWidth, targetHeight;
@@ -77,10 +83,17 @@ struct ExternalRequest
                                                std::array<float, 4> src,
                                                std::array<float, 4> dst,
                                                int tw,
-                                               int th)
+                                               int th,
+                                               bool skipMinorEnlargement = false)
   {
     if (!UsesExternalHooks(method) || (signal != 0 && signal != 1) || sw <= 0 || sh <= 0 ||
         tw <= 0 || th <= 0)
+      return {};
+    // Use the display rectangle before pixel rounding, as in Quick Switch.
+    // Proportional clipping preserves its enlargement ratio.
+    if (skipMinorEnlargement &&
+        IsMinorExternalEnlargement(src[2] - src[0], src[3] - src[1],
+                                  dst[2] - dst[0], dst[3] - dst[1]))
       return {};
     for (int axis = 0; axis < 2; ++axis)
     {
@@ -167,6 +180,7 @@ private:
 
 // The bundle is optional and immutable for the lifetime of this process.
 std::string ExternalLabel(int method);
+bool ExternalSkipsMinorUpscaling(int method);
 bool ExternalSupportsSignal(int method, int signal);
 std::string GenerateExternalShader(const ExternalRequest& request,
                                    unsigned maxTexture,

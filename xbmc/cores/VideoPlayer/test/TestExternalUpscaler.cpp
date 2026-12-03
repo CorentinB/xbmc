@@ -27,6 +27,33 @@ TEST(TestExternalUpscaler, NativeAndDownscaleNeverRequestModel)
                                       {0, 0, 2048, 1080}, 2048, 1080));
 }
 
+TEST(TestExternalUpscaler, NScaleSkipsMinorEnlargement)
+{
+  for (const int method : {EXTERNAL_FIRST, EXTERNAL_LAST})
+  {
+    EXPECT_FALSE(ExternalRequest::Create(method, 1, 3832, 1600, {0, 0, 3832, 1600},
+                                         {0, 0, 3840, 1603}, 3840, 2160, true));
+    EXPECT_FALSE(ExternalRequest::Create(method, 0, 3840, 2160, {0, 0, 3840, 2160},
+                                         {0, 0, 3840, 2160}, 3840, 2160, true));
+    EXPECT_TRUE(ExternalRequest::Create(method, 0, 720, 480, {0, 0, 720, 480},
+                                        {0, 0, 3840, 2160}, 3840, 2160, true));
+    EXPECT_TRUE(ExternalRequest::Create(method, 1, 1920, 1080, {0, 0, 1920, 1080},
+                                        {0, 0, 2560, 1440}, 2560, 1440, true));
+    EXPECT_TRUE(ExternalRequest::Create(method, 1, 1920, 1080, {0, 0, 1920, 1080},
+                                        {0, 0, 1920, 1100}, 1920, 1100, true));
+    EXPECT_TRUE(ExternalRequest::Create(method, 1, 2000, 1000, {0, 0, 2000, 1000},
+                                        {0, 0, 2020, 1010}, 2020, 1010, true));
+  }
+
+  EXPECT_TRUE(IsMinorExternalEnlargement(2000, 1000, 2019.8f, 1000));
+  EXPECT_FALSE(ExternalRequest::Create(EXTERNAL_FIRST, 1, 2000, 1000, {0, 0, 2000, 1000},
+                                       {0.1f, 0, 2019.9f, 1000}, 2020, 1000, true));
+  EXPECT_TRUE(ExternalRequest::Create(EXTERNAL_FIRST, 1, 3832, 1600, {0, 0, 3832, 1600},
+                                      {0, 0, 3840, 1603}, 3840, 2160));
+  EXPECT_FALSE(ExternalRequest::Create(EXTERNAL_FIRST, 1, 3840, 1600, {4, 0, 3836, 1600},
+                                       {0, 0, 3840, 1603}, 3840, 2160, true));
+}
+
 TEST(TestExternalUpscaler, ViewportCropDoesNotRekeySameGeometry)
 {
   const auto first = ExternalRequest::Create(23, 1, 1920, 1080, {0, 0, 1800, 1000},

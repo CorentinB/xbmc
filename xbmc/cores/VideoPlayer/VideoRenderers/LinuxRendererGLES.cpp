@@ -1865,7 +1865,8 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
       return false;
     const auto& luma = buf.fields[FIELD_FULL][0];
     request = ExternalRequest::Create(preset, externalSignal, luma.texwidth, luma.texheight,
-        {src.x1, src.y1, src.x2, src.y2}, {dst.x1, dst.y1, dst.x2, dst.y2}, viewport[2], viewport[3]);
+        {src.x1, src.y1, src.x2, src.y2}, {dst.x1, dst.y1, dst.x2, dst.y2}, viewport[2], viewport[3],
+        ExternalSkipsMinorUpscaling(preset));
     if (!request)
       return false;
   }
