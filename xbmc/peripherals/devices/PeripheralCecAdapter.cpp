@@ -317,13 +317,15 @@ bool CPeripheralCecAdapter::InitialiseFeature(const PeripheralFeature feature)
 
 std::optional<CKey> CPeripheralCecAdapter::GetCecKey()
 {
-  const int buttonCode = GetButton();
-  const unsigned int holdTime = GetHoldTime();
+  std::unique_lock lock(m_critSection);
+  if (!m_bIsRunning || m_bStop)
+    return {};
 
+  const int buttonCode = GetButton();
   if (buttonCode <= 0)
     return {};
 
-  std::optional<CKey> key = CKey{static_cast<uint32_t>(buttonCode), holdTime};
+  std::optional<CKey> key = CKey{static_cast<uint32_t>(buttonCode), GetHoldTime()};
 
   ResetButton();
   return key;
@@ -405,6 +407,7 @@ bool CPeripheralCecAdapter::OpenConnection(void)
 
 void CPeripheralCecAdapter::Process(void)
 {
+  m_bIsReady = false;
   if (!OpenConnection())
     return;
 
@@ -438,6 +441,7 @@ void CPeripheralCecAdapter::Process(void)
   }
 
   m_queryThread->StopThread(true);
+  m_bIsReady = false;
 
   bool bSendStandbyCommands(false);
   {
@@ -482,6 +486,9 @@ void CPeripheralCecAdapter::Process(void)
     std::unique_lock lock(m_critSection);
     m_bStarted = false;
     m_bIsRunning = false;
+    m_buttonQueue.clear();
+    m_currentButton = {};
+    m_bHasButton = false;
   }
 }
 
@@ -774,10 +781,13 @@ void CPeripheralCecAdapter::OnTvStandby(void)
 void CPeripheralCecAdapter::CecCommand(void* cbParam, const cec_command* command)
 {
   CPeripheralCecAdapter* adapter = static_cast<CPeripheralCecAdapter*>(cbParam);
-  if (!adapter)
+  if (!adapter || adapter->m_bStop)
     return;
 
-  if (adapter->m_bIsReady)
+  // Playback keys can arrive before the TV answers the readiness query.
+  const bool remoteCommand =
+      command->opcode == CEC_OPCODE_PLAY || command->opcode == CEC_OPCODE_DECK_CONTROL;
+  if (adapter->m_bIsReady || remoteCommand)
   {
     switch (command->opcode)
     {
@@ -923,7 +933,7 @@ void CPeripheralCecAdapter::GetNextKey(void)
 {
   std::unique_lock lock(m_critSection);
   m_bHasButton = false;
-  if (m_bIsReady)
+  if (m_bIsRunning && !m_bStop)
   {
     std::vector<CecButtonPress>::iterator it = m_buttonQueue.begin();
     if (it != m_buttonQueue.end())
@@ -941,6 +951,9 @@ void CPeripheralCecAdapter::PushCecKeypress(const CecButtonPress& key)
             key.iDuration);
 
   std::unique_lock lock(m_critSection);
+  if (!m_bIsRunning || m_bStop || (key.iButton == XINPUT_IR_REMOTE_POWER && !m_bIsReady))
+    return;
+
   // avoid the queue getting too long
   if (m_configuration.iButtonRepeatRateMs && m_buttonQueue.size() > 5)
     return;
