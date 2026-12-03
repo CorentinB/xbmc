@@ -95,7 +95,7 @@ using namespace KODI::MESSAGING;
 #define PROPERTY_GROUP_MIXED        "group.mixed"
 
 CGUIWindowVideoBase::CGUIWindowVideoBase(int id, const std::string &xmlFile)
-    : CGUIMediaWindow(id, xmlFile.c_str())
+    : CGUIMediaWindow(id, xmlFile.c_str()), m_thumbLoader(id == WINDOW_VIDEO_NAV ? id : 0)
 {
   m_thumbLoader.SetObserver(this);
   m_stackingAvailable = true;
@@ -133,8 +133,23 @@ bool CGUIWindowVideoBase::OnMessage(CGUIMessage& message)
   case GUI_MSG_WINDOW_DEINIT:
     if (m_thumbLoader.IsLoading())
       m_thumbLoader.StopThread();
+    m_thumbLoader.CancelRemoteProbes();
     m_database.Close();
     break;
+
+  case GUI_MSG_VIDEO_STREAM_DETAILS:
+  {
+    if (IsActive())
+    {
+      const auto result = std::static_pointer_cast<CFileItem>(message.GetItem());
+      if (result)
+      {
+        if (const auto item = m_vecItems->Get(result->GetPath()))
+          m_thumbLoader.ApplyRemoteProbe(message.GetParam1AsI64(), *result, *item);
+      }
+    }
+    return true;
+  }
 
   case GUI_MSG_WINDOW_INIT:
     {
@@ -997,6 +1012,7 @@ bool CGUIWindowVideoBase::OnPlayMedia(const std::shared_ptr<CFileItem>& pItem,
 
   if (m_thumbLoader.IsLoading())
     m_thumbLoader.StopAsync();
+  m_thumbLoader.CancelRemoteProbes();
 
   CServiceBroker::GetPlaylistPlayer().Play(itemCopy, player);
 
@@ -1182,6 +1198,7 @@ bool CGUIWindowVideoBase::Update(const std::string &strDirectory, bool updateFil
 {
   if (m_thumbLoader.IsLoading())
     m_thumbLoader.StopThread();
+  m_thumbLoader.CancelRemoteProbes();
 
   if (!CGUIMediaWindow::Update(strDirectory, updateFilterPath))
     return false;
@@ -1288,6 +1305,7 @@ void CGUIWindowVideoBase::OnFilterItems(const std::string& filter)
   // stop before the items are changed, the loader thread reads them
   if (m_thumbLoader.IsLoading())
     m_thumbLoader.StopThread();
+  m_thumbLoader.CancelRemoteProbes();
 
   CGUIMediaWindow::OnFilterItems(filter);
 
