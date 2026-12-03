@@ -144,8 +144,9 @@ std::optional<CurveCircuit> ActiveCurveCircuit(StreamHdrType source,
     case StreamHdrType::HDR_TYPE_HDR10PLUS: return PlaybackCurve(CurveSource::Hdr10Plus, int(prefs.hdr10PlusSource));
     case StreamHdrType::HDR_TYPE_HLG: return PlaybackCurve(CurveSource::Hlg, int(prefs.hlgSource));
     case StreamHdrType::HDR_TYPE_DOLBYVISION:
-      return prefs.hdr10TransportFallback ? std::nullopt :
-          PlaybackCurve(CurveSource::Dv, int(prefs.output), prefs.method);
+      if (prefs.hdr10TransportFallback)
+        return CurveCircuit::DvToHdr10;
+      return PlaybackCurve(CurveSource::Dv, int(prefs.output), prefs.method);
     default: return {};
   }
 }
