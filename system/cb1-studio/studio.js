@@ -2799,6 +2799,7 @@ function startStudio() {
     const ready=systemState.ready?.id===entry.id&&systemState.ready.action===entry.action;
     const reason=entry.reason?t(systemReasons[entry.reason]||'32539'):'';
     $('system-version-detail').textContent=[entry.archive_bytes?num(Math.round(entry.archive_bytes/1048576))+' MiB':'',reason].filter(Boolean).join(' · ');
+    $('system-no-studio').hidden=entry.id!=='CB1-R1.4.1';
     $('system-release-notes').disabled=!String(entry.notes??'').trim();
     $('system-download').disabled=busy||Boolean(systemState.pending)||!entry.action;
     $('system-download').hidden=ready;
@@ -3081,6 +3082,7 @@ function startStudio() {
     else if(signedIn){refreshState();if(live)heartbeat();if(page==='editor')queuePreview();if(page==='logs')loadLog();if(page==='playback-settings')loadPlaybackSettings();}
   });
   function showLogin(message=''){
+    if($('release-notes-dialog').open)$('release-notes-dialog').close();
     signedIn=false;
     state={};live=null;log=null;circuitChoices=null;circuitReconciling=false;circuitFeedback='';renderCircuits();
     clearTimeout(liveTimer);clearTimeout(previewTimer);previewTimer=0;

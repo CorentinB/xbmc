@@ -824,6 +824,9 @@ dialog h2 { font-size:1.6rem; }
 #system-versions { display:grid; gap:10px; margin-top:13px; }
 #system-versions select { min-width:0; width:100%; }
 #system-versions button { justify-self:start; }
+.system-version-meta { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.system-version-meta p:empty { display:none; }
+#system-no-studio { background:var(--bar); color:var(--muted); }
 #release-notes-dialog { width:min(780px,calc(100vw - 28px)); max-height:84dvh; padding:0; overflow:hidden; }
 #release-notes-dialog[open] { display:flex; flex-direction:column; }
 #release-notes-dialog header { flex:none; padding:14px 20px; border-bottom:1px solid var(--line); }
