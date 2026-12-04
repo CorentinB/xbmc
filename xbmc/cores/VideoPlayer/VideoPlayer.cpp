@@ -1657,7 +1657,7 @@ void CVideoPlayer::Prepare()
 #ifdef HAVE_DVBRIDGE
   m_isTestImage = m_item.GetProperty(CB1::ToneCurves::TEST_IMAGE_STILL).asBoolean();
   m_testImageEOF = false;
-  m_cb1UpscalerToken.store(KODI::VIDEO::UPSCALER::BeginPlayback());
+  m_cb1UpscalerToken.store(KODI::VIDEO::UPSCALER::BeginPlayback(m_item.GetDynPath()));
   m_dvStartupPlaybackPending = true;
   SelectDVStartupOutput(dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
       CServiceBroker::GetWinSystem()));

@@ -8,13 +8,26 @@
 
 #include "Settings.h"
 #ifdef HAVE_DVBRIDGE
+#include <algorithm>
+#include <charconv>
 #include <optional>
 #endif
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "cores/VideoPlayer/VideoRenderers/UpscalerPlaybackSelection.h"
+#include "URL.h"
 #include "dialogs/DVPlaybackModes.h"
+#include "dialogs/GUIDialogFileBrowser.h"
+#include "dialogs/GUIDialogSelect.h"
+#include "filesystem/MultiPathDirectory.h"
+#include "filesystem/SpecialProtocol.h"
+#include "filesystem/StackDirectory.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "guilib/WindowIDs.h"
+#include "storage/MediaManager.h"
+#include "utils/URIUtils.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
 #endif
@@ -660,6 +673,150 @@ void CSettings::UninitializeConditions()
 #ifdef HAVE_DVBRIDGE
 namespace
 {
+using namespace KODI::VIDEO::UPSCALER;
+
+constexpr auto FOLDER_RULE = "videoplayer.upscalerfolderrule";
+
+struct FolderRule
+{
+  std::string folder;
+  int method{VS_SCALINGMETHOD_ANIME4K};
+};
+
+FolderRule ReadFolderRule(const CSettings& settings)
+{
+  const auto value = settings.GetString(FOLDER_RULE);
+  const auto split = value.find(':');
+  int method;
+  if (split != std::string::npos && split + 1 < value.size())
+  {
+    const auto end = value.data() + split;
+    const auto parsed = std::from_chars(value.data(), end, method);
+    if (parsed.ec == std::errc{} && parsed.ptr == end)
+      return {value.substr(split + 1), method};
+  }
+  return {};
+}
+
+std::string FolderComparablePath(const std::string& path)
+{
+  const auto translated = CSpecialProtocol::TranslatePath(path);
+  if (!URIUtils::IsURL(translated))
+    return URIUtils::GetRealPath(translated);
+
+  CURL url{translated};
+  url.SetOptions({});
+  url.SetProtocolOptions({});
+  return URIUtils::GetRealPath(url.GetWithoutUserDetails());
+}
+
+bool InUpscalerFolder(const std::string& file, const std::string& folder)
+{
+  if (file.empty() || folder.empty())
+    return false;
+  const auto path = FolderComparablePath(URIUtils::IsStack(file) ?
+      XFILE::CStackDirectory::GetFirstStackedFile(file) : file);
+  if (URIUtils::IsMultiPath(folder))
+  {
+    std::vector<std::string> paths;
+    XFILE::CMultiPathDirectory::GetPaths(folder, paths);
+    return std::ranges::any_of(paths, [&](const auto& member) {
+      return URIUtils::PathHasParent(path, FolderComparablePath(member));
+    });
+  }
+  return URIUtils::PathHasParent(path, FolderComparablePath(folder));
+}
+
+void EditFolderUpscaler(CSettings& settings)
+{
+  auto* dialog = CServiceBroker::GetGUI()->GetWindowManager()
+      .GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
+  if (!dialog)
+    return;
+
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const auto original = ReadFolderRule(settings);
+  auto draft = original;
+  int focus = 0;
+  while (true)
+  {
+    const auto name = Name(draft.method);
+    dialog->Reset();
+    dialog->SetHeading(strings.Get(41312));
+    dialog->Add(fmt::format("{}: {}", strings.Get(41317), draft.folder.empty() ?
+        strings.Get(231) : CURL{draft.folder}.GetWithoutUserDetails()));
+    dialog->Add(fmt::format("{}: {}", strings.Get(41316), name.empty() ? strings.Get(231) : name));
+    if (!original.folder.empty())
+      dialog->Add(strings.Get(41315));
+    dialog->EnableButton(!draft.folder.empty() && !name.empty(), 190);
+    dialog->SetSelected(focus);
+    dialog->Open();
+    if (dialog->IsButtonPressed())
+    {
+      if (settings.SetString(FOLDER_RULE, fmt::format("{}:{}", draft.method, draft.folder)))
+        settings.Save();
+      return;
+    }
+    focus = dialog->GetSelectedItem();
+    if (!dialog->IsConfirmed())
+      return;
+
+    if (focus == 0)
+    {
+      std::vector<CMediaSource> shares;
+      if (const auto* sources = CMediaSourceSettings::GetInstance().GetSources("video"))
+        shares = *sources;
+      auto& media = CServiceBroker::GetMediaManager();
+      media.GetLocalDrives(shares);
+      media.GetRemovableDrives(shares);
+      media.GetNetworkLocations(shares);
+      auto folder = draft.folder;
+      if (CGUIDialogFileBrowser::ShowAndGetDirectory(shares, strings.Get(41317), folder))
+      {
+        if (URIUtils::IsMultiPath(folder))
+        {
+          std::vector<std::string> paths;
+          XFILE::CMultiPathDirectory::GetPaths(folder, paths);
+          for (auto& path : paths)
+            path = FolderComparablePath(path);
+          folder = XFILE::CMultiPathDirectory::ConstructMultiPath(paths);
+        }
+        else
+          folder = FolderComparablePath(folder);
+        draft.folder = std::move(folder);
+      }
+    }
+    else if (focus == 1)
+    {
+      IntegerSettingOptions options;
+      int current = draft.method;
+      FillOptions({}, options, current);
+      dialog->Reset();
+      dialog->SetHeading(strings.Get(41316));
+      int selected = 0;
+      for (const auto& option : options)
+      {
+        const int row = dialog->Add(option.label);
+        if (option.value == current)
+          selected = row;
+      }
+      dialog->SetSelected(selected);
+      dialog->Open();
+      const int chosen = dialog->GetSelectedItem();
+      if (dialog->IsConfirmed() && chosen >= 0 && static_cast<size_t>(chosen) < options.size())
+        draft.method = options[chosen].value;
+    }
+    else if (focus == 2)
+    {
+      if (settings.SetString(FOLDER_RULE, {}))
+        settings.Save();
+      return;
+    }
+    else
+      return;
+  }
+}
+
 class UpscalerPreferences final : public ISettingsHandler, public ISettingCallback
 {
 public:
@@ -675,6 +832,12 @@ public:
   {
     Set(setting->GetId(),
         std::static_pointer_cast<const CSettingInt>(setting)->GetValue());
+  }
+
+  void OnSettingAction(const std::shared_ptr<const CSetting>& setting) override
+  {
+    if (setting->GetId() == BY_FOLDER)
+      EditFolderUpscaler(*CServiceBroker::GetSettingsComponent()->GetSettings());
   }
 
   int Requested(bool atLeast1080p) const
@@ -720,7 +883,7 @@ void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
                              VS_SCALINGMETHOD_LANCZOS3, VS_SCALINGMETHOD_SPLINE36_FAST,
                              VS_SCALINGMETHOD_SPLINE36, VS_SCALINGMETHOD_FSR1,
                              VS_SCALINGMETHOD_FSR1_RCAS, VS_SCALINGMETHOD_FSRCNNX,
-                             VS_SCALINGMETHOD_ANIME4K};
+                             VS_SCALINGMETHOD_ANIME4K, VS_SCALINGMETHOD_ANIME4K_HQ};
   bool available = false;
   for (const int method : methods)
   {
@@ -737,15 +900,36 @@ void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
 
 int KODI::VIDEO::UPSCALER::Get(unsigned int sourceWidth, unsigned int sourceHeight, int kodi)
 {
-  return Select(Requested(sourceWidth, sourceHeight), kodi);
+  return Select(upscalerPreferences.Requested(IsAtLeast1080p(sourceWidth, sourceHeight)), kodi);
 }
 
 int KODI::VIDEO::UPSCALER::Requested(unsigned int sourceWidth, unsigned int sourceHeight)
 {
-  return upscalerPreferences.Requested(IsAtLeast1080p(sourceWidth, sourceHeight));
+  return FolderMethod().value_or(
+      upscalerPreferences.Requested(IsAtLeast1080p(sourceWidth, sourceHeight)));
 }
 
-uint64_t KODI::VIDEO::UPSCALER::BeginPlayback() { return upscalerPreferences.playback.Begin(); }
+uint64_t KODI::VIDEO::UPSCALER::BeginPlayback(const std::string& path)
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto rule = ReadFolderRule(*settings);
+  const bool active = InUpscalerFolder(path, rule.folder) && !Name(rule.method).empty();
+  return upscalerPreferences.playback.Begin(active ? std::optional{rule.method} : std::nullopt);
+}
+
+std::optional<int> KODI::VIDEO::UPSCALER::FolderMethod()
+{
+  return upscalerPreferences.playback.FolderMethod();
+}
+
+std::string KODI::VIDEO::UPSCALER::FolderSettingLabel()
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto rule = ReadFolderRule(*settings);
+  const auto name = rule.folder.empty() ? std::string{} : Name(rule.method);
+  return name.empty() ?
+      CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(13106) : name;
+}
 void KODI::VIDEO::UPSCALER::EndPlayback(uint64_t token) { upscalerPreferences.playback.End(token); }
 uint64_t KODI::VIDEO::UPSCALER::PlaybackToken() { return upscalerPreferences.playback.Token(); }
 bool KODI::VIDEO::UPSCALER::SetPlaybackMethod(uint64_t token, int method)
@@ -813,7 +997,8 @@ void CSettings::InitializeISettingCallbacks()
 {
 #ifdef HAVE_DVBRIDGE
   GetSettingsManager()->RegisterCallback(&upscalerPreferences,
-      {KODI::VIDEO::UPSCALER::AT_LEAST_1080P, KODI::VIDEO::UPSCALER::BELOW_1080P});
+      {KODI::VIDEO::UPSCALER::AT_LEAST_1080P, KODI::VIDEO::UPSCALER::BELOW_1080P,
+       KODI::VIDEO::UPSCALER::BY_FOLDER});
   GetSettingsManager()->RegisterCallback(&CDVPlaybackModes::GetInstance(),
       {"dvbridge.processingtweaks","dvbridge.configureprofile","dvbridge.expertblack","dvbridge.expertblackcustom",
        "dvbridge.legacycircuits", "dvbridge.outputmode", "dvbridge.hdr10source",

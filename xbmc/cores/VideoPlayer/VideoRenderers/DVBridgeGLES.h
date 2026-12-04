@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
+
+#include <utility>
 #include "cores/VideoPlayer/CB1ProcessingConfig.h"
 
 #include "cores/VideoPlayer/DVDCodecs/Video/DVMetadataBuffer.h"
@@ -90,7 +92,10 @@ public:
     bool AsyncPreparation(uint64_t stream);
     bool AsyncPreparationConfigured() const;
     bool FELHardwareUpscaling(uint64_t stream);
-    void SetSpatialMethod(ESCALINGMETHOD method, bool exact);
+    void SetSpatialMethod(ESCALINGMETHOD method,
+                          ESCALINGMETHOD fallback,
+                          bool exact,
+                          uint64_t stream);
     int Upscaler() const;
     pl_opengl GL() const;
     pl_log Log() const;
@@ -471,7 +476,7 @@ private:
   bool m_guiComposed{};
   uint64_t m_committedRevision{};
   dvbridge_geometry m_sourceGeometry{};
-  ESCALINGMETHOD m_spatialMethod{VS_SCALINGMETHOD_MAX};
+  std::pair<ESCALINGMETHOD, ESCALINGMETHOD> m_spatialMethod{VS_SCALINGMETHOD_MAX, VS_SCALINGMETHOD_MAX};
   uint64_t m_geometryRevision{1};
   uint64_t m_overlayRefreshRevision{};
   dvbridge_gamut m_sdrGamut{DVBRIDGE_GAMUT_UNSET};

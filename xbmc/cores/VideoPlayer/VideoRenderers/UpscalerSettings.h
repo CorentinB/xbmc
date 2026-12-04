@@ -5,12 +5,14 @@
 #include "cores/VideoSettings.h"
 #include "settings/lib/SettingDefinitions.h"
 
+#include <optional>
 #include <string>
 
 namespace KODI::VIDEO::UPSCALER
 {
 inline constexpr auto AT_LEAST_1080P = "videoplayer.upscaler1080pandabove";
 inline constexpr auto BELOW_1080P = "videoplayer.upscalerbelow1080p";
+inline constexpr auto BY_FOLDER = "videoplayer.upscalerbyfolder";
 inline constexpr int KODI_DEFAULT = -1;
 static_assert(VS_SCALINGMETHOD_EXTERNAL_1 == EXTERNAL_FIRST &&
               VS_SCALINGMETHOD_EXTERNAL_2 == EXTERNAL_LAST);
@@ -33,7 +35,9 @@ constexpr bool IsAtLeast1080p(unsigned int width, unsigned int height)
 
 int Get(unsigned int sourceWidth, unsigned int sourceHeight, int kodi);
 int Requested(unsigned int sourceWidth, unsigned int sourceHeight);
-uint64_t BeginPlayback();
+uint64_t BeginPlayback(const std::string& path);
+std::optional<int> FolderMethod();
+std::string FolderSettingLabel();
 void EndPlayback(uint64_t token);
 uint64_t PlaybackToken();
 bool SetPlaybackMethod(uint64_t token, int method);
@@ -49,7 +53,27 @@ constexpr bool UsesFSR1(int method)
 constexpr bool UsesShaderHooks(int method)
 {
   return method == VS_SCALINGMETHOD_FSRCNNX || method == VS_SCALINGMETHOD_ANIME4K ||
-         UsesExternalHooks(method);
+         method == VS_SCALINGMETHOD_ANIME4K_HQ || UsesExternalHooks(method);
+}
+
+// The folder shader is tried before the resolution preset. Native scaler methods
+// are selected separately by the renderer's existing filter setup.
+template<typename Supports, typename Draw>
+int DrawPreferredShader(int tier, std::optional<int> folder, int kodi, Supports supports, Draw draw)
+{
+  if (folder)
+  {
+    if (UsesShaderHooks(*folder))
+    {
+      if (draw(*folder, true))
+        return *folder;
+      if (*folder == tier)
+        return KODI_DEFAULT;
+    }
+    else if (supports(Select(*folder, kodi)))
+      return KODI_DEFAULT;
+  }
+  return UsesShaderHooks(tier) && draw(tier, false) ? tier : KODI_DEFAULT;
 }
 
 struct ShaderSourceLayout
@@ -99,6 +123,7 @@ constexpr int Label(int method)
     case VS_SCALINGMETHOD_FSR1_RCAS: return 41309;
     case VS_SCALINGMETHOD_FSRCNNX: return 41307;
     case VS_SCALINGMETHOD_ANIME4K: return 41308;
+    case VS_SCALINGMETHOD_ANIME4K_HQ: return 41314;
     default: return 0;
   }
 }

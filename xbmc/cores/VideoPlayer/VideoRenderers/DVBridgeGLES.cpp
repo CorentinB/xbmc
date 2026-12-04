@@ -261,18 +261,24 @@ catch (...) { return {}; } // Observation cannot change preparation or fence/rel
 
 namespace
 {
-ESCALINGMETHOD OutputScalingMethod(const CDVBridgeGLES::Layer& layer,
-                                   const dvbridge_geometry& geometry)
+std::pair<ESCALINGMETHOD, ESCALINGMETHOD> OutputScalingMethod(
+    const CDVBridgeGLES::Layer& layer, const dvbridge_geometry& geometry)
 {
   using namespace KODI::VIDEO::UPSCALER;
   if (!Enlarges(geometry.crop[2] - geometry.crop[0], geometry.crop[3] - geometry.crop[1],
                 geometry.placement[2] - geometry.placement[0],
                 geometry.placement[3] - geometry.placement[1]))
-    return layer.scalingMethod;
-  const int method = Get(geometry.source_width, geometry.source_height, layer.scalingMethod);
-  if (method == VS_SCALINGMETHOD_AUTO)
-    return layer.autoScalingMethod;
-  return static_cast<ESCALINGMETHOD>(method);
+    return {layer.scalingMethod, VS_SCALINGMETHOD_MAX};
+  const auto resolve = [&](int method) {
+    return method == VS_SCALINGMETHOD_AUTO ? layer.autoScalingMethod :
+                                            static_cast<ESCALINGMETHOD>(method);
+  };
+  const auto tier = resolve(Get(geometry.source_width, geometry.source_height, layer.scalingMethod));
+  const auto folder = FolderMethod();
+  if (!folder)
+    return {tier, VS_SCALINGMETHOD_MAX};
+  const auto preferred = resolve(Select(*folder, layer.scalingMethod));
+  return {preferred, preferred == tier ? VS_SCALINGMETHOD_MAX : tier};
 }
 } // namespace
 
@@ -305,9 +311,13 @@ public:
     glDeleteVertexArrays(1, &m_vao);
   }
 
-  void SetMethod(ESCALINGMETHOD method, bool exact = true)
+  void SetMethod(ESCALINGMETHOD method, ESCALINGMETHOD fallback, bool exact, uint64_t stream)
   {
+    if (m_method != method || m_fallback != fallback || m_exact != exact || m_stream != stream)
+      m_tryFallback = false;
+    m_stream = stream;
     m_method = method;
+    m_fallback = fallback;
     m_exact = exact;
     m_upscaler = -1;
   }
@@ -316,7 +326,17 @@ public:
   static bool Fit(void* priv, const pl_frame* image, const pl_frame* target, pl_frame* fitted,
                   dvbridge_spatial_domain domain)
   {
-    return static_cast<DVNativeScaler*>(priv)->Fit(*image, *target, *fitted, domain);
+    auto& scaler = *static_cast<DVNativeScaler*>(priv);
+    const auto preferred = scaler.m_method;
+    if (!scaler.m_tryFallback && scaler.Fit(*image, *target, *fitted, domain))
+      return true;
+    if (scaler.m_fallback == VS_SCALINGMETHOD_MAX)
+      return false;
+    scaler.m_method = scaler.m_fallback;
+    const bool success = scaler.Fit(*image, *target, *fitted, domain);
+    scaler.m_method = preferred;
+    scaler.m_tryFallback = success;
+    return success;
   }
 
 private:
@@ -704,6 +724,9 @@ private:
     return true;
   }
 
+  ESCALINGMETHOD m_fallback{VS_SCALINGMETHOD_MAX};
+  bool m_tryFallback{false};
+  uint64_t m_stream{};
   int m_upscaler{-1};
   bool m_exact{true};
   pl_gpu m_gpu{};
@@ -1024,9 +1047,13 @@ bool CDVBridgeGLES::Context::FELHardwareUpscaling(uint64_t stream)
   }
   return stream && m_state->felVppEnabled;
 }
-void CDVBridgeGLES::Context::SetSpatialMethod(ESCALINGMETHOD method, bool exact)
+void CDVBridgeGLES::Context::SetSpatialMethod(ESCALINGMETHOD method,
+                                            ESCALINGMETHOD fallback,
+                                            bool exact,
+                                            uint64_t stream)
 {
-  if (m_state->spatial) m_state->spatial->SetMethod(method, exact);
+  if (m_state->spatial)
+    m_state->spatial->SetMethod(method, fallback, exact, stream);
 }
 int CDVBridgeGLES::Context::Upscaler() const
 {
@@ -1970,7 +1997,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
     return FrameStatus::Unsupported;
   HDR10Color(imported.frame,base);
   m_spatialMethod = scalingMethod;
-  m_context->SetSpatialMethod(m_spatialMethod, dvbridge_mode_native_reference(policy.mode));
+  m_context->SetSpatialMethod(m_spatialMethod.first, m_spatialMethod.second,
+      dvbridge_mode_native_reference(policy.mode), base.binding.stream);
   m_context->Retain(base.lease);
   const auto* frame=m_context->CorrectHDR10AI(base,imported.frame);
   if (!frame)
@@ -3111,8 +3139,9 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   m_pendingOverlayVisible = m_overlayVisible;
   m_requested = preferences;
   m_spatialMethod = scalingMethod;
-  m_context->SetSpatialMethod(m_spatialMethod, dvbridge_mode_native_reference(policy.mode) ||
-      policy.mode == DVBRIDGE_MODE_PLAYER_LED);
+  m_context->SetSpatialMethod(m_spatialMethod.first, m_spatialMethod.second,
+      dvbridge_mode_native_reference(policy.mode) ||
+      policy.mode == DVBRIDGE_MODE_PLAYER_LED, base.binding.stream);
   policy.revision = revision;
   dvbridge_renderer_set_optimized_dv(m_renderer,preferences.optimizedDV);
   dvbridge_renderer_set_fel_filter(m_renderer, preferences.felUpscaling == 2 ? DVBRIDGE_FEL_REFERENCE : preferences.felUpscaling == 1 || (enhancement && enhancement->layout != DVBRIDGE_Y416) ? DVBRIDGE_FEL_BILINEAR : DVBRIDGE_FEL_DEFAULT);

@@ -1136,7 +1136,10 @@ ESCALINGMETHOD CLinuxRendererGL::ResolveScalingMethod(ESCALINGMETHOD method) con
 ESCALINGMETHOD CLinuxRendererGL::AutoUpscalingOverride() const
 {
   using namespace KODI::VIDEO::UPSCALER;
-  if (Get(m_sourceWidth, m_sourceHeight, KODI_DEFAULT) == VS_SCALINGMETHOD_AUTO)
+  const auto folder = FolderMethod();
+  if (Get(m_sourceWidth, m_sourceHeight, KODI_DEFAULT) == VS_SCALINGMETHOD_AUTO ||
+      folder == VS_SCALINGMETHOD_AUTO ||
+      (folder == KODI_DEFAULT && EffectiveScalingMethod() == VS_SCALINGMETHOD_AUTO))
     return ResolveScalingMethod(VS_SCALINGMETHOD_AUTO);
   return VS_SCALINGMETHOD_LINEAR;
 }
@@ -1195,9 +1198,14 @@ void CLinuxRendererGL::UpdateVideoFilter()
   if (!m_dvRequested && KODI::VIDEO::UPSCALER::Enlarges(
           srcRect.Width(), srcRect.Height(), dstRect.Width(), dstRect.Height()))
   {
+    using namespace KODI::VIDEO::UPSCALER;
+    const auto folder = FolderMethod();
+    const auto preferred = static_cast<ESCALINGMETHOD>(Select(folder.value_or(KODI_DEFAULT), requested));
     const auto override = static_cast<ESCALINGMETHOD>(
         KODI::VIDEO::UPSCALER::Get(m_sourceWidth, m_sourceHeight, requested));
-    if (override == requested || Supports(override))
+    if (folder && !UsesShaderHooks(preferred) && (preferred == requested || Supports(preferred)))
+      requested = preferred;
+    else if (override == requested || Supports(override))
       requested = override;
   }
 #endif
@@ -1377,6 +1385,7 @@ void CLinuxRendererGL::UpdateVideoFilter()
 
   case VS_SCALINGMETHOD_FSRCNNX:
   case VS_SCALINGMETHOD_ANIME4K:
+  case VS_SCALINGMETHOD_ANIME4K_HQ:
   case VS_SCALINGMETHOD_BICUBIC_SOFTWARE:
   case VS_SCALINGMETHOD_LANCZOS_SOFTWARE:
   case VS_SCALINGMETHOD_SINC_SOFTWARE:
@@ -1515,6 +1524,7 @@ void CLinuxRendererGL::UnInit()
           CServiceBroker::GetWinSystem()))
     outputStopped = window->CancelDeferredOrdinaryVideo();
   m_shaderUpscaler.reset();
+  m_folderShaderUpscaler.reset();
   m_rcasShader.reset();
   m_rcasInput.Cleanup();
   if (m_dvRequested)
@@ -1667,8 +1677,12 @@ bool CLinuxRendererGL::Render(unsigned int flags, int renderBuffer)
   int upscaler = -1;
   const int preset = KODI::VIDEO::UPSCALER::Get(
       m_sourceWidth, m_sourceHeight, KODI::VIDEO::UPSCALER::KODI_DEFAULT);
-  if (KODI::VIDEO::UPSCALER::UsesShaderHooks(preset) && RenderShaderUpscaler(renderBuffer, preset))
-    upscaler = preset;
+  const int applied = KODI::VIDEO::UPSCALER::DrawPreferredShader(preset, KODI::VIDEO::UPSCALER::FolderMethod(),
+      EffectiveScalingMethod(),
+      [&](int method) { return Supports(static_cast<ESCALINGMETHOD>(method)); },
+      [&](int method, bool folder) { return RenderShaderUpscaler(renderBuffer, method, folder); });
+  if (applied != KODI::VIDEO::UPSCALER::KODI_DEFAULT)
+    upscaler = applied;
   else
 #endif
   if (RenderHook(renderBuffer))
@@ -2799,8 +2813,9 @@ dvbridge_geometry CLinuxRendererGL::DVBridgeGeometry()
 #endif
 
 #ifdef HAVE_DVBRIDGE
-bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
+bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset, bool folder)
 {
+  auto& cache = folder ? m_folderShaderUpscaler : m_shaderUpscaler;
   const auto& buf = m_buffers[index];
   using namespace KODI::VIDEO::UPSCALER;
   const bool external = UsesExternalHooks(preset);
@@ -2853,18 +2868,18 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
     if (!request)
       return false;
   }
-  if (!m_shaderUpscaler || m_shaderUpscaler->preset != preset ||
-      (request && m_shaderUpscaler->externalKey != request->key))
+  if (!cache || cache->preset != preset ||
+      (request && cache->externalKey != request->key))
   {
-    m_shaderUpscaler = std::make_unique<ShaderUpscaler>();
-    m_shaderUpscaler->ready = m_shaderUpscaler->Load(preset, request);
-    if (!m_shaderUpscaler->ready)
+    cache = std::make_unique<ShaderUpscaler>();
+    cache->ready = cache->Load(preset, request);
+    if (!cache->ready)
       CLog::Log(LOGWARNING, "Unable to initialize video upscaler {}", preset);
   }
-  if (!m_shaderUpscaler->ready)
+  if (!cache->ready)
     return false;
 
-  auto& scaler = *m_shaderUpscaler;
+  auto& scaler = *cache;
   const pl_gpu gpu = scaler.gl->gpu;
   struct pl_frame image{};
   image.num_planes = sourceLayout.planes;
@@ -2969,7 +2984,7 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
     }
     if (!rendered)
     {
-      m_shaderUpscaler->ready = false;
+      cache->ready = false;
       if (external)
         CLog::Log(LOGWARNING, "Video upscaler {} failed, using Kodi scaling "
                   "(drawn={}, errors={:#x}, disabled={}, passes={}/{}, source={}x{}, target={}x{}, "

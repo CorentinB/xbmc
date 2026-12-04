@@ -28984,3 +28984,27 @@ msgstr ""
 msgctxt "#41756"
 msgid "Grayscale"
 msgstr ""
+
+msgctxt "#41312"
+msgid "Folder-specific upscaler"
+msgstr ""
+
+msgctxt "#41313"
+msgid "Useful for 2D anime. The selected upscaler overrides the resolution settings for this folder and its subfolders."
+msgstr ""
+
+msgctxt "#41314"
+msgid "Anime4K"
+msgstr ""
+
+msgctxt "#41315"
+msgid "Clear rule"
+msgstr ""
+
+msgctxt "#41316"
+msgid "Upscaler"
+msgstr ""
+
+msgctxt "#41317"
+msgid "Folder"
+msgstr ""
