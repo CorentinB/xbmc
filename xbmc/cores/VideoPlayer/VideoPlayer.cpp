@@ -470,7 +470,15 @@ void CSelectionStreams::Clear(StreamType type, StreamSource source)
                                   return (type == StreamType::NONE || stream.type == type) &&
                                          (source == 0 || stream.source == source);
                                 });
+  if (new_end == m_Streams.end())
+    return;
+
   m_Streams.erase(new_end, m_Streams.end());
+
+  // Get() uses the surviving order, including sidecars kept when the demuxer is replaced.
+  std::unordered_map<StreamType, int> indices;
+  for (auto& stream : m_Streams)
+    stream.type_index = indices[stream.type]++;
 }
 
 SelectionStream& CSelectionStreams::Get(StreamType type, int index)
