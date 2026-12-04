@@ -57,3 +57,22 @@ for(const [locales,idle,pending] of [
   for(const locale of locales)
     Object.assign(studioTranslations[locale] ??= {}, {'Nothing playing':idle,'Waiting for Kodi\u2026':pending});
 }
+
+for(const [locales,label] of [
+  [["fr_fr", "fr_ca"], "Lecture chang\u00e9e. Brouillon conserv\u00e9."],
+  [["de_de"], "Wiedergabe gewechselt. Entwurf beibehalten."],
+  [["es_es", "es_mx", "es_ar"], "Se cambi\u00f3 el v\u00eddeo. Se conserv\u00f3 el borrador."],
+  [["it_it"], "Riproduzione cambiata. Bozza conservata."],
+  [["nl_nl"], "Andere video. Concept behouden."],
+  [["pt_pt", "pt_br"], "Reprodu\u00e7\u00e3o alterada. Rascunho mantido."],
+  [["pl_pl"], "Zmieniono nagranie. Zachowano szkic."],
+  [["ru_ru"], "\u0412\u0438\u0434\u0435\u043e \u0441\u043c\u0435\u043d\u0438\u043b\u043e\u0441\u044c. \u0427\u0435\u0440\u043d\u043e\u0432\u0438\u043a \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d."],
+  [["zh_cn"], "\u5df2\u5207\u6362\u89c6\u9891\uff0c\u8349\u7a3f\u5df2\u4fdd\u7559\u3002"],
+  [["zh_tw"], "\u5df2\u5207\u63db\u5f71\u7247\uff0c\u8349\u7a3f\u5df2\u4fdd\u7559\u3002"],
+  [["ja_jp"], "\u518d\u751f\u5185\u5bb9\u304c\u5909\u308f\u308a\u307e\u3057\u305f\u3002\u4e0b\u66f8\u304d\u306f\u4fdd\u6301\u3055\u308c\u307e\u3059\u3002"],
+  [["ko_kr"], "\uc7ac\uc0dd \uc601\uc0c1\uc774 \ubc14\ub00c\uc5c8\uc2b5\ub2c8\ub2e4. \uc2dc\uc548\uc740 \uc720\uc9c0\ub429\ub2c8\ub2e4."],
+  [["uk_ua"], "\u0412\u0456\u0434\u0435\u043e \u0437\u043c\u0456\u043d\u0435\u043d\u043e. \u0427\u0435\u0440\u043d\u0435\u0442\u043a\u0443 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043d\u043e."],
+]){
+  for(const locale of locales)
+    (studioTranslations[locale] ??= {})['Playback changed. Browser draft retained.']=label;
+}

@@ -2248,21 +2248,27 @@ function startStudio() {
   }
   async function startLive(){
     if(page!=='editor'||document.hidden||selectedSlot||live||liveBusy||saveBusy||openingEditor||presetPending()||toneBusy||circuitSwitching||admission())throw Error(admission()||'Wait for the current profile operation.');
-    const p=state.playback,version=intentVersion,context={id:row.id,circuit:editCircuit};
+    const p=state.playback,version=intentVersion,context={id:row.id,circuit:editCircuit,serial:state.player?.serial};
     liveBusy=true;renderLive();waitCapture('Pending','Waiting for Live Edit');
     try{
       const r=await api('liveStart',{generation:p.generation,revision:p.revision,circuit:editCircuit,profile:copy(draft)});
       if(!r.token)throw Error('Native Live Edit token missing.');
+      if(!equalId(context.serial,state.player?.serial))return;
       if(!canAttachLive(context,{page,id:row?.id,circuit:editCircuit,hidden:document.hidden})){
         try{await api('liveRestore',{token:r.token,seq:nextSequence(r.seq??'0')});}
         catch(e){notice('Live Edit could not be restored immediately; the native lease will expire.',true);}
         return;
       }
-      live={token:r.token,seq:r.seq??'0',receipt:r,sentVersion:version};setReceipt(r);
+      live={token:r.token,seq:r.seq??'0',receipt:r,sentVersion:version,serial:context.serial};setReceipt(r);
     }finally{liveBusy=false;renderLive();if(live&&live.sentVersion!==intentVersion&&live.rejectedVersion!==intentVersion)queueUpdate();}
   }
   bind('activate-live',startLive);
   function queueUpdate(){clearTimeout(liveTimer);liveTimer=setTimeout(sendUpdate,110);}
+  async function livePlaybackChanged(token,error){
+    if(!['stale-token','stale-selection','no-active-circuit','native-owner-changed'].includes(error.message))return false;
+    await refreshState();
+    return stateBusy||live?.token!==token;
+  }
   async function sendUpdate(){
     if(document.hidden||page!=='editor'||circuitPending()||!live||liveBusy||saveBusy||live.receipt.restoring||live.sentVersion===intentVersion||live.rejectedVersion===intentVersion)return;
     if(selectedSlot&&!referenceReady(selectedSlot-1)){invalidateReference(selectedSlot-1,'Reference levels unavailable.');return;}
@@ -2273,7 +2279,11 @@ function startStudio() {
     try{
       const r=await api('liveUpdate',{token,seq,profile});
       if(live?.token===token){live.sentVersion=version;setReceipt(r);}
-    }catch(e){notice('Update refused: '+e.message+'. Browser draft retained.',true);if(live?.token===token)live.rejectedVersion=version;clearCapture('Unavailable','Live update refused');}
+    }catch(e){
+      if(live?.token!==token||await livePlaybackChanged(token,e))return;
+      notice('Update refused: '+e.message+'. Browser draft retained.',true);
+      live.rejectedVersion=version;clearCapture('Unavailable','Live update refused');
+    }
     finally{liveBusy=false;renderLive();if(live&&live.sentVersion!==intentVersion&&live.rejectedVersion!==intentVersion)queueUpdate();}
   }
   async function heartbeat(){
@@ -2281,7 +2291,11 @@ function startStudio() {
     const token=live.token;liveBusy=true;
     receiptWait=api('liveReceipt',{token});
     try{const r=await receiptWait;if(live?.token===token)setReceipt(r);}
-    catch(e){if(!ownerBusy(e)&&live?.token===token){live=null;notice('Live Edit connection lost. Browser draft retained; Kodi restores expired sessions.',true);clearCapture('Unavailable','Live receipt unavailable');}}
+    catch(e){
+      if(ownerBusy(e)||live?.token!==token||await livePlaybackChanged(token,e))return;
+      live=null;notice('Live Edit connection lost. Browser draft retained; Kodi restores expired sessions.',true);
+      clearCapture('Unavailable','Live receipt unavailable');
+    }
     finally{receiptWait=null;liveBusy=false;renderLive();if(live&&live.sentVersion!==intentVersion&&live.rejectedVersion!==intentVersion)queueUpdate();}
   }
   async function compare(adjusted){
@@ -2866,6 +2880,10 @@ function startStudio() {
       const previous=state,refs=page==='editor'&&draft?currentRef():null;
       state=await api('studioState');status('connection','Connected',true);
       if(!equalId(previous.player?.serial,state.player?.serial)){circuitFeedback='';circuitReconciling=false;}
+      if(live&&!equalId(live.serial,state.player?.serial)){
+        live=null;clearTimeout(liveTimer);
+        notice(t('Playback changed. Browser draft retained.'));
+      }
       $('enabled').disabled=typeof state.enabled!=='boolean';$('enabled').checked=Boolean(state.enabled);$('enabled-text').textContent=t(state.enabled===true?'Enabled':state.enabled===false?'Bypassed':'Unavailable');
       if(page==='editor'){
         const active=state.player?.playing?circuit(state.playback?.circuit):null;
