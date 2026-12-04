@@ -30,7 +30,9 @@ constexpr bool IsResettableSetting(std::string_view id, SettingType type)
   // Explicit CB1 additions outside the dvbridge namespace; native Kodi settings are excluded.
   constexpr std::string_view owned[] = {
       "videoplayer.upscaler1080pandabove", "videoplayer.upscalerbelow1080p",
-      "videoplayer.upscalerfolderrule",
+      "videoplayer.upscalerfolderrule", "videoplayer.upscalingrule", "videoplayer.upscalerdefault",
+      "videoplayer.upscalerupto30fps", "videoplayer.upscalerabove30fps",
+      "videoplayer.upscalerfolderpath", "videoplayer.upscalerfoldermethod",
       "subtitles.bitmapauthoring", "subtitles.bitmapplacement", "subtitles.bitmapoffset",
       "subtitles.bitmapzoom", "subtitles.bitmapsdrbrightness", "subtitles.bitmapsdrsaturation",
       "subtitles.bitmaphdrbrightness", "subtitles.bitmaphdrsaturation", "audiooutput.dolbydialnorm",

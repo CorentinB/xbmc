@@ -273,12 +273,12 @@ std::pair<ESCALINGMETHOD, ESCALINGMETHOD> OutputScalingMethod(
     return method == VS_SCALINGMETHOD_AUTO ? layer.autoScalingMethod :
                                             static_cast<ESCALINGMETHOD>(method);
   };
-  const auto tier = resolve(Get(geometry.source_width, geometry.source_height, layer.scalingMethod));
-  const auto folder = FolderMethod();
-  if (!folder)
-    return {tier, VS_SCALINGMETHOD_MAX};
-  const auto preferred = resolve(Select(*folder, layer.scalingMethod));
-  return {preferred, preferred == tier ? VS_SCALINGMETHOD_MAX : tier};
+  const auto fallback = resolve(Get(layer.scalingMethod));
+  const auto rule = RuleMethod(geometry.source_width, geometry.source_height);
+  if (!rule)
+    return {fallback, VS_SCALINGMETHOD_MAX};
+  const auto preferred = resolve(Select(*rule, layer.scalingMethod));
+  return {preferred, preferred == fallback ? VS_SCALINGMETHOD_MAX : fallback};
 }
 } // namespace
 

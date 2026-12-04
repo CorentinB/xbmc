@@ -196,8 +196,8 @@ protected:
   bool m_dvRequested{false};
   struct ShaderUpscaler;
   std::unique_ptr<ShaderUpscaler> m_shaderUpscaler;
-  std::unique_ptr<ShaderUpscaler> m_folderShaderUpscaler;
-  bool RenderShaderUpscaler(int index, int preset, bool folder);
+  std::unique_ptr<ShaderUpscaler> m_ruleShaderUpscaler;
+  bool RenderShaderUpscaler(int index, int preset, bool rule);
   virtual bool HasShaderUpscalerP010(int) const { return false; }
 
   int m_reportedUpscaler{-2};

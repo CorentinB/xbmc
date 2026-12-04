@@ -5,6 +5,7 @@
 #include "cores/VideoSettings.h"
 #include "settings/lib/SettingDefinitions.h"
 
+#include <initializer_list>
 #include <optional>
 #include <string>
 
@@ -12,7 +13,14 @@ namespace KODI::VIDEO::UPSCALER
 {
 inline constexpr auto AT_LEAST_1080P = "videoplayer.upscaler1080pandabove";
 inline constexpr auto BELOW_1080P = "videoplayer.upscalerbelow1080p";
-inline constexpr auto BY_FOLDER = "videoplayer.upscalerbyfolder";
+inline constexpr auto RULE = "videoplayer.upscalingrule";
+inline constexpr auto DEFAULT_FILTER = "videoplayer.upscalerdefault";
+inline constexpr auto AT_MOST_30_FPS = "videoplayer.upscalerupto30fps";
+inline constexpr auto ABOVE_30_FPS = "videoplayer.upscalerabove30fps";
+inline constexpr auto FOLDER_PATH = "videoplayer.upscalerfolderpath";
+inline constexpr auto FOLDER_FILTER = "videoplayer.upscalerfoldermethod";
+inline constexpr auto FILTER_SETTINGS = {DEFAULT_FILTER, AT_LEAST_1080P, BELOW_1080P,
+                                         AT_MOST_30_FPS, ABOVE_30_FPS, FOLDER_FILTER};
 inline constexpr int KODI_DEFAULT = -1;
 static_assert(VS_SCALINGMETHOD_EXTERNAL_1 == EXTERNAL_FIRST &&
               VS_SCALINGMETHOD_EXTERNAL_2 == EXTERNAL_LAST);
@@ -33,11 +41,12 @@ constexpr bool IsAtLeast1080p(unsigned int width, unsigned int height)
   return width >= 1920 || height >= 1080;
 }
 
-int Get(unsigned int sourceWidth, unsigned int sourceHeight, int kodi);
+int Get(int kodi);
 int Requested(unsigned int sourceWidth, unsigned int sourceHeight);
 uint64_t BeginPlayback(const std::string& path);
-std::optional<int> FolderMethod();
-std::string FolderSettingLabel();
+std::optional<int> RuleMethod(unsigned int sourceWidth, unsigned int sourceHeight);
+std::optional<std::string> FolderPathForSettings(const std::string& path);
+void SetSourceRate(uint64_t token, int rate, int scale);
 void EndPlayback(uint64_t token);
 uint64_t PlaybackToken();
 bool SetPlaybackMethod(uint64_t token, int method);
@@ -56,24 +65,24 @@ constexpr bool UsesShaderHooks(int method)
          method == VS_SCALINGMETHOD_ANIME4K_HQ || UsesExternalHooks(method);
 }
 
-// The folder shader is tried before the resolution preset. Native scaler methods
-// are selected separately by the renderer's existing filter setup.
+// A rule shader can fall back to the common filter. Native filters are
+// selected separately by the renderer's existing filter setup.
 template<typename Supports, typename Draw>
-int DrawPreferredShader(int tier, std::optional<int> folder, int kodi, Supports supports, Draw draw)
+int DrawPreferredShader(int fallback, std::optional<int> rule, int kodi, Supports supports, Draw draw)
 {
-  if (folder)
+  if (rule)
   {
-    if (UsesShaderHooks(*folder))
+    if (UsesShaderHooks(*rule))
     {
-      if (draw(*folder, true))
-        return *folder;
-      if (*folder == tier)
+      if (draw(*rule, true))
+        return *rule;
+      if (*rule == fallback)
         return KODI_DEFAULT;
     }
-    else if (supports(Select(*folder, kodi)))
+    else if (supports(Select(*rule, kodi)))
       return KODI_DEFAULT;
   }
-  return UsesShaderHooks(tier) && draw(tier, false) ? tier : KODI_DEFAULT;
+  return UsesShaderHooks(fallback) && draw(fallback, false) ? fallback : KODI_DEFAULT;
 }
 
 struct ShaderSourceLayout

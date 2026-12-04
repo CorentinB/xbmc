@@ -197,6 +197,7 @@ function profileRulesPayload(circuit,rules,mode,profiles,display) {
 }
 function playbackSettingValue(item,raw) {
   if(item.kind==='boolean'&&typeof raw==='boolean')return raw;
+  if(item.kind==='path'&&typeof raw==='string'&&raw.length<=4096)return raw.trim();
   if(item.kind==='choice'&&typeof raw==='string'&&/^\d+$/.test(raw)){
     const selected=item.options?.[Number(raw)];
     if(selected&&selected.enabled!==false)return selected.value;
@@ -2573,6 +2574,7 @@ function startStudio() {
     function control(item){
       const attr=' data-setting="'+esc(item.id)+'" id="setting-'+esc(item.id)+'"'+(item.enabled===false||settingsWriting?' disabled':'');
       if(item.kind==='boolean')return '<input type="checkbox" class="switch"'+attr+(item.value?' checked':'')+'>';
+      if(item.kind==='path')return '<input type="text"'+attr+' value="'+esc(item.value??'')+'" maxlength="4096" spellcheck="false" autocomplete="off">';
       if(item.kind==='choice')return '<select'+attr+'>'+(!item.options?.some(o=>same(o.value,item.value))?option('','Unavailable',true,true):'')+(item.options||[]).map((o,i)=>option(i,o.label+(o.forced?' · Forced':'')+(o.experimental?' · Experimental':''),same(o.value,item.value),o.enabled===false)).join('')+'</select>';
       if(item.kind==='number')return '<input type="number"'+attr+' value="'+esc(item.value??'')+'"'+['minimum','maximum','step'].map((k,i)=>Number.isFinite(item[k])?' '+['min','max','step'][i]+'="'+esc(item[k])+'"':'').join('')+'>';
       return '<span class="muted">Unavailable</span>';

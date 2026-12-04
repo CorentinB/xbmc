@@ -8,6 +8,10 @@
 
 #include "GUIControlSettings.h"
 
+#ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
+#endif
+
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "ServiceBroker.h"
@@ -40,7 +44,6 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "settings/SettingConditions.h"
-#include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
 #include "dialogs/DVPlaybackModes.h"
 #ifdef HAS_WEB_SERVER
 #include "network/Network.h"
@@ -1033,10 +1036,6 @@ bool CGUIControlButtonSetting::OnClick()
       // simply call the OnSettingAction callback and whoever knows what to
       // do can do so (based on the setting's identification)
       m_pSetting->OnSettingAction(m_pSetting);
-#ifdef HAVE_DVBRIDGE
-      if (m_pSetting->GetId() == KODI::VIDEO::UPSCALER::BY_FOLDER)
-        m_pButton->SetLabel2(KODI::VIDEO::UPSCALER::FolderSettingLabel());
-#endif
       SetValid(true);
     }
   }
@@ -1160,9 +1159,7 @@ void CGUIControlButtonSetting::Update(bool fromControl, bool updateDisplayOnly)
           // Note: This can be removed once all settings use a proper control & format combination.
           // CSettingAction is strictly speaking not designed to have a label2, it does not even have a value.
 #ifdef HAVE_DVBRIDGE
-          if (m_pSetting->GetId() == KODI::VIDEO::UPSCALER::BY_FOLDER)
-            strText = KODI::VIDEO::UPSCALER::FolderSettingLabel();
-          else if (m_pSetting->GetId()=="dvbridge.playback")
+          if (m_pSetting->GetId()=="dvbridge.playback")
             strText=CDVPlaybackModes::DefaultPlaybackLabel();
           else if (m_pSetting->GetId()=="dvbridge.lldvformat")
             strText=CDVPlaybackModes::LldvPreferenceLabel();
@@ -1274,6 +1271,13 @@ bool CGUIControlButtonSetting::GetPath(const std::shared_ptr<CSettingPath>& path
   if (!result)
     return false;
 
+#ifdef HAVE_DVBRIDGE
+  if (pathSetting->GetId() == KODI::VIDEO::UPSCALER::FOLDER_PATH)
+  {
+    const auto clean = KODI::VIDEO::UPSCALER::FolderPathForSettings(path);
+    return clean && pathSetting->SetValue(*clean);
+  }
+#endif
   return pathSetting->SetValue(path);
 }
 

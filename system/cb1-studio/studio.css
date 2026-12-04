@@ -483,7 +483,7 @@ dialog h2 { font-size:1.6rem; }
 #setting-info-body ul { padding-left:19px; margin-bottom:0; }
 #setting-info-body li + li { margin-top:5px; }
 @media(max-width:900px) { .setting-info-trigger { width:44px; height:44px; min-height:44px; flex-basis:44px; } }
-.setting-control select,.setting-control input[type=number] { width:100%; min-height:34px; padding:6px 8px; font-size:.86rem; }
+.setting-control select,.setting-control input[type=number],.setting-control input[type=text] { width:100%; min-height:34px; padding:6px 8px; font-size:.86rem; }
 .setting-row .profile-assignment { grid-column:3; min-width:0; }
 .profile-assignment { color:var(--muted); font-size:.86rem; overflow-wrap:anywhere; }
 .settings-group-note { font-size:.82rem; margin-bottom:8px; }
@@ -492,7 +492,7 @@ dialog h2 { font-size:1.6rem; }
 
 .setting-row .setting-scope { font-weight:600; color:var(--muted); }
 @media(max-width:1100px) { .settings-grid { grid-template-columns:1fr; } }
-@media(max-width:900px) { .settings-actions #settings-status { text-align:left; } .setting-row,.setting-row[data-family] { grid-template-columns:1fr; gap:6px; } .setting-columns { display:none; } .setting-row .profile-assignment { grid-column:1; } .setting-row .setting-control { justify-content:flex-start; } .setting-control select,.setting-control input[type=number] { min-height:44px; } }
+@media(max-width:900px) { .settings-actions #settings-status { text-align:left; } .setting-row,.setting-row[data-family] { grid-template-columns:1fr; gap:6px; } .setting-columns { display:none; } .setting-row .profile-assignment { grid-column:1; } .setting-row .setting-control { justify-content:flex-start; } .setting-control select,.setting-control input[type=number],.setting-control input[type=text] { min-height:44px; } }
 @media (min-width:1201px) and (min-height:840px) {
   #editor .editor-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
   #editor .onscreen .panel-heading { margin-bottom:6px; }

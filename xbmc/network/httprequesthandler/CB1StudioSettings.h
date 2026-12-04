@@ -14,6 +14,7 @@ inline bool ValidSettingValue(const Json& item, const Json& value)
 {
   const auto kind=item.value("kind",std::string{});
   if (kind=="boolean") return value.is_boolean();
+  if (kind=="path") return value.is_string() && value.get_ref<const std::string&>().size()<=4096;
   if (kind=="choice")
   {
     if (!value.is_number_integer()) return false;

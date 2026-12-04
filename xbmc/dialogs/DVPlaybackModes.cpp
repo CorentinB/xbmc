@@ -1077,7 +1077,6 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog,
         UsesFSR1(option.value) || UsesShaderHooks(option.value);
   });
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
-  const auto& settingLabel = strings.Get(IsAtLeast1080p(width, height) ? 41302 : 41303);
   CFileItemList items;
   int selected = -1;
   for (const auto& option : options)
@@ -1090,7 +1089,7 @@ void FillPlaybackUpscalers(CGUIDialogSelect& dialog,
     item->SetProperty("disabled", reason != 0);
     item->SetProperty("CB1.TextColor", reason ? "FFBEC7CB" : active ? "FF65E18D" : "FFF2F5F6");
     item->SetProperty("CB1.SwitchStatus", reason ? strings.Get(40851) : active ? strings.Get(40878) : std::string{});
-    item->SetLabel2(reason ? strings.Get(reason) : settingLabel);
+    item->SetLabel2(reason ? strings.Get(reason) : std::string{});
     items.Add(item);
   }
   const auto size = [&](const CRect& rect) {
@@ -1685,7 +1684,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
     if (!settingsMenu && upscalerToken && KODI::VIDEO::UPSCALER::PlaybackToken() == upscalerToken)
     {
       const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
-      const auto selectUpscaler = [dialog, settings, &strings, upscalerToken, nativeSource](int method) {
+      const auto selectUpscaler = [dialog, upscalerToken, nativeSource](int method) {
         using namespace KODI::VIDEO::UPSCALER;
         if (PlaybackToken() != upscalerToken || SourceType() != nativeSource)
           return;
@@ -1701,16 +1700,6 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
             !UpscalerUnavailable(method, stream, currentVideo, *currentPlayer) &&
             SetPlaybackMethod(upscalerToken, method))
         {
-          const auto setting =
-              IsAtLeast1080p(stream.width, stream.height) ? AT_LEAST_1080P : BELOW_1080P;
-          const int previous = settings->GetInt(setting);
-          if (previous != method && (!settings->SetInt(setting, method) || !settings->Save()))
-          {
-            settings->SetInt(setting, previous);
-            CLog::Log(LOGERROR, "Quick Switch: could not save upscaler {} to {}", method, setting);
-            CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Error, strings.Get(257),
-                                                 strings.Get(2104));
-          }
           FillPlaybackUpscalers(*dialog, *currentPlayer, currentVideo, {});
         }
       };
@@ -2636,8 +2625,14 @@ constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"targets","dvbridge.expertblack","live"}, {"targets","dvbridge.expertblackcustom","live"},
     {"targets","dvbridge.expertgamut","live"}, {"targets","dvbridge.tvpeak","live"},
     {"targets","dvbridge.tvgamut","live"},
-    {"upscaling","videoplayer.upscaler1080pandabove","live"},
-    {"upscaling","videoplayer.upscalerbelow1080p","live"},
+    {"upscaling",KODI::VIDEO::UPSCALER::RULE,"next"},
+    {"upscaling",KODI::VIDEO::UPSCALER::AT_LEAST_1080P,"next"},
+    {"upscaling",KODI::VIDEO::UPSCALER::BELOW_1080P,"next"},
+    {"upscaling",KODI::VIDEO::UPSCALER::AT_MOST_30_FPS,"next"},
+    {"upscaling",KODI::VIDEO::UPSCALER::ABOVE_30_FPS,"next"},
+    {"upscaling",KODI::VIDEO::UPSCALER::FOLDER_PATH,"next"},
+    {"upscaling",KODI::VIDEO::UPSCALER::FOLDER_FILTER,"next"},
+    {"upscaling",KODI::VIDEO::UPSCALER::DEFAULT_FILTER,"next"},
     {"video","subtitles.bitmapauthoring","live"}, {"video","subtitles.bitmapplacement","live"},
     {"video","subtitles.bitmapoffset","live"}, {"video","subtitles.bitmapzoom","live"},
     {"video","subtitles.bitmapsdrbrightness","live"}, {"video","subtitles.bitmapsdrsaturation","live"},
@@ -2688,6 +2683,10 @@ StudioJson NativeValue(const CSettings& settings,const std::string& id)
     case SettingType::Boolean: return static_cast<const CSettingBool&>(*setting).GetValue();
     case SettingType::Integer: return static_cast<const CSettingInt&>(*setting).GetValue();
     case SettingType::Number: return static_cast<const CSettingNumber&>(*setting).GetValue();
+    case SettingType::String:
+      if (id==KODI::VIDEO::UPSCALER::FOLDER_PATH)
+        return KODI::VIDEO::UPSCALER::FolderPathForSettings(settings.GetString(id)).value_or("");
+      return {};
     default: return {};
   }
 }
@@ -2771,7 +2770,8 @@ StudioJson NativeItem(const CSettings& settings,const StudioSetting& entry,
         row["minimum"]=integer.GetMinimum();row["maximum"]=integer.GetMaximum();row["step"]=integer.GetStep();
       }
       else if (integer.GetOptionsFillerName()=="cb1upscalers" &&
-               (id==KODI::VIDEO::UPSCALER::AT_LEAST_1080P || id==KODI::VIDEO::UPSCALER::BELOW_1080P))
+               std::ranges::find(KODI::VIDEO::UPSCALER::FILTER_SETTINGS,id)!=
+                   KODI::VIDEO::UPSCALER::FILTER_SETTINGS.end())
       {
         // Call the native list filler with a local value. UpdateDynamicOptions
         // would replace an unavailable installed preference on a read request.
@@ -2797,6 +2797,10 @@ StudioJson NativeItem(const CSettings& settings,const StudioSetting& entry,
       row["minimum"]=number.GetMinimum();row["maximum"]=number.GetMaximum();row["step"]=number.GetStep();
       break;
     }
+    case SettingType::String:
+      if (id!=KODI::VIDEO::UPSCALER::FOLDER_PATH) return {};
+      row["kind"]="path";
+      break;
     default: return {};
   }
   return row;
@@ -2995,7 +2999,7 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   if (bypass && (!request.contains("enabled") || !request["enabled"].is_boolean()))
     return StudioSettingError("invalid-request");
   const auto id=bypass ? std::string("dvbridge.processingtweaks") : request["id"].get<std::string>();
-  const auto value=bypass ? request["enabled"] : request["value"];
+  auto value=bypass ? request["enabled"] : request["value"];
   const auto snapshot=SettingsRead(*settings,context,display);
   StudioJson item;
   for (const auto& group:snapshot["groups"])
@@ -3009,6 +3013,14 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
       (item["kind"]=="boolean" && !request["expected"].is_boolean())))
     return StudioSettingError("stale-value");
   if (!ValidSettingValue(item,value)) return StudioSettingError("invalid-value");
+  const bool folderPath=id==KODI::VIDEO::UPSCALER::FOLDER_PATH;
+  const auto previousFolder=folderPath ? settings->GetString(id) : std::string{};
+  if (folderPath)
+  {
+    const auto clean=KODI::VIDEO::UPSCALER::FolderPathForSettings(value.get<std::string>());
+    if (!clean) return StudioSettingError("invalid-value");
+    value=*clean;
+  }
   if (id=="dvbridge.expertpeak" && value.get<double>()!=0 && value.get<double>()<50)
     return StudioSettingError("invalid-value");
   std::vector<SettingWrite> writes;
@@ -3081,7 +3093,15 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   }
   const auto failure=PersistSettings(writes,companions,
       [&](const std::string& key){return NativeValue(*settings,key);},
-      [&](const std::string& key,const Json& next){return SetNativeValue(*settings,key,next);},
+      [&](const std::string& key,const Json& next){
+        if (key==KODI::VIDEO::UPSCALER::FOLDER_PATH)
+        {
+          // Restore the original Kodi path on failed persistence. Its network
+          // credentials never enter the response or the browser's write journal.
+          return settings->SetString(key,next==item["value"] ? previousFolder : next.get<std::string>());
+        }
+        return SetNativeValue(*settings,key,next);
+      },
       [&]{return settings->Save();},composite);
   if (!failure.empty())
   {

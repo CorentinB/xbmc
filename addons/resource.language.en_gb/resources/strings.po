@@ -28990,7 +28990,7 @@ msgid "Folder-specific upscaler"
 msgstr ""
 
 msgctxt "#41313"
-msgid "Useful for 2D anime. The selected upscaler overrides the resolution settings for this folder and its subfolders."
+msgid "Applies to the selected Kodi folder and its subfolders. Useful for 2D anime."
 msgstr ""
 
 msgctxt "#41314"
@@ -29006,5 +29006,53 @@ msgid "Upscaler"
 msgstr ""
 
 msgctxt "#41317"
-msgid "Folder"
+msgid "Choose folder"
+msgstr ""
+
+msgctxt "#41346"
+msgid "Upscaling rule"
+msgstr ""
+
+msgctxt "#41347"
+msgid "Choose one rule for selecting the upscaler. Changes apply when the next video opens."
+msgstr ""
+
+msgctxt "#41348"
+msgid "Same filter"
+msgstr ""
+
+msgctxt "#41349"
+msgid "By resolution"
+msgstr ""
+
+msgctxt "#41350"
+msgid "By video frame rate"
+msgstr ""
+
+msgctxt "#41351"
+msgid "By folder"
+msgstr ""
+
+msgctxt "#41352"
+msgid "Default upscaler"
+msgstr ""
+
+msgctxt "#41353"
+msgid "Used with Same filter, or when the selected rule does not provide an available upscaler."
+msgstr ""
+
+msgctxt "#41354"
+msgid "30 fps or lower"
+msgstr ""
+
+msgctxt "#41355"
+msgid "Above 30 fps"
+msgstr ""
+
+msgctxt "#41356"
+msgid "Uses the frame rate of the source video. The default upscaler is used if it is unknown."
+msgstr ""
+
+msgctxt "#41357"
+msgid "Folder upscaler"
 msgstr ""

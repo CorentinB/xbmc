@@ -5101,6 +5101,10 @@ bool CVideoPlayer::OpenAudioStream(CDVDStreamInfo& hint, bool reset)
 
 bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
 {
+#ifdef HAVE_DVBRIDGE
+  const int sourceRate = hint.fpsrate;
+  const int sourceScale = hint.fpsscale;
+#endif
   m_syncStartPtsWait.reset();
   m_CurrentVideo.starttimePending = false;
   if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD))
@@ -5382,6 +5386,7 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     player->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::GENERAL_RESET), 0);
 
 #ifdef HAVE_DVBRIDGE
+  KODI::VIDEO::UPSCALER::SetSourceRate(m_cb1UpscalerToken.load(), sourceRate, sourceScale);
   m_dvStartupPlaybackPending = false;
 #endif
   m_HasVideo = true;
