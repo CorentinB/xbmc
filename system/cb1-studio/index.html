@@ -187,7 +187,7 @@
             <label for="system-version">Available versions</label>
             <select id="system-version"></select>
             <p id="system-version-detail" class="muted"></p>
-            <div class="system-notes"><h3>Release notes</h3><div id="system-notes"></div></div>
+            <button type="button" id="system-release-notes" disabled>Release notes</button>
             <button type="button" id="system-download" disabled></button>
             <button type="button" class="primary" id="system-install" hidden>Install and restart</button>
           </div>
@@ -204,6 +204,12 @@
 </div>
 <div id="setting-info-popover" popover="auto" role="dialog" aria-labelledby="setting-info-title"><div class="panel-heading"><h3 id="setting-info-title"></h3><button id="setting-info-close" aria-label="Close information">×</button></div><div id="setting-info-body"></div></div>
 <dialog id="dialog" aria-labelledby="dialog-title"><div class="panel-heading"><h2 id="dialog-title"></h2><button id="dialog-close" class="text-button" aria-label="Close dialog">×</button></div><div id="dialog-body"></div><div class="dialog-actions"><button id="dialog-cancel">Cancel</button><button class="primary" id="dialog-confirm">Confirm</button></div></dialog>
+
+<dialog id="release-notes-dialog" aria-labelledby="release-notes-title">
+  <header class="panel-heading"><h2 id="release-notes-title"></h2>
+    <form method="dialog"><button type="submit" class="text-button" aria-label="Close dialog" autofocus>×</button></form></header>
+  <div id="release-notes-body" tabindex="0"></div>
+</dialog>
 
 <noscript>CB1 Studio requires JavaScript.</noscript>
 </body>

@@ -260,12 +260,81 @@ function studioSignalLabels(video,locale,text=value=>value){
         output.linkFormat?'':output.scanout?.replace(' / ',' \u00b7 ')) ]
   ];
 }
-if(typeof module==='object')module.exports={studioFormatSummary,studioSignalLabels,playbackRoute,portable,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function releaseNotesHtml(notes, buildId) {
+  const tag=String(buildId??'').replace(/^CB1-/,'');
+  const ref=/^[A-Za-z0-9._-]+$/.test(tag) ? tag : 'main';
+  const base='https://raw.githubusercontent.com/CroqueMr/libreelec-CB1/'+ref+'/docs/cb1/';
+  const url=(value,image)=>{
+    try {
+      const target=new URL(value,base);
+      if(target.protocol!=='https:'||target.username||target.password)return '';
+      if(!image)return target.href;
+      if(target.hostname==='github.com'){
+        if(target.pathname.startsWith('/user-attachments/assets/')||
+           /^\/CroqueMr\/libreelec-CB1\/releases\/download\//i.test(target.pathname))return target.href;
+        if(/^\/CroqueMr\/libreelec-CB1\/blob\//i.test(target.pathname))
+          return 'https://raw.githubusercontent.com'+target.pathname.replace('/blob/','/');
+        return '';
+      }
+      if(['raw.githubusercontent.com','user-images.githubusercontent.com',
+          'private-user-images.githubusercontent.com','release-assets.githubusercontent.com',
+          'opengraph.githubassets.com'].includes(target.hostname))return target.href;
+    } catch { /* Invalid URLs are rendered as ordinary text. */ }
+    return '';
+  };
+  const image=(src,alt)=>{
+    const safe=url(src,true);
+    return safe?'<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="'+
+      esc(safe)+'" alt="'+esc(alt)+'">':esc(alt);
+  };
+  const attribute=(tag,name)=>tag.match(new RegExp('(?:^|\\s)'+name+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\')','i'))?.slice(1).find(x=>x!==undefined)??'';
+  const inline=text=>{
+    const pattern=/\[(!\[[^\]\n]*\]\([^\s)]+\))\]\([^\s)]+\)|<[^>]*>|!?\[([^\]\n]*)\]\(([^\s)]+)(?:\s+"[^"]*")?\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`/g;
+    let html='', end=0;
+    for(const match of text.matchAll(pattern)){
+      const [token,linkedImage,label,target,strong,code]=match;
+      html+=esc(text.slice(end,match.index));
+      if(linkedImage)html+=inline(linkedImage);
+      else if(/^<img\b/i.test(token))html+=image(attribute(token,'src'),attribute(token,'alt'));
+      else if(token.startsWith('<')){/* Drop markup other than images. */}
+      else if(token.startsWith('!'))html+=image(target,label);
+      else if(strong!==undefined)html+='<strong>'+esc(strong)+'</strong>';
+      else if(code!==undefined)html+='<code>'+esc(code)+'</code>';
+      else {
+        const href=url(target,false);
+        html+=href?'<a target="_blank" rel="noopener noreferrer" href="'+esc(href)+'">'+esc(label)+'</a>':esc(label);
+      }
+      end=match.index+token.length;
+    }
+    return html+esc(text.slice(end));
+  };
+  let html='', list='';
+  const closeList=()=>{if(list){html+='</'+list+'>';list='';}};
+  for(const raw of String(notes??'').split('\n')){
+    const line=raw.trim();
+    const bullet=line.match(/^([-*+]|\d+\.)\s+(.+)/);
+    if(bullet){
+      const type=/\d/.test(bullet[1])?'ol':'ul';
+      if(list!==type){closeList();list=type;html+='<'+type+'>';}
+      html+='<li>'+inline(bullet[2])+'</li>';
+      continue;
+    }
+    closeList();
+    const heading=line.match(/^#{1,6}\s+(.+)/);
+    if(heading){html+='<h3>'+inline(heading[1])+'</h3>';continue;}
+    const content=inline(line.replace(/^>\s*/,''));
+    if(content) html+=(line.startsWith('>')?'<blockquote>'+content+'</blockquote>':'<p>'+content+'</p>');
+  }
+  closeList();
+  return html;
+}
+
+if(typeof module==='object')module.exports={releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
   const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)];
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const bundled=typeof studioTranslations==='object'?studioTranslations:{en_gb:{}};
   const supportedLocales=typeof studioLocales==='object'?studioLocales:Object.keys(bundled);
   const normalizeLocale=value=>/^[a-z]{2,3}(?:_[a-z]{2})?$/.test(value??'')||value==='sr_rs@latin'?value:'en_gb';
@@ -2730,9 +2799,7 @@ function startStudio() {
     const ready=systemState.ready?.id===entry.id&&systemState.ready.action===entry.action;
     const reason=entry.reason?t(systemReasons[entry.reason]||'32539'):'';
     $('system-version-detail').textContent=[entry.archive_bytes?num(Math.round(entry.archive_bytes/1048576))+' MiB':'',reason].filter(Boolean).join(' · ');
-    const notes=String(entry.notes??'').split('\n').filter(line=>!/^\s*<[^>]+>/.test(line))
-      .map(line=>line.replace(/^#{1,6}\s+/,'').replace(/^[-*] /,'• ')).join('\n').trim();
-    $('system-notes').textContent=notes||t('No release notes.');
+    $('system-release-notes').disabled=!String(entry.notes??'').trim();
     $('system-download').disabled=busy||Boolean(systemState.pending)||!entry.action;
     $('system-download').hidden=ready;
     $('system-download').textContent=t('Download');
@@ -2836,6 +2903,15 @@ function startStudio() {
     }catch(error){systemFailure(error);}
   }));
   bind('system-version',event=>{systemEntry=event.target.value;renderSystem();},'change');
+  bind('system-release-notes',()=>{
+    const entry=systemEntries.find(entry=>entry.id===systemEntry);
+    if(!entry)return;
+    $('release-notes-title').textContent=[t('Release notes'),entry.version||entry.id].join(' · ');
+    const body=$('release-notes-body');
+    body.innerHTML=releaseNotesHtml(entry.notes,entry.id)||'<p>'+esc(t('No release notes.'))+'</p>';
+    $('release-notes-dialog').showModal();
+    body.scrollTop=0;
+  });
   bind('system-download',async()=>{
     const entry=systemEntries.find(entry=>entry.id===systemEntry);
     if(!entry?.action)return;
