@@ -28041,7 +28041,7 @@ msgid "Show legacy rendering circuits without custom processing profile support.
 msgstr ""
 
 msgctxt "#42729"
-msgid "Static"
+msgid "Fixed"
 msgstr ""
 
 msgctxt "#42730"
@@ -28061,7 +28061,7 @@ msgid "Threshold in nits"
 msgstr ""
 
 msgctxt "#42734"
-msgid "Use static profile"
+msgid "Use fixed profile"
 msgstr ""
 
 msgctxt "#42735"

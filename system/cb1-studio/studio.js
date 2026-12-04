@@ -189,7 +189,7 @@ function profileRulesPayload(circuit,rules,mode,profiles,display) {
     if(issue)throw Error(issue+'. Choose a compatible profile or another action.');
     if(circuit.key.toLowerCase().includes('lldv')&&ids.some(explicitRuleProfile)){
       const t=display?.defaultLldvTarget;
-      if(!Array.isArray(t)||t.length!==3||t.some(v=>!v||v==='0'))throw Error('LLDV target unavailable. Use the static profile or no profile until the target is available.');
+      if(!Array.isArray(t)||t.length!==3||t.some(v=>!v||v==='0'))throw Error('LLDV target unavailable. Use the fixed profile or no profile until the target is available.');
       result.lldvTarget=t;
     }
   }
@@ -436,7 +436,7 @@ function startStudio() {
     }
   }
   const status=(id,message,good=false)=>{$(id).textContent=t(message);$(id).classList.toggle('good',good);};
-  const handle=fn=>async e=>{try{await fn(e);}catch(err){notice(err.message,true);}};
+  const handle=fn=>async e=>{try{await fn(e);}catch(err){notice(t(err.message),true);}};
   const bind=(id,fn,event='click')=>$(id).addEventListener(event,handle(fn));
   bind('dismiss-notice',()=>notice(''));
   function download(name,content,type){
@@ -507,7 +507,7 @@ function startStudio() {
   function ruleOptions(c,id){
     const choices=catalogue.profiles.filter(p=>p.route===c.route);
     const issue=ruleProfileIssue(c,id,catalogue.profiles);
-    return option('static','Use static profile',id==='static')+option('0','No profile',id==='0')+
+    return option('static',t('Use fixed profile'),id==='static')+option('0','No profile',id==='0')+
       choices.map(p=>option(p.id,p.name+' · '+num(p.targetNits)+' nits',equalId(p.id,id))).join('')+
       (issue?option(id,issue,true,true):'');
   }
@@ -520,14 +520,14 @@ function startStudio() {
   }
   function renderRuleEditor(c,rules,busy){
     const disabled=busy?' disabled':'',select=(key,label,id)=>'<select data-rule-field="'+key+'" aria-label="'+esc(label)+'"'+disabled+'>'+ruleOptions(c,id)+'</select>';
-    return '<div class="rule-editor"><div class="rule-explain"><h3>Mastering peak rules</h3><p class="muted">Uses the peak declared by the source. The profile is selected when playback starts.</p><p class="muted rule-static-label">Static profile</p><strong>'+esc(assignedProfileLabel(catalogue,c.key))+'</strong></div>'+
+    return '<div class="rule-editor"><div class="rule-explain"><h3>Mastering peak rules</h3><p class="muted">Uses the peak declared by the source. The profile is selected when playback starts.</p><p class="muted rule-static-label">'+esc(t('Fixed profile'))+'</p><strong>'+esc(assignedProfileLabel(catalogue,c.key))+'</strong></div>'+
       '<div class="rule-content"><div class="rule-table"><span class="column-title">Mastering peak</span><span class="column-title">Processing profile</span><span></span>'+
       rules.bands.map((b,i)=>'<label class="rule-range">'+(i?'<span class="muted" data-rule-from="'+(i-1)+'">Over '+esc(thresholdText(rules.bands[i-1].maxNits))+' · up to</span>':'Up to')+
         ' <input type="number" inputmode="numeric" min="1" max="10000" step="1" aria-label="Threshold '+(i+1)+' maximum nits" data-rule-max="'+i+'" value="'+esc(b.maxNits)+'"'+disabled+'> nits</label>'+
         select('band-'+i,'Profile for range '+(i+1),b.profile)+'<button class="rule-remove" data-rule-action="remove" data-index="'+i+'" aria-label="Remove threshold '+(i+1)+'"'+disabled+'>×</button>').join('')+
       '<strong class="rule-range" data-rule-above>'+esc(ruleAbove(rules))+'</strong>'+select('above','Profile above last threshold',rules.above)+'<span></span><div class="rule-separator"></div>'+
       '<span class="rule-range">Unknown mastering peak</span>'+select('unknown','Profile for unknown mastering peak',rules.unknown)+'<span></span></div>'+
-      (rules.error?'<p class="bad rule-error" role="alert">'+esc(rules.error)+'</p>':'')+
+      (rules.error?'<p class="bad rule-error" role="alert">'+esc(t(rules.error))+'</p>':'')+
       '<div class="rule-actions"><button data-rule-action="add"'+(busy||rules.bands.length>=16?' disabled':'')+'>＋ Add threshold</button><div class="actions"><button data-rule-action="cancel"'+disabled+'>Cancel</button><button class="primary" data-rule-action="save"'+disabled+'>Save rules</button></div></div></div></div>';
   }
   function assignmentRow(c){
@@ -537,7 +537,7 @@ function startStudio() {
     if(!saved||catalogue.profileRulesError)return '<div class="assignment-row">'+caption+staticSelect+'</div>';
     const disabled=busy?' disabled':'';
     const modeButtons='<div class="rule-modes" role="group" aria-label="'+esc(label)+' profile selection">'+
-      ['static','peak'].map(m=>'<button data-rule-action="'+m+'" aria-pressed="'+(mode===m)+'"'+disabled+'>'+(m==='static'?'Static':'By mastering peak')+'</button>').join('')+'</div>';
+      ['static','peak'].map(m=>'<button data-rule-action="'+m+'" aria-pressed="'+(mode===m)+'"'+disabled+'>'+esc(t(m==='static'?'Fixed':'By mastering peak'))+'</button>').join('')+'</div>';
     const rules=editing||saved,issue=ruleProfiles(rules).map(id=>ruleProfileIssue(c,id,catalogue.profiles)).find(Boolean);
     const summary='<div class="rule-summary"><span>'+(rules.bands.length+1)+' ranges · unknown'+(issue&&!editing?'<small class="bad">'+esc(issue)+'</small>':'')+'</span>'+
       (editing?'<span class="good">Editing</span>':'<button data-rule-action="edit" aria-expanded="false"'+disabled+'>Edit rules</button>')+'</div>';
@@ -549,7 +549,7 @@ function startStudio() {
     const sources=[...new Set(['Dolby Vision','HDR10','HDR10+','HLG','SDR',...catalogue.circuits.map(c=>c.source||'Other')])].filter(source=>catalogue.circuits.some(c=>(c.source||'Other')===source));
     const groups=sources.map((source,i)=>'<details class="panel settings-group" data-source="'+esc(source)+'"'+((first?i===0:open.has(source))?' open':'')+'><summary>'+esc(source)+'</summary>'+
       catalogue.circuits.filter(c=>(c.source||'Other')===source).map(assignmentRow).join('')+'</details>').join('');
-    root.innerHTML=(catalogue.profileRulesError?'<p class="bad" role="status">Mastering peak rules unavailable. Static assignments can still be changed.</p>':'')+
+    root.innerHTML=(catalogue.profileRulesError?'<p class="bad" role="status">'+esc(t('Mastering peak rules unavailable. You can still change fixed profiles.'))+'</p>':'')+
       (groups||'<p class="muted">No playback circuits reported by Kodi.</p>');
   }
   async function saveRules(c,rules,mode){
@@ -557,7 +557,7 @@ function startStudio() {
     ruleBusy.add(key);renderAssignments();let saved=false;
     try{
       await api('saveProfileRules',args);saved=true;ruleDrafts.delete(key);
-      await refreshCatalogue();notice(mode==='peak'?'Mastering peak rules saved.':'Static profile selection saved.');
+      await refreshCatalogue();notice(mode==='peak'?'Mastering peak rules saved.':t('Fixed profile saved.'));
     }catch(e){
       if(!saved)await refreshCatalogue().catch(()=>{});
       const messages={
@@ -565,7 +565,7 @@ function startStudio() {
         'unsupported-profile':'A selected profile is unavailable or incompatible with this circuit.',
         'target-mismatch':'A selected profile is incompatible with the current circuit target.',
         'target-changed':'The display target changed. Check the target and try again.',
-        'target-unavailable':'The circuit target is unavailable. Use the static profile or no profile until it is available.',
+        'target-unavailable':'The circuit target is unavailable. Use the fixed profile or no profile until the target is available.',
         'storage-error':'Kodi could not read or save the rules.'
       };
       throw Error(saved?'Rules saved, but the catalogue could not be reloaded.':messages[e.message]||e.message);
@@ -579,7 +579,7 @@ function startStudio() {
     const action=button.dataset.ruleAction,editing=ruleDrafts.get(key);
     if(action==='static'){
       if(editing&&ruleDraftChanged(editing,saved))
-        throw Error('Save or cancel the rule edits before switching to Static.');
+        throw Error(t('Save or cancel your changes before switching to Fixed.'));
       ruleDrafts.delete(key);
       if(saved.mode==='peak')await saveRules(c,saved,'static');
       else if(editing)renderAssignments();
@@ -2944,6 +2944,7 @@ function startStudio() {
       }catch{}
       await applyLanguage();
       if(page==='profiles')renderLibrary();
+      if(page==='assignments')renderAssignments();
       if(page==='playback-settings'&&playbackSettings)renderPlaybackSettings();
       if(page==='display')renderDisplay();
       if(page==='system'){loadBuildInfo();renderSystem();}
