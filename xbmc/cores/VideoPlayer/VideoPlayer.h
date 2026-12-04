@@ -552,7 +552,9 @@ protected:
   void CloseDemuxer();
   void ProcessBdjPresentation();
   void ResetBdjPresentation();
+  bool KeepBluraySubtitleFile() const;
   void OpenDefaultStreams(bool reset = true);
+  void OpenDefaultSubtitleStream();
   void UpdateHasVideoAudio();
 
   void UpdatePlayState(double timeout);
@@ -726,6 +728,7 @@ protected:
     int iSelectedVideoStream; // mpeg stream id or angle, -1 if disabled
   } m_dvd;
   std::optional<bool> m_bluraySubtitleVisible;
+  std::optional<uint64_t> m_bluraySubtitlePlaylist;
 
   SPlayerState m_State;
   double m_stateClock{0.0}; // GetCaughtUpClock() when m_State.time was set

@@ -1038,6 +1038,7 @@ bool CVideoPlayer::OpenInputStream()
   }
 
   m_bluraySubtitleVisible.reset();
+  m_bluraySubtitlePlaylist.reset();
   if (!m_pInputStream->Open())
   {
     CLog::Log(LOGERROR, "CVideoPlayer::OpenInputStream - error opening [{}]",
@@ -1263,8 +1264,28 @@ bool CVideoPlayer::IsBluraySecondary(const CDemuxStream* stream) const
 #endif
 }
 
+bool CVideoPlayer::KeepBluraySubtitleFile() const
+{
+#if defined(HAVE_LIBBLURAY)
+  return m_bluraySubtitlePlaylist && IsBlurayInput() &&
+         STREAM_SOURCE_MASK(m_CurrentSubtitle.source) == STREAM_SOURCE_TEXT &&
+         *m_bluraySubtitlePlaylist ==
+             static_cast<const CDVDInputStreamBluray&>(*m_pInputStream).GetPlaylistGeneration();
+#else
+  return false;
+#endif
+}
+
 void CVideoPlayer::OpenDefaultStreams(bool reset)
 {
+  const bool keepExternalSubtitle = KeepBluraySubtitleFile();
+  // A playlist can be superseded by navigation while the new demuxer is being probed.
+#if defined(HAVE_LIBBLURAY)
+  if (m_bluraySubtitlePlaylist && !keepExternalSubtitle &&
+      STREAM_SOURCE_MASK(m_CurrentSubtitle.source) == STREAM_SOURCE_TEXT)
+    CloseStream(m_CurrentSubtitle, false);
+#endif
+
   // if input stream dictate, we will open later
   // unless we are loading a bluray playlist directly in which case set now
   // Disc stream events may arrive while probing, before playback state is
@@ -1334,61 +1355,8 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
 
   UpdateHasVideoAudio();
 
-  // enable or disable subtitles
-  bool visible = m_processInfo->GetVideoSettings().m_SubtitleOn;
-  const bool isDefaultVideosettings =
-      m_processInfo->GetVideoSettings().m_isDefaultVideoSettings.value_or(true);
-
-  // open subtitle stream
-  SelectionStream as = m_SelectionStreams.Get(StreamType::AUDIO, GetAudioStream());
-  PredicateSubtitlePriority psp(as.language, m_processInfo->GetVideoSettings().m_SubtitleStream);
-  valid = false;
-  // We need to close CC subtitles to avoid conflicts with external sub stream
-  if (m_CurrentSubtitle.source == STREAM_SOURCE_VIDEOMUX)
-    CloseStream(m_CurrentSubtitle, false);
-
-  for (const auto& stream : m_SelectionStreams.Get(StreamType::SUBTITLE, psp))
-  {
-    if (OpenStream(m_CurrentSubtitle, stream.demuxerId, stream.id, stream.source))
-    {
-      valid = true;
-      // default settings: let the predicates control sub visibility
-      // video specific settings: respect the user's choice
-      if (isDefaultVideosettings)
-      {
-        if (!psp.relevant(stream))
-          visible = false;
-
-        // Image type subtitles (e.g. VOBSUB) can support "forced" flag on overlays (images)
-        // so you need to keep the stream open to parse "forced" flag on each image
-        // since we leave the stream open by default, it is necessary to close it
-        // if the language does not match the preferences.
-        if (!visible && StreamUtils::IsCodecSupportForcedOverlay(stream.codecId) &&
-            !stream.language.Matches(as.language))
-        {
-          valid = false;
-        }
-      }
-      break;
-    }
-  }
-
-  if (!valid)
-  {
-    CloseStream(m_CurrentSubtitle, false);
-    m_processInfo->ResetSubtitleCodecInfo();
-  }
-
-  // only set subtitle visibility if state not stored by dvd navigator, because navigator will restore it (if visible)
-  if (!std::dynamic_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream) ||
-      m_playerOptions.state.empty())
-  {
-    // SetEnableStream only if not visible, when visible OpenStream already implied that stream is enabled
-    if (valid && !visible)
-      SetEnableStream(m_CurrentSubtitle, false);
-
-    SetSubtitleVisibleInternal(visible);
-  }
+  if (!keepExternalSubtitle)
+    OpenDefaultSubtitleStream();
 
   // open teletext stream
   valid   = false;
@@ -1448,6 +1416,65 @@ void CVideoPlayer::OpenDefaultStreams(bool reset)
 
   if (noBlurayMenu)
     SynchronizeDemuxer();
+}
+
+void CVideoPlayer::OpenDefaultSubtitleStream()
+{
+  // enable or disable subtitles
+  bool visible = m_processInfo->GetVideoSettings().m_SubtitleOn;
+  const bool isDefaultVideosettings =
+      m_processInfo->GetVideoSettings().m_isDefaultVideoSettings.value_or(true);
+
+  // open subtitle stream
+  SelectionStream as = m_SelectionStreams.Get(StreamType::AUDIO, GetAudioStream());
+  PredicateSubtitlePriority psp(as.language, m_processInfo->GetVideoSettings().m_SubtitleStream);
+  bool valid = false;
+  // We need to close CC subtitles to avoid conflicts with external sub stream
+  if (m_CurrentSubtitle.source == STREAM_SOURCE_VIDEOMUX)
+    CloseStream(m_CurrentSubtitle, false);
+
+  for (const auto& stream : m_SelectionStreams.Get(StreamType::SUBTITLE, psp))
+  {
+    if (OpenStream(m_CurrentSubtitle, stream.demuxerId, stream.id, stream.source))
+    {
+      valid = true;
+      // default settings: let the predicates control sub visibility
+      // video specific settings: respect the user's choice
+      if (isDefaultVideosettings)
+      {
+        if (!psp.relevant(stream))
+          visible = false;
+
+        // Image type subtitles (e.g. VOBSUB) can support "forced" flag on overlays (images)
+        // so you need to keep the stream open to parse "forced" flag on each image
+        // since we leave the stream open by default, it is necessary to close it
+        // if the language does not match the preferences.
+        if (!visible && StreamUtils::IsCodecSupportForcedOverlay(stream.codecId) &&
+            !stream.language.Matches(as.language))
+        {
+          valid = false;
+        }
+      }
+      break;
+    }
+  }
+
+  if (!valid)
+  {
+    CloseStream(m_CurrentSubtitle, false);
+    m_processInfo->ResetSubtitleCodecInfo();
+  }
+
+  // only set subtitle visibility if state not stored by dvd navigator, because navigator will restore it (if visible)
+  if (!std::dynamic_pointer_cast<CDVDInputStreamNavigator>(m_pInputStream) ||
+      m_playerOptions.state.empty())
+  {
+    // SetEnableStream only if not visible, when visible OpenStream already implied that stream is enabled
+    if (valid && !visible)
+      SetEnableStream(m_CurrentSubtitle, false);
+
+    SetSubtitleVisibleInternal(visible);
+  }
 }
 
 bool CVideoPlayer::ReadPacket(DemuxPacket*& packet, CDemuxStream*& stream)
@@ -2179,14 +2206,15 @@ void CVideoPlayer::Process()
         else
           CloseStream(m_CurrentAudio, drain);
         CloseStream(m_CurrentVideo, drain);
-        CloseStream(m_CurrentSubtitle, false);
+        // The TS demuxer may reopen during a seek without changing the sidecar's timeline.
+        if (!KeepBluraySubtitleFile())
+          CloseStream(m_CurrentSubtitle, false);
         m_bdjPresentationEvents.clear();
         m_bdjDraining = false;
 
         m_syncStartPtsWait.reset();
         m_CurrentAudio.Clear();
         m_CurrentVideo.Clear();
-        m_CurrentSubtitle.Clear();
         continue;
       }
 
@@ -5108,6 +5136,16 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
     current.hint = hint;
     current.stream = (void*)stream;
     current.lastdts = DVD_NOPTS_VALUE;
+#if defined(HAVE_LIBBLURAY)
+    if (current.type == StreamType::SUBTITLE && IsBlurayInput())
+    {
+      const auto& bluray = static_cast<const CDVDInputStreamBluray&>(*m_pInputStream);
+      if (bluray.IsNavigationPlayback() && STREAM_SOURCE_MASK(source) == STREAM_SOURCE_TEXT)
+        m_bluraySubtitlePlaylist = bluray.GetPlaylistGeneration();
+      else
+        m_bluraySubtitlePlaylist.reset();
+    }
+#endif
     if (oldId >= 0 && current.avsync != CCurrentStream::AV_SYNC_FORCE)
       current.avsync = CCurrentStream::AV_SYNC_CHECK;
     if(stream)
