@@ -17,6 +17,13 @@
 #include "application/ApplicationPlayer.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "cores/DataCacheCore.h"
+#include "cores/VideoSourceSideData.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackInfo.h"
+#include "windowing/WinSystem.h"
+#include "windowing/GraphicContext.h"
+#ifdef HAVE_GBM
+#include "windowing/gbm/WinSystemGbm.h"
+#endif
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
 #include "cores/VideoPlayer/VideoRenderers/ExternalUpscaler.h"
 #include "cb1_circuit.h"
@@ -231,6 +238,124 @@ Json ObservationState(const Json& playback, const Json& player)
     {"picture",output.picture},{"revision",output.selectionRevision},
     {"effectiveId",0},{"effectiveProfileRevision",0}};
 }
+const char* StudioGamut(int primaries)
+{
+  switch (primaries)
+  {
+    case AVCOL_PRI_BT709: return "BT.709";
+    case AVCOL_PRI_BT2020: return "BT.2020";
+    case AVCOL_PRI_SMPTE432: return "P3-D65";
+    default: return "";
+  }
+}
+
+Json StudioVideoInfo(const Json& player, const Json& observation)
+{
+  if (!player.value("playing", false) || observation.value("state", std::string{}) != "presented")
+    return nullptr;
+  const auto videoPlayer = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  auto& cache = CServiceBroker::GetDataCacheCore();
+  const auto info = cache.GetVideoProcessingInfo();
+  const auto& output = info.output;
+  const auto generation = observation.value("generation", uint64_t{});
+  if (!videoPlayer || !generation || generation != info.informationGeneration || !info.outputType ||
+      !output.stream || (observation.contains("stream") &&
+          output.stream != observation.value("stream", uint64_t{})) ||
+      output.selectionRevision != observation.value("revision", uint64_t{}))
+    return nullptr;
+
+  VideoStreamInfo stream;
+  videoPlayer->GetVideoStreamInfo(CURRENT_STREAM, stream);
+  if (!stream.valid)
+    return nullptr;
+  const auto sideData = cache.GetVideoSourceSideDataSnapshot();
+  const auto source = sideData && sideData->Generation() == generation ?
+      sideData->PrimaryType(stream.hdrType) : stream.hdrType;
+  const char* inputFormat = "";
+  switch (source)
+  {
+    case StreamHdrType::HDR_TYPE_DOLBYVISION: inputFormat = "Dolby Vision"; break;
+    case StreamHdrType::HDR_TYPE_HDR10: inputFormat = "HDR10"; break;
+    case StreamHdrType::HDR_TYPE_HDR10PLUS: inputFormat = "HDR10+"; break;
+    case StreamHdrType::HDR_TYPE_HLG: inputFormat = "HLG"; break;
+    case StreamHdrType::HDR_TYPE_NONE: inputFormat = "SDR"; break;
+    default: break;
+  }
+  const bool dv = source == StreamHdrType::HDR_TYPE_DOLBYVISION;
+  const bool iptSource = dv && (info.profile == 5 || (info.profile == 10 && !info.compatibility));
+  const auto sourceGamut = iptSource || info.tags.primariesGuessed ? "" : StudioGamut(info.tags.primaries);
+  const char* transfer = iptSource ? "IPT-PQc2" : info.tags.transfer == AVCOL_TRC_SMPTE2084 ? "PQ" :
+      info.tags.transfer == AVCOL_TRC_ARIB_STD_B67 ? "HLG" : "";
+  Json input = {{"format", inputFormat}, {"profile", dv ? info.profile : 0},
+      {"compatibility", info.compatibility},
+      {"enhancement", dv ? (info.fel ? "FEL" : info.tags.enhancement) : ""}, {"width", stream.width},
+      {"height", stream.height}, {"fps", stream.fpsRate && stream.fpsScale ?
+          double(stream.fpsRate) / stream.fpsScale : cache.GetVideoFps()},
+      {"codec", stream.codecName}, {"bits", info.sourceBits}, {"gamut", sourceGamut},
+      {"transfer", transfer}};
+
+  const char* outputFormat = "";
+  const char* outputGamut = "";
+  const char* tunnel = "";
+  switch (*info.outputType)
+  {
+    case VideoOutputType::DolbyVision:
+      outputFormat = output.lldv ? "Dolby Vision LLDV" :
+          (output.flags & CDVPlaybackInfo::HDMI) ? "Dolby Vision TV-Led" : "Dolby Vision";
+      if (!output.lldv && (output.flags & CDVPlaybackInfo::HDMI))
+        tunnel = output.iptTransport ? "IPT-PQc2" : "YCbCr";
+      break;
+    case VideoOutputType::HDR10: outputFormat = "HDR10"; outputGamut = "BT.2020"; break;
+    case VideoOutputType::HDR10Plus: outputFormat = "HDR10+"; outputGamut = "BT.2020"; break;
+    case VideoOutputType::HLG:
+      outputFormat = "HLG";
+      if (source == StreamHdrType::HDR_TYPE_HLG)
+        outputGamut = sourceGamut;
+      break;
+    case VideoOutputType::SDR:
+      outputFormat = "SDR";
+      if (output.gamut == DVBRIDGE_GAMUT_BT709) outputGamut = "BT.709";
+      else if (output.gamut == DVBRIDGE_GAMUT_BT2020) outputGamut = "BT.2020";
+      else if (source == StreamHdrType::HDR_TYPE_NONE) outputGamut = sourceGamut;
+      break;
+  }
+  Json signal = {{"format", outputFormat}, {"gamut", outputGamut}};
+  if (output.width && output.height && output.refresh > 0)
+  {
+    signal["width"] = output.width;
+    signal["height"] = output.height;
+    signal["hz"] = output.refresh;
+  }
+  else if (auto* window = CServiceBroker::GetWinSystem())
+  {
+    const auto resolution = window->GetGfxContext().GetResInfo();
+    signal["width"] = resolution.iScreenWidth;
+    signal["height"] = resolution.iScreenHeight;
+    signal["hz"] = resolution.fRefreshRate;
+  }
+#ifdef HAVE_GBM
+  if (const auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem()))
+    signal["connector"] = window->GetStudioConnectorType();
+#endif
+  if (output.lldv)
+  {
+    const auto& lldv = *output.lldv;
+    using Encoding = VideoProcessingInfo::PlayerLed::Encoding;
+    signal["linkFormat"] = lldv.encoding == Encoding::RGB ? "RGB" :
+        lldv.encoding == Encoding::YCbCr444 ? "YCbCr 4:4:4" : "YCbCr 4:2:2";
+    signal["linkBits"] = output.minimumLinkBits;
+  }
+  if (*tunnel) signal["tunnel"] = tunnel;
+  signal["scanout"] = CDVPlaybackInfo::Transport(output.format);
+  // The snapshot and all player fields must still belong to this playback.
+  const auto latest = cache.GetVideoProcessingInfo();
+  if (cache.GetVideoProcessingGeneration() != generation || !videoPlayer->IsPlayingVideo() ||
+      videoPlayer->PlaybackOpenSerial() != player.value("serial", uint64_t{}) ||
+      latest.output.selectionRevision != output.selectionRevision || latest.output.stream != output.stream)
+    return nullptr;
+  return {{"input", std::move(input)}, {"output", std::move(signal)}};
+}
+
 Json StudioState()
 {
   using namespace CB1::ToneCurves;
@@ -246,8 +371,9 @@ Json StudioState()
   put("HLG",PlaybackCurve(CurveSource::Hlg,int(s.hlgSource)));
   const auto playback=CDVPlaybackModes::HandleProcessingRequest({{"op","state"},{"version",1}},true);
   const auto player=PlayerState();
+  const auto observation=ObservationState(playback,player);
   return {{"version",1},{"ok",true},{"enabled",s.processingTweaks},{"defaults",defaults},
-          {"playback",playback},{"observation",ObservationState(playback,player)},
+          {"playback",playback},{"observation",observation},{"videoInfo",StudioVideoInfo(player,observation)},
           {"player",player},{"display",CDVPlaybackModes::StudioDisplayState()},
           {"target",CDVPlaybackModes::StudioTargetState()}};
 }

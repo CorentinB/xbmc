@@ -134,6 +134,16 @@
         </div>
         <section class="panel onscreen" id="onscreen">
           <div class="panel-heading"><h2>Onscreen</h2><div class="onscreen-status"><span id="frame-badge" class="badge" hidden></span><span id="capture-status" class="status">Unavailable</span></div><div class="onscreen-actions"><div class="segmented frame-segments" role="group" aria-label="Frame fit"><button id="frame-crop" aria-pressed="false" title="Crop black bars in the browser">Crop</button><button id="frame-fit" aria-pressed="true" title="Show the full uncropped capture">Full frame</button></div></div></div>
+          <div id="onscreen-info" class="onscreen-info">
+            <div class="onscreen-info-side">
+              <span id="onscreen-input-label">Input</span><strong id="onscreen-input-format">Nothing playing</strong>
+              <span id="onscreen-input-mode"></span><span id="onscreen-input-detail"></span>
+            </div>
+            <div class="onscreen-info-side">
+              <span id="onscreen-output-label">Output</span><strong id="onscreen-output-format">&#8212;</strong>
+              <span id="onscreen-output-mode"></span><span id="onscreen-output-detail"></span>
+            </div>
+          </div>
           <div class="picture" id="picture"><div id="video-viewport" hidden><img id="video-frame" alt="Current Kodi video frame, SDR browser view" hidden></div><div id="capture-placeholder">No capture available</div></div>
           <div class="time-row"><strong id="elapsed">—</strong><span id="duration" class="muted">—</span></div><input type="range" id="timeline" min="0" max="1" step="1" value="0" aria-label="Seek playback" disabled>
           <div class="player-actions"><button data-play="back" disabled>−10s</button><button data-play="pause" disabled>Pause</button><button data-play="forward" disabled>+10s</button><button data-play="stop" disabled>Stop</button><button id="more-player" class="mobile-only">More</button></div>

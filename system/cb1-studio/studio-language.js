@@ -38,3 +38,22 @@ for(const [locales,labels] of [
   for(const locale of locales)
     Object.assign(studioTranslations[locale] ??= {}, Object.fromEntries(studioProfileLabels.map((key,i)=>[key,labels[i]])));
 }
+
+for(const [locales,idle,pending] of [
+  [['fr_fr','fr_ca'],'Aucune lecture','En attente de Kodi\u2026'],
+  [['de_de'],'Keine Wiedergabe','Warten auf Kodi\u2026'],
+  [['es_es','es_mx','es_ar'],'Nada en reproducci\u00f3n','Esperando a Kodi\u2026'],
+  [['it_it'],'Nessuna riproduzione','In attesa di Kodi\u2026'],
+  [['nl_nl'],'Niets wordt afgespeeld','Wachten op Kodi\u2026'],
+  [['pt_pt','pt_br'],'Sem reprodu\u00e7\u00e3o','A aguardar pelo Kodi\u2026'],
+  [['pl_pl'],'Brak odtwarzania','Oczekiwanie na Kodi\u2026'],
+  [['ru_ru'],'Нет воспроизведения','Ожидание Kodi\u2026'],
+  [['zh_cn'],'未播放','正在等待 Kodi\u2026'],
+  [['zh_tw'],'未播放','正在等待 Kodi\u2026'],
+  [['ja_jp'],'再生していません','Kodi を待機中\u2026'],
+  [['ko_kr'],'재생 중인 영상 없음','Kodi 응답 대기 중\u2026'],
+  [['uk_ua'],'Нічого не відтворюється','Очікування Kodi\u2026'],
+]){
+  for(const locale of locales)
+    Object.assign(studioTranslations[locale] ??= {}, {'Nothing playing':idle,'Waiting for Kodi\u2026':pending});
+}

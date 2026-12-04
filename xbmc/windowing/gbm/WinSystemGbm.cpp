@@ -2264,6 +2264,15 @@ CWinSystemGbm::SDRBT2020Support CWinSystemGbm::GetSDRBT2020Support(bool nativeFo
   return SDRBT2020Support::Available;
 }
 
+std::string CWinSystemGbm::GetStudioConnectorType() const
+{
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!connector || !connector->IsConnected())
+    return {};
+  const auto type = connector->GetType();
+  return type.starts_with("HDMI") ? "HDMI" : type;
+}
+
 std::string CWinSystemGbm::GetStudioDisplayModel(uint32_t connector, uint64_t generation) const
 {
   std::lock_guard lock(m_lldvEdidMutex);

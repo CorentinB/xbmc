@@ -237,7 +237,29 @@ function playbackRoute(source, output, playerLed = false){
   const tv = output==='SDR' ? 'SDR' : output && (playerLed || hdr(output)) ? 'HDR' : '';
   return input && tv ? input+' → '+tv : '';
 }
-if(typeof module==='object')module.exports={playbackRoute,portable,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+function studioFormatSummary(format){
+  if(format==='Dolby Vision TV-Led')return 'Dolby Vision';
+  return ['SDR','Dolby Vision','HDR10','HDR10+','HLG','Dolby Vision LLDV'].includes(format)?format:'';
+}
+function studioSignalLabels(video,locale){
+  const {input,output}=video;
+  const unit=(number,label)=>number>0?new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(number)+' '+label:'';
+  const join=(...items)=>items.filter(Boolean).join(' \u00b7 ');
+  const resolution=s=>s.width>0&&s.height>0?`${s.width} \u00d7 ${s.height}`:'';
+  const bitDepth=bits=>bits>0?`${bits}-bit`:'';
+  const codec=input.codec?.toLowerCase();
+  const codecName=({h264:'H.264',mpeg2video:'MPEG-2'})[codec]||(codec??'').toUpperCase();
+  return [
+    [ [input.format,input.profile?'P'+input.profile+([8,10].includes(input.profile)?'.'+(input.compatibility??0):''):'',input.enhancement].filter(Boolean).join(' '),
+      join(resolution(input),unit(input.fps,'fps')),
+      join(codecName,bitDepth(input.bits),[input.gamut,input.transfer].filter(Boolean).join(' ')) ],
+    [ [output.format,output.gamut].filter(Boolean).join(' '),
+      join(resolution(output),unit(output.hz,'Hz')),
+      join(output.connector,output.tunnel,output.linkFormat,bitDepth(output.linkBits),
+        output.linkFormat?'':output.scanout?.replace(' / ',' \u00b7 ')) ]
+  ];
+}
+if(typeof module==='object')module.exports={studioFormatSummary,studioSignalLabels,playbackRoute,portable,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -1895,7 +1917,19 @@ function startStudio() {
     const choices=$('playback-'+key+'-choices');
     if(choices.dataset.markup!==html){choices.innerHTML=html;choices.dataset.markup=html;}
   }
+  function renderOnscreenInfo(){
+    const put=(id,value)=>{const node=$(id);if(node.textContent!==value)node.textContent=value;};
+    put('onscreen-input-label',nativeText(41654,'Input'));
+    put('onscreen-output-label',nativeText(40879,'Output'));
+    const video=state.videoInfo,status=state.player?.playing?'Waiting for Kodi\u2026':'Nothing playing';
+    const details=video?.input&&video?.output?studioSignalLabels(video,languageTag):[[t(status),'',''],['\u2014','','']];
+    for(const [index,side] of ['input','output'].entries()){
+      ['format','mode','detail'].forEach((field,position)=>put(`onscreen-${side}-${field}`,details[index][position]));
+    }
+    $('onscreen-info').dataset.presented=String(Boolean(video));
+  }
   function renderCircuits(){
+    renderOnscreenInfo();
     const player=state.player,p=state.playback,observed=state.observation??p;
     const data=circuitChoices,current=presentedChoice(data,player),c=circuit(p?.circuit);
     const fresh=current&&!circuitPending()&&p?.state!=='pending'&&
@@ -1908,7 +1942,7 @@ function startStudio() {
       const profile=current.legacy?'':state.enabled===false?'Profiles off':
         Number(id)?byId(id)?.name??'Profile applied':'No profile';
       presentedPlayback={serial:player.serial,route,label:playbackLabel(current),profile,
-        source:data.source==='Dolby Vision'?'DV':data.source,
+        source:data.source,
         output:route?(current.lldv?'Dolby Vision LLDV':
           data.output==='Dolby Vision · TV-Led'?'Dolby Vision TV-Led':data.output):''};
     }
@@ -1922,7 +1956,7 @@ function startStudio() {
     $('playback-live').hidden=!liveConfirmed;
     if(!shown){if(playbackOpen())playbackMenu.hidePopover();return;}
     $('playback-input').textContent=shown.source||t('Unavailable');
-    $('playback-output').textContent=shown.output||t('Output pending');
+    $('playback-output').textContent=studioFormatSummary(state.videoInfo?.output?.format||shown.output)||t('Output pending');
     $('playback-route').textContent=shown.route;
     $('playback-route').hidden=!shown.route;
     $('playback-active').textContent=shown.label;

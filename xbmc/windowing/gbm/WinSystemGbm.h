@@ -125,6 +125,7 @@ public:
   enum class SDRBT2020Support { Available, Display, Driver };
   SDRBT2020Support GetSDRBT2020Support(bool nativeFormat = false) const;
   DVBRIDGE::LldvConnectorStatus GetLldvConnectorStatus(bool snapshot = false) const;
+  std::string GetStudioConnectorType() const;
   std::string GetStudioDisplayModel(uint32_t connector, uint64_t generation) const;
   struct StudioDisplayEdid
   {
