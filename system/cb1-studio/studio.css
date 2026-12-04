@@ -876,9 +876,9 @@ dialog h2 { font-size:1.6rem; }
   #playback-menu { left:12px !important; right:12px !important; width:auto; }
 }
 
-#profile-route, #playback-route { color:var(--green);font-size:.84rem;font-weight:690;white-space:nowrap; }
-#playback-trigger #playback-route { font-size:.79rem;margin-inline-end:4px; }
-#playback-trigger .playback-circuit-step:has(#playback-route:not([hidden])) > svg { display:none; }
+#profile-route { color:var(--green);font-size:.84rem;font-weight:690;white-space:nowrap; }
+.playback-menu-circuit { display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:3px 8px; }
+#playback-menu #playback-route { color:var(--green);font-size:.77rem;white-space:nowrap; }
 #profile-live-compatibility:not([hidden]) { display:grid;gap:3px;color:var(--muted);line-height:1.15; }
 #profile-live-label { font-size:.8rem;color:#e4cec0; }
 #profile-live-detail { font-size:.75rem; }

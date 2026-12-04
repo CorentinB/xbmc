@@ -2409,13 +2409,16 @@ function startStudio() {
     captureEpoch++;captureSerial=null;captureFresh=false;viewport.hidden=true;
     captureFrame=null;$('video-frame').hidden=true;$('video-frame').removeAttribute('src');
     $('capture-placeholder').hidden=false;$('capture-placeholder').textContent=reason;$('frame-badge').hidden=true;
+    $('capture-status').hidden=false;
     status('capture-status',label);
+    $('capture-status').title=reason;
     if(page==='editor'&&tab==='tone')renderGraph();
   }
   function waitCapture(label,reason){
     if(!captureFrame||!equalId(captureSerial,state.player?.serial)){clearCapture(label,reason);return;}
     if(captureFresh){captureFresh=false;captureEpoch++;if(tab==='tone')renderGraph();}
     $('frame-badge').hidden=true;
+    $('capture-status').hidden=false;
     status('capture-status',label);
     $('capture-status').title=reason;
   }
@@ -2452,8 +2455,7 @@ function startStudio() {
       videoFrame.replaceWith(decoded);videoFrame=decoded;
       $('capture-placeholder').hidden=true;
       $('frame-badge').hidden=!live;$('frame-badge').textContent=live?.receipt.adjusted?'ADJUSTED ON TV':'ORIGINAL ON TV';
-      status('capture-status','Live',true);
-      $('capture-status').title='';
+      $('capture-status').hidden=true;
       readFrameCrop();
     }catch(e){if(current())waitCapture('Updating',e.message);}
     finally{captureBusy=false;}
@@ -2588,7 +2590,7 @@ function startStudio() {
     for(const [index,g] of (playbackSettings.groups||[]).entries()){
       const items=(g.items||[]).filter(i=>i.visible!==false).map(localizedSetting);
       if(!items.length)continue;
-      columns[index%2].push('<details class="panel settings-group" data-group="'+esc(g.key)+'"'+((first?['dolby','defaults'].includes(g.key):open.has(g.key))?' open':'')+'><summary>'+esc(t(g.label))+'</summary>'+(g.key==='defaults'?'<p class="muted settings-group-note">Default circuits apply to the next playback. Assign profiles in Circuit Profiles.</p><div class="setting-columns"><span>Source</span><span>Default circuit</span><span>Processing profile</span></div>':'')+items.map(settingRow).join('')+'</details>');
+      columns[index%2].push('<details class="panel settings-group" data-group="'+esc(g.key)+'"'+((first?['dolby','defaults','upscaling'].includes(g.key):open.has(g.key))?' open':'')+'><summary>'+esc(t(g.label))+'</summary>'+(g.key==='defaults'?'<p class="muted settings-group-note">Default circuits apply to the next playback. Assign profiles in Circuit Profiles.</p><div class="setting-columns"><span>Source</span><span>Default circuit</span><span>Processing profile</span></div>':'')+items.map(settingRow).join('')+'</details>');
     }
     const stacks=columns.filter(column=>column.length).map(column=>'<div class="settings-stack">'+column.join('')+'</div>');
     root.innerHTML=stacks.join('')||'<div class="panel"><p class="muted">No playback settings are available.</p></div>';

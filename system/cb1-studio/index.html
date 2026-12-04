@@ -15,14 +15,14 @@
     <div class="playback-summary">
       <span id="playback-idle" role="status">Nothing playing</span>
       <button id="playback-trigger" type="button" popovertarget="playback-menu" aria-label="Playback" hidden>
-        <span class="playback-step playback-input"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m6 4.5 7 4.5-7 4.5z"/></svg><span id="playback-input"></span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-circuit-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h4l4 8h4M3 13h4l4-8h4m-2-2 2 2-2 2m0 4 2 2-2 2"/></svg><span id="playback-route" hidden></span><strong id="playback-active"></strong></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-profile-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 3.5v11m6-11v11M3.75 7h4.5m1.5 4h4.5"/></svg><span id="playback-applied"></span><span id="playback-live" hidden>Live Edit</span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-tv"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="4.5" width="13" height="9" rx="1"/></svg><span id="playback-output"></span></span>
+        <span class="playback-step playback-input"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m6 4.5 7 4.5-7 4.5z"/></svg><span id="playback-input"></span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-circuit-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h4l4 8h4M3 13h4l4-8h4m-2-2 2 2-2 2m0 4 2 2-2 2"/></svg><strong id="playback-active"></strong></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-profile-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 3.5v11m6-11v11M3.75 7h4.5m1.5 4h4.5"/></svg><span id="playback-applied"></span><span id="playback-live" hidden>Live Edit</span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-tv"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="4.5" width="13" height="9" rx="1"/></svg><span id="playback-output"></span></span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="m4 6 4 4 4-4"/></svg>
       </button>
     </div>
     <section id="playback-menu" popover="auto" aria-labelledby="playback-menu-title">
       <h2 id="playback-menu-title">Playback</h2>
       <button id="playback-circuit" class="playback-field" type="button" aria-expanded="false" aria-controls="playback-circuit-choices">
-        <span>Circuit</span><strong id="playback-circuit-value"></strong>
+        <span>Circuit</span><span class="playback-menu-circuit"><span id="playback-route" hidden></span><strong id="playback-circuit-value"></strong></span>
       </button>
       <div id="playback-circuit-choices" class="playback-choices" aria-label="Circuit" role="group" hidden></div>
       <button id="playback-profile" class="playback-field" type="button" aria-expanded="false" aria-controls="playback-profile-choices">
@@ -91,7 +91,7 @@
             <label class="compact">Input zoom <select id="graph-input-zoom" aria-label="Input zoom"></select></label>
             <label class="compact">Output zoom <select id="graph-output-zoom" aria-label="Output zoom"></select></label>
             <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
-            <div class="frame-peak-readout" id="frame-peak-readout" aria-hidden="true"><span>Peak</span><span><span id="frame-peak-in-label">Nits in</span> <strong id="frame-peak-in"></strong></span><span><span id="frame-peak-out-label">Nits out</span> <strong id="frame-peak-out"></strong></span></div>
+            <div class="frame-peak-readout" id="frame-peak-readout" aria-hidden="true"><span>Peak brightness</span><span><span id="frame-peak-in-label">Nits in</span> <strong id="frame-peak-in"></strong></span><span><span id="frame-peak-out-label">Nits out</span> <strong id="frame-peak-out"></strong></span></div>
           </div>
         </section>
           <div id="tone-controls" class="tone-controls">

@@ -2636,8 +2636,8 @@ constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"targets","dvbridge.expertblack","live"}, {"targets","dvbridge.expertblackcustom","live"},
     {"targets","dvbridge.expertgamut","live"}, {"targets","dvbridge.tvpeak","live"},
     {"targets","dvbridge.tvgamut","live"},
-    {"video","videoplayer.upscaler1080pandabove","live"},
-    {"video","videoplayer.upscalerbelow1080p","live"},
+    {"upscaling","videoplayer.upscaler1080pandabove","live"},
+    {"upscaling","videoplayer.upscalerbelow1080p","live"},
     {"video","subtitles.bitmapauthoring","live"}, {"video","subtitles.bitmapplacement","live"},
     {"video","subtitles.bitmapoffset","live"}, {"video","subtitles.bitmapzoom","live"},
     {"video","subtitles.bitmapsdrbrightness","live"}, {"video","subtitles.bitmapsdrsaturation","live"},
@@ -2780,7 +2780,12 @@ StudioJson NativeItem(const CSettings& settings,const StudioSetting& entry,
         KODI::VIDEO::UPSCALER::FillOptions(setting,options,current);
         row["kind"]="choice";
         for (const auto& option:options)
-          row["options"].push_back(ChoiceOption(option.value,option.label,!DisabledOption(option),option.label2));
+        {
+          auto choice=ChoiceOption(option.value,option.label,!DisabledOption(option),option.label2);
+          if (const int label=KODI::VIDEO::UPSCALER::Label(option.value))
+            choice["labelId"]=label;
+          row["options"].push_back(std::move(choice));
+        }
       }
       else return {}; // Other dynamic fillers can mutate the setting on read.
       break;
@@ -2919,7 +2924,7 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
   StudioJson groups=StudioJson::array();
   const std::pair<const char*,const char*> definitions[]={
       {"dolby","Dolby Vision"},{"defaults","Default playback"},{"targets","Display targets and conversions"},
-      {"video","Video and subtitles"},{"general","Behavior and diagnostics"}};
+      {"upscaling","Upscalers"},{"video","Video and subtitles"},{"general","Behavior and diagnostics"}};
   for (const auto& [key,label]:definitions)
   {
     StudioJson items=StudioJson::array();

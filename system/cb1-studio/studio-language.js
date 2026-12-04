@@ -14,7 +14,7 @@ const studioFrenchAdjustments = {
   'Live Edit unavailable. Profile and playback routes differ.':'Édition en direct indisponible. Les trajets du profil et de la lecture diffèrent.',
   'This preset requires a compatible conversion circuit.':'Ce préréglage nécessite un circuit de conversion compatible.',
   'Playback is using a fallback circuit. Profile switching is unavailable.':'La lecture utilise un circuit de repli. Le changement de profil est indisponible.',
-  'Output pending':'Sortie en attente'
+  'Output pending':'Sortie en attente', 'Peak brightness':'Pic de luminosité'
 };
 for(const locale of ['fr_fr','fr_ca'])
   Object.assign(studioTranslations[locale] ??= {}, studioFrenchAdjustments);
