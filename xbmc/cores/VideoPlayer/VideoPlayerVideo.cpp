@@ -1047,14 +1047,20 @@ void CVideoPlayerVideo::Flush(bool sync)
 
 void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
 {
-  // remove any overlays that are out of time
-  if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
-    m_pOverlayContainer->CleanUp(pts - m_iSubtitleDelay);
-
   VecOverlays overlays;
 
   {
     std::unique_lock lock(*m_pOverlayContainer);
+
+    // Cleanup, visibility and rendering must agree on the subtitle clock.
+    const double subtitlePts = pts - m_iSubtitleDelay;
+    if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
+      m_pOverlayContainer->CleanUp(subtitlePts);
+
+    const double fileOffset = m_pOverlayContainer->GetSubtitleFileTimeOffset();
+    const auto overlayPts = [&](const CDVDOverlay& overlay) {
+      return overlay.ToOverlayPts(overlay.bForced ? pts : subtitlePts, fileOffset);
+    };
 
     VecOverlays* pVecOverlays = m_pOverlayContainer->GetOverlays();
     auto it = pVecOverlays->begin();
@@ -1067,7 +1073,7 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
       if(!pOverlay->bForced && !m_bRenderSubs)
         continue;
 
-      double pts2 = pOverlay->bForced ? pts : pts - m_iSubtitleDelay;
+      const double pts2 = overlayPts(*pOverlay);
 
       if((pOverlay->iPTSStartTime <= pts2 && (pOverlay->iPTSStopTime > pts2 || pOverlay->iPTSStopTime == 0LL)))
       {
@@ -1082,7 +1088,7 @@ void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
 
     for(it = overlays.begin(); it != overlays.end(); ++it)
     {
-      double pts2 = (*it)->bForced ? pts : pts - m_iSubtitleDelay;
+      const double pts2 = overlayPts(**it);
       m_renderManager.AddOverlay(*it, pts2);
     }
   }
