@@ -241,7 +241,7 @@ function studioFormatSummary(format){
   if(format==='Dolby Vision TV-Led')return 'Dolby Vision';
   return ['SDR','Dolby Vision','HDR10','HDR10+','HLG','Dolby Vision LLDV'].includes(format)?format:'';
 }
-function studioSignalLabels(video,locale){
+function studioSignalLabels(video,locale,text=value=>value){
   const {input,output}=video;
   const unit=(number,label)=>number>0?new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(number)+' '+label:'';
   const join=(...items)=>items.filter(Boolean).join(' \u00b7 ');
@@ -253,7 +253,7 @@ function studioSignalLabels(video,locale){
     [ [input.format,input.profile?'P'+input.profile+([8,10].includes(input.profile)?'.'+(input.compatibility??0):''):'',input.enhancement].filter(Boolean).join(' '),
       join(resolution(input),unit(input.fps,'fps')),
       join(codecName,bitDepth(input.bits),[input.gamut,input.transfer].filter(Boolean).join(' ')) ],
-    [ [output.format,output.gamut].filter(Boolean).join(' '),
+    [ [output.format?text(output.format):'',output.gamut].filter(Boolean).join(' '),
       join(resolution(output),unit(output.hz,'Hz')),
       join(output.connector,output.tunnel,output.linkFormat,bitDepth(output.linkBits),
         output.linkFormat?'':output.scanout?.replace(' / ',' \u00b7 ')) ]
@@ -352,7 +352,7 @@ function startStudio() {
   const ownerBusy=e=>['owner-busy','owner-timeout'].includes(e.message);
   const option=(v,l,s=false,d=false)=>'<option value="'+esc(v)+'"'+(s?' selected':'')+(d?' disabled':'')+'>'+esc(l)+'</option>';
   const byId=id=>catalogue.profiles.find(p=>equalId(p.id,id)), circuit=k=>catalogue.circuits.find(c=>c.key===k);
-  const circuitLabel=c=>c?.label??'No active circuit';
+  const circuitLabel=c=>t(c?.label??'No active circuit');
   let noticeTimer=0,lastNotice='',noticeAt=0;
   function notice(message,bad=false){
     const signature=String(bad)+message,now=performance.now();
@@ -1922,7 +1922,7 @@ function startStudio() {
     put('onscreen-input-label',nativeText(41654,'Input'));
     put('onscreen-output-label',nativeText(40879,'Output'));
     const video=state.videoInfo,status=state.player?.playing?'Waiting for Kodi\u2026':'Nothing playing';
-    const details=video?.input&&video?.output?studioSignalLabels(video,languageTag):[[t(status),'',''],['\u2014','','']];
+    const details=video?.input&&video?.output?studioSignalLabels(video,languageTag,t):[[t(status),'',''],['\u2014','','']];
     for(const [index,side] of ['input','output'].entries()){
       ['format','mode','detail'].forEach((field,position)=>put(`onscreen-${side}-${field}`,details[index][position]));
     }
@@ -2549,9 +2549,9 @@ function startStudio() {
     const item=localizedSetting(stored);
     if(settingPopover.matches(':popover-open')){const same=infoTrigger===trigger;closeSettingInfo();if(same)return;}
     infoTrigger=trigger;
-    const notes=[...new Set([settingHelp(item),item.applicability,item.reason&&playbackSettingsError(item.reason)].filter(Boolean))];
+    const notes=[...new Set([settingHelp(item),item.applicability,item.reason&&playbackSettingsError(item.reason)].filter(Boolean).map(t))];
     const unavailable=settingUnavailable(item);
-    $('setting-info-title').textContent=playbackSettingLabel(item);
+    $('setting-info-title').textContent=t(playbackSettingLabel(item));
     $('setting-info-body').innerHTML=notes.map(n=>'<p>'+esc(n)+'</p>').join('')+(unavailable.length?'<ul>'+unavailable.map(o=>'<li><strong>'+esc(o.label)+'</strong> — '+esc(playbackSettingsError(o.reason))+'</li>').join('')+'</ul>':'');
     const anchor=trigger.getBoundingClientRect();settingPopover.style.left='12px';settingPopover.style.top='12px';settingPopover.showPopover();
     const box=settingPopover.getBoundingClientRect();
@@ -2578,19 +2578,19 @@ function startStudio() {
       return '<span class="muted">Unavailable</span>';
     }
     function settingRow(item){
-      const defaultLabel=playbackDefaultLabel(item),label=playbackSettingLabel(item);
+      const defaultLabel=playbackDefaultLabel(item),label=t(playbackSettingLabel(item));
       const selected=item.options?.find(o=>same(o.value,item.value)),key=selected&&Object.hasOwn(selected,'circuit')?selected.circuit:(item.family&&state.defaults?.[item.family]);
       const profileName=assignedProfileLabel(catalogue,key);
-      const assignment=item.family?'<div class="profile-assignment"><span>'+esc(profileName==='Not supported'?profileName:'Default: '+profileName)+'</span></div>':'';
+      const assignment=item.family?'<div class="profile-assignment"><span>'+esc(profileName==='Not supported'?t(profileName):t('Default')+': '+profileName)+'</span></div>':'';
       const reason=selected?.enabled===false&&selected.reason||(!['live-edit-active','playback-switch-pending'].includes(item.reason)?item.reason:'');
       const info='<button type="button" class="setting-info-trigger'+(reason?' is-unavailable':'')+'" data-setting-info="'+esc(item.id)+'" aria-label="Information about '+esc(label)+(reason?'. Unavailable: '+esc(playbackSettingsError(reason)):'')+'"'+(reason?' title="'+esc(playbackSettingsError(reason))+'"':'')+' aria-haspopup="dialog" aria-controls="setting-info-popover" aria-expanded="false"><span aria-hidden="true">i</span></button>';
-      return '<div class="setting-row"'+(item.family?' data-family="'+esc(item.family)+'"':'')+'><div><div class="setting-title"><label for="setting-'+esc(item.id)+'"><strong>'+esc(label)+'</strong></label>'+info+'</div>'+(defaultLabel&&!item.family?'<small class="setting-scope">Default: '+esc(defaultLabel)+'</small>':'')+'</div><div class="setting-control'+(reason?' is-unavailable':'')+'">'+control(item)+'</div>'+assignment+'</div>';
+      return '<div class="setting-row"'+(item.family?' data-family="'+esc(item.family)+'"':'')+'><div><div class="setting-title"><label for="setting-'+esc(item.id)+'"><strong>'+esc(label)+'</strong></label>'+info+'</div>'+(defaultLabel&&!item.family?'<small class="setting-scope">'+esc(t('Default'))+': '+esc(t(defaultLabel))+'</small>':'')+'</div><div class="setting-control'+(reason?' is-unavailable':'')+'">'+control(item)+'</div>'+assignment+'</div>';
     }
     const columns=[[],[]];
     for(const [index,g] of (playbackSettings.groups||[]).entries()){
       const items=(g.items||[]).filter(i=>i.visible!==false).map(localizedSetting);
       if(!items.length)continue;
-      columns[index%2].push('<details class="panel settings-group" data-group="'+esc(g.key)+'"'+((first?['dolby','defaults','upscaling'].includes(g.key):open.has(g.key))?' open':'')+'><summary>'+esc(t(g.label))+'</summary>'+(g.key==='defaults'?'<p class="muted settings-group-note">Default circuits apply to the next playback. Assign profiles in Circuit Profiles.</p><div class="setting-columns"><span>Source</span><span>Default circuit</span><span>Processing profile</span></div>':'')+items.map(settingRow).join('')+'</details>');
+      columns[index%2].push('<details class="panel settings-group" data-group="'+esc(g.key)+'"'+((first?['dolby','defaults','upscaling'].includes(g.key):open.has(g.key))?' open':'')+'><summary>'+esc(t(g.label))+'</summary>'+(g.key==='defaults'?'<p class="muted settings-group-note">'+esc(t('Default circuits apply to the next playback. Assign profiles in Circuit Profiles.'))+'</p><div class="setting-columns">'+['Source','Default circuit','Processing profile'].map(label=>'<span>'+esc(t(label))+'</span>').join('')+'</div>':'')+items.map(settingRow).join('')+'</details>');
     }
     const stacks=columns.filter(column=>column.length).map(column=>'<div class="settings-stack">'+column.join('')+'</div>');
     root.innerHTML=stacks.join('')||'<div class="panel"><p class="muted">No playback settings are available.</p></div>';
@@ -2656,8 +2656,8 @@ function startStudio() {
     const mark=value=>'<span class="display-symbol '+(value===true?'good':value===false?'bad':'muted')+
       '" aria-hidden="true">'+(value===true?'✓':value===false?'×':'—')+'</span>';
     const formats=[['TV-led Dolby Vision',d.tvLed],['Dolby Vision LLDV',d.lldv],['HDR10',d.hdr10],['HDR10+',d.hdr10Plus],['HLG',d.hlg]];
-    const capabilities=formats.map(([label,value])=>'<li class="display-capability">'+mark(value)+'<span>'+label+
-      '</span><span class="muted">'+(value===true?'Supported':value===false?'Unsupported':'Unknown')+'</span></li>');
+    const capabilities=formats.map(([label,value])=>'<li class="display-capability">'+mark(value)+'<span>'+esc(t(label))+
+      '</span><span class="muted">'+esc(t(value===true?'Supported':value===false?'Unsupported':'Unknown'))+'</span></li>');
     const rgb=d.reportedPrimaries||d.edidChromaticity,white=d.edidChromaticity?.slice(6,8);
     const pairs=[rgb?.slice(0,2),rgb?.slice(2,4),rgb?.slice(4,6),white];
     const valid=pair=>pair?.length===2&&pair.every(value=>Number.isFinite(value)&&value>0&&value<=1);
@@ -2671,26 +2671,26 @@ function startStudio() {
       const available=f.status==='available';
       const reason=available?(f.id===0?'Chooses a compatible format':f.native?'Native':''):
         (Object.hasOwn(displayReasons,f.reason)?displayReasons[f.reason]:'Reason unavailable');
-      const details=[reason,f.forced?'Forced':null,f.experimental?'Experimental':null].filter(Boolean).join(' · ');
+      const details=[reason,f.forced?'Forced':null,f.experimental?'Experimental':null].filter(Boolean).map(t).join(' · ');
       return '<tr><td>'+esc(f.label)+'</td><td class="muted">'+esc(details)+'</td><td class="display-format-status">'+mark(available)+
         ' <span class="status-word '+(available?'good':'muted')+'">'+
-        (f.active?'Active':available?'Available':'Unavailable')+'</span></td></tr>';
+        esc(t(f.active?'Active':available?'Available':'Unavailable'))+'</span></td></tr>';
     });
     $('display-data').innerHTML='<div class="display-heading"><h2>'+esc(d.model||'Detected display')+'</h2>'+
       (identity?'<p class="muted">'+esc(identity)+'</p>':'')+'</div>'+
       '<div class="display-columns"><div class="panel display-panel">'+
-      '<section class="display-section"><h3>Formats advertised by the TV</h3><ul class="display-capabilities">'+capabilities.join('')+'</ul></section>'+
+      '<section class="display-section"><h3>'+esc(t('Formats advertised by the TV'))+'</h3><ul class="display-capabilities">'+capabilities.join('')+'</ul></section>'+
       '<section class="display-section"><h3>EDID chromaticity</h3><p class="muted">'+
       (d.reportedPrimaries?'Dolby Vision primaries · Base EDID white point':'Base EDID')+
       '</p><div class="display-colour-grid">'+colourRows.join('')+'</div></section>'+
       '<section class="display-section"><h3>LLDV luminance</h3><dl class="display-levels">'+
       field('Peak',graphNits(d.peak))+field('Black level',blackNits(d.black))+'</dl></section></div>'+
-      '<section class="panel display-panel"><h3>LLDV output compatibility</h3>'+
+      '<section class="panel display-panel"><h3>'+esc(t('LLDV output compatibility'))+'</h3>'+
       (!d.available&&Object.hasOwn(displayReasons,d.reason)?'<p class="muted">'+displayReasons[d.reason]+'</p>':'')+
-      (rows.length?'<table class="display-formats"><thead><tr><th scope="col">HDMI format</th><th scope="col">Details</th>'+
-        '<th scope="col"><span class="display-format-status"><span class="status-word">Status</span></span></th></tr></thead><tbody>'+
-        rows.join('')+'</tbody></table>':'<p class="muted">LLDV output compatibility is unavailable.</p>')+
-      (d.tvLed===true?'<p class="muted display-advice">Master Reference is recommended for TV-led Dolby Vision.</p>':'')+'</section></div>';
+      (rows.length?'<table class="display-formats"><thead><tr><th scope="col">'+esc(t('HDMI format'))+'</th><th scope="col">'+esc(t('Details'))+'</th>'+
+        '<th scope="col"><span class="display-format-status"><span class="status-word">'+esc(t('Status'))+'</span></span></th></tr></thead><tbody>'+
+        rows.join('')+'</tbody></table>':'<p class="muted">'+esc(t('LLDV output compatibility is unavailable.'))+'</p>')+
+      (d.tvLed===true?'<p class="muted display-advice">'+esc(t('Master Reference is recommended for TV-led Dolby Vision.'))+'</p>':'')+'</section></div>';
   }
   async function loadBuildInfo(){
     $('build-name').textContent='';

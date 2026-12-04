@@ -19,6 +19,31 @@ const studioFrenchAdjustments = {
 for(const locale of ['fr_fr','fr_ca'])
   Object.assign(studioTranslations[locale] ??= {}, studioFrenchAdjustments);
 
+Object.assign(studioTranslations.hu_hu ??= {}, {
+  'Playback':'Lejátszás', 'Playback Settings':'Lejátszási beállítások',
+  'Circuit':'Útvonal', 'Circuit Profiles':'Útvonalprofilok',
+  'Default circuit':'Alapértelmezett útvonal', 'Processing profile':'Feldolgozási profil',
+  'Choose how processing profiles are assigned to each circuit.':'Válaszd ki, hogyan legyenek hozzárendelve a feldolgozási profilok az egyes útvonalakhoz.',
+  'Default circuits apply to the next playback. Assign profiles in Circuit Profiles.':'Az alapértelmezett útvonalak a következő lejátszásra érvényesek. A profilokat az Útvonalprofilok menüben rendelheted hozzá.',
+  'Profile and playback routes differ.':'A profil útvonala eltér a lejátszás útvonalától.',
+  'This preset requires a compatible conversion circuit.':'Ehhez az előbeállításhoz kompatibilis konverziós útvonal szükséges.',
+  'Dolby Vision TV-Led':'Dolby Vision TV-led', 'TV-led Dolby Vision':'Dolby Vision TV-led',
+  'Dolby Vision LLDV':'Dolby Vision Player-Led (LLDV)',
+  'LLDV output compatibility':'LLDV-kimenet kompatibilitása',
+  'LLDV output compatibility is unavailable.':'Az LLDV-kimenet kompatibilitása nem érhető el.',
+  'Formats advertised by the TV':'A TV által jelzett formátumok',
+  'Supported':'Támogatott', 'Unsupported':'Nem támogatott', 'Unknown':'Ismeretlen',
+  'Active':'Aktív', 'Native':'Natív', 'Forced':'Kényszerített', 'Experimental':'Kísérleti',
+  'Details':'Részletek', 'Status':'Állapot',
+  'Change HDMI format?':'Módosítod a HDMI formátumot?',
+  'LLDV output format':'LLDV-kimeneti formátum',
+  'Master Reference is recommended for TV-led Dolby Vision.':'TV-led Dolby Vision esetén a Master Reference mód ajánlott.',
+  'Peak brightness':'Csúcsfényesség',
+  'Files with both Dolby Vision and HDR10+':'Dolby Visiont és HDR10+-t is tartalmazó fájlok',
+  'Choose which format to use when a file contains both.':'Válaszd ki a formátumot, ha a fájl mindkettőt tartalmazza.',
+  'Target peak luminance in nits for the custom HDR10 output conversion (50–10,000 nits).':'Az egyéni HDR10-kimeneti konverzió célértéke nitben megadva (50–10 000 nit).'
+});
+
 const studioProfileLabels = ["Live Edit available", "Live Edit unavailable", "Live Edit active", "Mapped nits", "Curve out", "BT.2408 Direct Mapping", "BT.2446 A Inverse", "SDR Output Gamma", "Gamma Correction"];
 for(const [locales,labels] of [
   [["fr_fr", "fr_ca"], ["Édition possible", "Édition en direct indisponible", "Édition en direct active", "Nits après conversion", "Sortie calculée", "BT.2408 conversion directe", "BT.2446 A inverse", "Gamma de sortie SDR", "Correction gamma"]],
