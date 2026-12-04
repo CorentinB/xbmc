@@ -83,25 +83,7 @@ std::unique_ptr<TiXmlElement> CGUIDialogSelect::Prepare(
 bool CGUIDialogSelect::OnAction(const CAction& action)
 {
 #ifdef HAVE_DVBRIDGE
-  if (action.GetID() != ACTION_MOVE_RIGHT)
-    m_pendingCurveRow = -1;
-  // Keep the Left shortcut for upscalers. With profiles disabled, Right
-  // follows the remaining two tabs.
-  if (m_cb1OtherItems && GetProperty("CB1.PlaybackModes").asBoolean())
-  {
-    const bool goToUpscalers = !m_cb1ShowingUpscalers && action.GetID() == ACTION_MOVE_RIGHT &&
-                               !DVBRIDGE::ProcessingTweaksEnabled();
-    if (action.GetID() == ACTION_MOVE_LEFT ||
-        (m_cb1ShowingUpscalers && action.GetID() == ACTION_MOVE_RIGHT) || goToUpscalers)
-    {
-      SwitchPlaybackPage(action.GetID() == ACTION_MOVE_LEFT || goToUpscalers);
-      return true;
-    }
-  }
-  if (!m_cb1ShowingUpscalers && NavigatePlaybackModes(action.GetID()))
-    return true;
-  if (m_cb1OtherItems && GetProperty("CB1.PlaybackModes").asBoolean() &&
-      action.GetID() == ACTION_MOVE_RIGHT)
+  if (NavigatePlaybackModes(action.GetID()))
     return true;
   if (action.GetID() == ACTION_PLAYER_PROCESS_INFO)
   {
@@ -118,31 +100,37 @@ bool CGUIDialogSelect::OnAction(const CAction& action)
 }
 
 #ifdef HAVE_DVBRIDGE
+bool CGUIDialogSelect::CanSwitchPlaybackProfiles() const
+{
+  if (!DVBRIDGE::ProcessingTweaksEnabled())
+    return false;
+  if (GetProperty("CB1.PlaybackCurves").asBoolean())
+    return true;
+  const auto* circuits = m_cb1ShowingUpscalers ? m_cb1OtherItems.get() : m_vecList.get();
+  const int row = m_cb1ShowingUpscalers ? m_cb1OtherFocus : m_viewControl.GetSelectedItem();
+  return circuits && row >= 0 && row < circuits->Size() &&
+      circuits->Get(row)->GetProperty("CB1.HasCurves").asBoolean();
+}
+
 bool CGUIDialogSelect::NavigatePlaybackModes(int action)
 {
-  if (!GetProperty("CB1.PlaybackModes").asBoolean() ||
-      (action != ACTION_MOVE_RIGHT && action != ACTION_MOVE_LEFT && action != ACTION_NAV_BACK))
+  if (!GetProperty("CB1.PlaybackModes").asBoolean())
     return false;
-
-  const int row = m_viewControl.GetSelectedItem();
-  const bool hasCurves = row >= 0 && row < m_vecList->Size() &&
-      m_vecList->Get(row)->GetProperty("CB1.HasCurves").asBoolean();
-  const bool inCurves = GetProperty("CB1.PlaybackCurves").asBoolean();
-  if (!inCurves && !DVBRIDGE::ProcessingTweaksEnabled())
+  using namespace CB1::ToneCurves;
+  using enum QuickSwitchPage;
+  const bool inProfiles = GetProperty("CB1.PlaybackCurves").asBoolean();
+  const auto page = inProfiles ? Curves : m_cb1ShowingUpscalers ? Upscalers : Circuits;
+  const auto next = QuickSwitchNavigation(page, CanSwitchPlaybackProfiles(),
+      HasPlaybackUpscalers() || GetProperty("CB1.SwitchHasUpscalers").asBoolean(), action);
+  if (next == None)
     return false;
-  if (!inCurves && action == ACTION_MOVE_RIGHT && !hasCurves && m_playbackRefresh &&
-      row >= 0 && row < m_vecList->Size() &&
-      m_vecList->Get(row)->GetProperty("CB1.CurvesPending").asBoolean())
+  if (!inProfiles && (next == Circuits || next == Upscalers))
   {
-    m_pendingCurveRow = row;
+    SwitchPlaybackPage(next == Upscalers);
     return true;
   }
-  m_pendingCurveRow = -1;
-  m_playbackPage = CB1::ToneCurves::QuickSwitchNavigation(inCurves, hasCurves, action);
-  if (m_playbackPage == CB1::ToneCurves::QuickSwitchPage::None)
-    return false;
-
-  m_playbackFocus = row;
+  m_playbackPage = next;
+  m_playbackFocus = m_cb1ShowingUpscalers ? m_cb1OtherFocus : m_viewControl.GetSelectedItem();
   m_bConfirmed = false;
   Close(true);
   return true;
@@ -151,29 +139,23 @@ bool CGUIDialogSelect::NavigatePlaybackModes(int action)
 void CGUIDialogSelect::FrameMove()
 {
   CGUIDialogBoxBase::FrameMove();
-  if (m_cb1ShowingUpscalers || m_bConfirmed || m_vecList->IsEmpty())
+  if (m_bConfirmed || m_vecList->IsEmpty())
     return;
-  if (GetProperty("CB1.PlaybackCurves").asBoolean() && !DVBRIDGE::ProcessingTweaksEnabled())
-  {
-    NavigatePlaybackModes(ACTION_MOVE_LEFT);
-    return;
-  }
-  if (m_playbackRefresh && m_playbackRefresh(*m_vecList))
+  if (!m_cb1ShowingUpscalers && m_playbackRefresh && m_playbackRefresh(*m_vecList))
     m_playbackRefresh = {};
-  if (m_vecList->IsEmpty())
-    return;
-  if (m_pendingCurveRow >= 0)
+  if (GetProperty("CB1.PlaybackModes").asBoolean())
   {
-    const int focused = m_viewControl.GetSelectedItem();
-    if (focused == m_pendingCurveRow && focused < m_vecList->Size() &&
-        m_vecList->Get(focused)->GetProperty("CB1.HasCurves").asBoolean())
+    const bool profiles = CanSwitchPlaybackProfiles();
+    if (GetProperty("CB1.PlaybackCurves").asBoolean() && !profiles)
     {
-      NavigatePlaybackModes(ACTION_MOVE_RIGHT);
+      NavigatePlaybackModes(ACTION_NAV_BACK);
       return;
     }
-    if (focused != m_pendingCurveRow || !m_playbackRefresh)
-      m_pendingCurveRow = -1;
+    if (GetProperty("CB1.SwitchProfiles").asBoolean() != profiles)
+      SetProperty("CB1.SwitchProfiles", profiles);
   }
+  if (m_cb1ShowingUpscalers || m_vecList->IsEmpty())
+    return;
   if (!m_playbackReceipt)
     return;
   const int received = m_playbackReceipt();
@@ -405,7 +387,9 @@ void CGUIDialogSelect::Reset()
   m_playbackFocus = m_activePlaybackRow = -1;
   m_playbackReceipt = {};
   m_playbackRefresh = {};
-  m_pendingCurveRow = -1;
+  m_openOnPlaybackUpscalers = false;
+  SetProperty("CB1.SwitchProfiles", CVariant{});
+  SetProperty("CB1.SwitchHasUpscalers", CVariant{});
 #endif
   m_bButtonEnabled = false;
   m_bButtonPressed = false;
@@ -727,6 +711,10 @@ void CGUIDialogSelect::OnInitWindow()
   else
 #endif
     m_viewControl.SetSelectedItem(std::max(GetSelectedItem(), 0));
+#ifdef HAVE_DVBRIDGE
+  if (m_openOnPlaybackUpscalers)
+    SwitchPlaybackPage(true);
+#endif
 }
 
 void CGUIDialogSelect::OnDeinitWindow(int nextWindowID)

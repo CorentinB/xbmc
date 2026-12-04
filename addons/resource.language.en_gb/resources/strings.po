@@ -29056,3 +29056,12 @@ msgstr ""
 msgctxt "#41357"
 msgid "Folder upscaler"
 msgstr ""
+
+# CB1 player settings categories
+msgctxt "#43800"
+msgid "CB1 Playback"
+msgstr ""
+
+msgctxt "#43801"
+msgid "CB1 Profiles & Studio"
+msgstr ""

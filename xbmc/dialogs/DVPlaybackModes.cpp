@@ -302,7 +302,8 @@ int ProfileFailureLabel(std::string_view reason)
 void ClearQuickSwitchProperties(CGUIDialogSelect& dialog)
 {
   for (const char* property : {"CB1.PlaybackModes", "CB1.PlaybackCurves", "CB1.SwitchInput",
-                               "CB1.SwitchOutput", "CB1.SwitchCircuit"})
+                               "CB1.SwitchOutput", "CB1.SwitchCircuit", "CB1.SwitchProfiles",
+                               "CB1.SwitchHasUpscalers"})
     dialog.SetProperty(property, CVariant{});
   dialog.SetProperty("CB1.SwitchTabs", CVariant{});
   dialog.SetProperty("CB1.SwitchUpscalers", CVariant{});
@@ -798,8 +799,8 @@ void ShowCircuitProfiles()
 }
 
 template<typename Apply, typename Availability>
-bool ShowCurveChoices(CGUIDialogSelect& dialog, CurveCircuit circuit, const std::string& title,
-                     uint64_t generation, Availability availability, Apply apply)
+CB1::ToneCurves::QuickSwitchPage ShowCurveChoices(CGUIDialogSelect& dialog, CurveCircuit circuit, const std::string& title,
+                     uint64_t generation, bool upscalers, Availability availability, Apply apply)
 {
   using namespace CB1::ToneCurves;
   auto& cache = CServiceBroker::GetDataCacheCore();
@@ -818,13 +819,15 @@ bool ShowCurveChoices(CGUIDialogSelect& dialog, CurveCircuit circuit, const std:
     if (!ValidTarget(route, target.peak))
     {
       NotifyCurveSwitchFailure();
-      return false;
+      return QuickSwitchPage::None;
     }
     dialog.Reset();
     dialog.SetUseDetails(true);
     dialog.SetHeading(strings.Get(40876));
     dialog.SetProperty("CB1.PlaybackModes", true);
-    dialog.SetProperty("CB1.SwitchTabs", true);
+    dialog.SetProperty("CB1.SwitchTabs", upscalers);
+    dialog.SetProperty("CB1.SwitchHasUpscalers", upscalers);
+    dialog.SetProperty("CB1.SwitchProfiles", true);
     dialog.SetProperty("CB1.PlaybackCurves", true);
     dialog.SetProperty("CB1.SwitchCircuit", title);
     const auto [adaptiveAvailable,customAvailable] = availability();
@@ -867,13 +870,13 @@ bool ShowCurveChoices(CGUIDialogSelect& dialog, CurveCircuit circuit, const std:
     dialog.Open();
     dialog.SetPlaybackReceipt({});
     ClearQuickSwitchProperties(dialog);
-    if (dialog.PlaybackPageRequested() == QuickSwitchPage::Circuits)
-      return true;
+    if (const auto next = dialog.PlaybackPageRequested(); next != QuickSwitchPage::None)
+      return next;
     if (!dialog.IsConfirmed())
-      return false;
+      return QuickSwitchPage::None;
     const int row = dialog.GetSelectedItem();
     if (row < 0 || row >= static_cast<int>(rows.size()))
-      return false;
+      return QuickSwitchPage::None;
     if (circuit == CurveCircuit::DvToLldv || circuit == CurveCircuit::DvToHdr10Calibrated)
     {
       const bool current = circuit == CurveCircuit::DvToLldv &&
@@ -895,7 +898,7 @@ bool ShowCurveChoices(CGUIDialogSelect& dialog, CurveCircuit circuit, const std:
     focus = row;
   }
   NotifyCurveSwitchFailure();
-  return false;
+  return QuickSwitchPage::None;
 }
 bool CurveOutputAvailable(bool hdr)
 {
@@ -1446,6 +1449,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
   auto& cache = CServiceBroker::GetDataCacheCore();
   const uint64_t generation = cache.GetVideoProcessingGeneration();
   int circuitFocus = -1;
+  auto startPage = QuickSwitchPage::Circuits;
   while (true)
   {
     auto preferences=DVBRIDGE::FrameOutputSettings(hdr10PlusSource);
@@ -1571,8 +1575,6 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
            presented.output.sdrExpanded &&
                (presented.outputType==VideoOutputType::DolbyVision ? 2 : 1)==choice.output :
            option.value == current);
-      if (!settingsMenu && curveAvailable && option.label2 == pendingReason)
-        item.SetProperty("CB1.CurvesPending", true);
       if (!settingsMenu && !disabled)
       {
         if (curveAvailable)
@@ -1582,8 +1584,6 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
           const bool known = CB1::ToneCurves::ValidTarget(
               CB1::ToneCurves::Describe(*circuit)->route, target);
           item.SetProperty("CB1.HasCurves", known);
-          item.SetProperty("CB1.CurvesPending", !known && option.value == current &&
-                                               *circuit == CurveCircuit::DvToHdr10);
           if (!known)
             item.SetLabel2(strings.Get(42634));
         }
@@ -1705,11 +1705,13 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       };
       FillPlaybackUpscalers(*dialog, *player, video, selectUpscaler);
     }
+    dialog->OpenOnPlaybackUpscalers(startPage == QuickSwitchPage::Upscalers);
     dialog->Open();
+    const bool hasUpscalers = dialog->HasPlaybackUpscalers();
     const bool upscalePage = dialog->IsPlaybackUpscalerPage();
     dialog->SetPlaybackRefresh({});
     ClearQuickSwitchProperties(*dialog);
-    if (!settingsMenu && upscalePage)
+    if (!settingsMenu && upscalePage && dialog->PlaybackPageRequested() != QuickSwitchPage::Curves)
       return true;
     const auto navigation = dialog->PlaybackPageRequested();
     if (!dialog->IsConfirmed() && navigation != QuickSwitchPage::Curves)
@@ -1892,14 +1894,15 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
     }
     if (!circuit)
       return true;
-    if (!ShowCurveChoices(*dialog, *circuit, strings.Get(choice.label), generation,
+    startPage = ShowCurveChoices(*dialog, *circuit, strings.Get(choice.label), generation, hasUpscalers,
                          [&] { updateOptions(); return std::pair{adaptiveAvailable(*circuit),CurveCircuitAvailable(*circuit)}; },
                          [&](CurveReference curve) {
                            if (applyChoice(curve))
                              return true;
                            if (!cancelled) NotifyCurveSwitchFailure(failureLabel);
                            return false;
-                         }))
+                         });
+    if (startPage == QuickSwitchPage::None)
       return true;
     circuitFocus = selected;
   }
@@ -2927,7 +2930,7 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
   const bool activeLldv=playing && (!active || active->output==DVBRIDGE::OutputMode::PlayerLed);
   StudioJson groups=StudioJson::array();
   const std::pair<const char*,const char*> definitions[]={
-      {"dolby","Dolby Vision"},{"defaults","Default playback"},{"targets","Display targets and conversions"},
+      {"dolby","Dolby Vision"},{"defaults","Default playback"},{"targets","Default conversion"},
       {"upscaling","Upscalers"},{"video","Video and subtitles"},{"general","Behavior and diagnostics"}};
   for (const auto& [key,label]:definitions)
   {

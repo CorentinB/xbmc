@@ -60,6 +60,8 @@ public:
                             const std::string& output,
                             std::function<void(int)> selectUpscaler);
   bool IsPlaybackUpscalerPage() const { return m_cb1ShowingUpscalers; }
+  bool HasPlaybackUpscalers() const { return m_cb1ShowingUpscalers || m_cb1OtherItems != nullptr; }
+  void OpenOnPlaybackUpscalers(bool open) { m_openOnPlaybackUpscalers = open; }
 #endif
 
 #ifdef HAVE_DVBRIDGE
@@ -106,7 +108,8 @@ private:
   CB1::ToneCurves::QuickSwitchPage m_playbackPage{CB1::ToneCurves::QuickSwitchPage::None};
   int m_playbackFocus{-1};
   int m_activePlaybackRow{-1};
-  int m_pendingCurveRow{-1};
+  bool m_openOnPlaybackUpscalers{false};
+  bool CanSwitchPlaybackProfiles() const;
   std::function<int()> m_playbackReceipt;
   std::function<bool(CFileItemList&)> m_playbackRefresh;
   void SwitchPlaybackPage(bool upscalers);
