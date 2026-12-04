@@ -36,8 +36,15 @@
 #include "settings/SettingAddon.h"
 #include "settings/SettingControl.h"
 #ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/CB1LegacyCircuits.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "settings/SettingConditions.h"
 #include "dialogs/DVPlaybackModes.h"
+#ifdef HAS_WEB_SERVER
+#include "network/Network.h"
+#include "network/NetworkServices.h"
+#endif
 #endif
 #include "settings/SettingDateTime.h"
 #include "settings/SettingPath.h"
@@ -184,6 +191,11 @@ bool GetIntegerOptions(const SettingConstPtr& setting,
       setting->GetId()=="dvbridge.hdr10source" || setting->GetId()=="dvbridge.hdr10plussource" ||
       setting->GetId()=="dvbridge.hlgsource" || setting->GetId()=="dvbridge.sdrsource")
     CSettingConditions::DVOutputOptions(setting,options);
+  if ((setting->GetId()=="dvbridge.outputmode" || setting->GetId()=="dvbridge.hdr10source") &&
+      !CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool("dvbridge.legacycircuits"))
+    std::erase_if(options,[&](const auto& option) {
+      return CB1::IsLegacyCircuit(setting->GetId(),option.value);
+    });
 #endif
   switch (pSettingInt->GetOptionsSort())
   {
@@ -363,6 +375,14 @@ CGUIControlRadioButtonSetting::~CGUIControlRadioButtonSetting() = default;
 
 bool CGUIControlRadioButtonSetting::OnClick()
 {
+#if defined(HAVE_DVBRIDGE) && defined(HAS_WEB_SERVER)
+  if (m_pSetting->GetId() == "dvbridge.studio" &&
+      !std::static_pointer_cast<CSettingBool>(m_pSetting)->GetValue())
+  {
+    SetValid(CServiceBroker::GetNetwork().GetServices().ActivateStudio());
+    return IsValid();
+  }
+#endif
   SetValid(std::static_pointer_cast<CSettingBool>(m_pSetting)
                ->SetValue(!std::static_pointer_cast<CSettingBool>(m_pSetting)->GetValue()));
   return IsValid();
@@ -1141,6 +1161,10 @@ void CGUIControlButtonSetting::Update(bool fromControl, bool updateDisplayOnly)
             strText=CDVPlaybackModes::LldvPreferenceLabel();
           else if (m_pSetting->GetId()=="dvbridge.sdrgamut")
             strText=CDVPlaybackModes::SDRGamutLabel();
+#ifdef HAS_WEB_SERVER
+          else if (m_pSetting->GetId()=="dvbridge.studiourl")
+            strText=CServiceBroker::GetNetwork().GetServices().StudioConnectionLabel();
+#endif
           else
 #endif
             strText = m_pButton->GetLabel2();

@@ -1102,7 +1102,11 @@ bool CVideoPlayerVideo::HandleDVPlaybackFailure(const VideoPicture* picture)
       !authoredDV && picture->hdrType==StreamHdrType::HDR_TYPE_HLG);
   if (authoredDV ? preferences.output==DVBRIDGE::OutputMode::Disabled :
       preferences.hdr10Source==DVBRIDGE::HDR10SourceMode::Native) return false;
+#if defined(HAS_GLES)
+  const auto reason = window->ConsumeDVPlaybackFailure(picture->doviSourceBinding,preferences.revision);
+#else
   const auto reason = window->ConsumeDVPlaybackFailure(picture->doviSourceBinding);
+#endif
   if (reason == DVBRIDGE::OutputReason::None) return false;
   int detail = CDVPlaybackInfo::ReasonLabel(reason);
   if (authoredDV && reason == DVBRIDGE::OutputReason::SourceIneligible && !picture->doviMetadata.Size())

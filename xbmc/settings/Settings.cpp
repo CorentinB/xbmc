@@ -12,6 +12,7 @@
 #endif
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/UpscalerSettings.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "cores/VideoPlayer/VideoRenderers/UpscalerPlaybackSelection.h"
 #include "dialogs/DVPlaybackModes.h"
 #include "resources/LocalizeStrings.h"
@@ -225,6 +226,7 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
   std::unique_ptr<TiXmlElement> migrated;
   bool hasHDR10PlusPreference = false;
   bool hasSDRPreference = false;
+  bool hasProcessingPreference=false,legacyProcessing=false;
   for (const auto* setting = root->FirstChildElement("setting"); setting;
        setting = setting->NextSiblingElement("setting"))
   {
@@ -232,6 +234,10 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
     if (!id) continue;
     hasHDR10PlusPreference |= std::string_view(id) == "dvbridge.hdr10plussource";
     hasSDRPreference |= std::string_view(id) == "dvbridge.sdrpreset";
+    hasProcessingPreference |= std::string_view(id)=="dvbridge.processingtweaks";
+    legacyProcessing |= std::string_view(id).starts_with("dvbridge.") ||
+        std::string_view(id)=="videoplayer.upscaler1080pandabove" ||
+        std::string_view(id)=="videoplayer.upscalerbelow1080p";
   }
   for (const auto* setting = root->FirstChildElement("setting"); setting;
        setting = setting->NextSiblingElement("setting"))
@@ -241,7 +247,12 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
     if (!id || !value) continue;
     const bool legacyHDR10Plus = std::string_view(id) == "dvbridge.hdr10source" &&
                                std::string_view(value) == "3";
-    const auto legacy = legacyHDR10Plus ? std::optional<int>{0} :
+    const bool retiredHDR10 = std::string_view(id) == "dvbridge.hdr10source" &&
+                              std::string_view(value) == "7";
+    const bool retiredSDRExpansion = std::string_view(id) == "dvbridge.sdrsource" &&
+                                     std::string_view(value) == "1";
+    const auto legacy = legacyHDR10Plus || retiredHDR10 ? std::optional<int>{0} :
+        retiredSDRExpansion ? std::optional<int>{7} :
             std::string_view(id) == "dvbridge.outputmode" &&
             // The SDR preset first shipped alongside the reuse of value 6.
             (std::string_view(value) == "3" || (!hasSDRPreference && std::string_view(value) == "6")) ?
@@ -294,6 +305,14 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
       copy->SetAttribute("id",entry.second);copy->RemoveAttribute("default");
       migrated->LinkEndChild(copy);
     }
+  }
+  if (!hasProcessingPreference && legacyProcessing)
+  {
+    if (!migrated) migrated.reset(root->Clone()->ToElement());
+    auto* setting=new TiXmlElement("setting");
+    setting->SetAttribute("id","dvbridge.processingtweaks");
+    setting->LinkEndChild(new TiXmlText("true"));
+    migrated->LinkEndChild(setting);
   }
   if (migrated) root = migrated.get();
 #endif
@@ -796,8 +815,10 @@ void CSettings::InitializeISettingCallbacks()
   GetSettingsManager()->RegisterCallback(&upscalerPreferences,
       {KODI::VIDEO::UPSCALER::AT_LEAST_1080P, KODI::VIDEO::UPSCALER::BELOW_1080P});
   GetSettingsManager()->RegisterCallback(&CDVPlaybackModes::GetInstance(),
-      {"dvbridge.configureprofile","dvbridge.expertblack","dvbridge.expertblackcustom",
-       "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut", "dvbridge.resetsettings"});
+      {"dvbridge.processingtweaks","dvbridge.configureprofile","dvbridge.expertblack","dvbridge.expertblackcustom",
+       "dvbridge.legacycircuits", "dvbridge.outputmode", "dvbridge.hdr10source",
+       "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut",
+       "dvbridge.circuitprofiles", "dvbridge.resetsettings"});
 #endif
   // register any ISettingCallback implementations
   GetSettingsManager()->RegisterCallback(

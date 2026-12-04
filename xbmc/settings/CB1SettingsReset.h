@@ -13,6 +13,10 @@ constexpr bool IsResettableSetting(std::string_view id, SettingType type)
   if (type == SettingType::Action)
     return false;
 
+  // Remote access is a separate opt-in and not a playback preference.
+  if (id=="dvbridge.studio")
+    return false;
+
   if (id.starts_with("dvbridge."))
   {
     // Preserve both forms of the configured TV calibration as a unit.

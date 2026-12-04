@@ -82,12 +82,22 @@ std::unique_ptr<TiXmlElement> CGUIDialogSelect::Prepare(
 bool CGUIDialogSelect::OnAction(const CAction& action)
 {
 #ifdef HAVE_DVBRIDGE
+  if (action.GetID() != ACTION_MOVE_RIGHT)
+    m_pendingCurveRow = -1;
+  // R1.3 keeps the scaler page on Left and returns on Right; V2 owns
+  // Right from a circuit that has (or is awaiting) a processing profile.
   if (m_cb1OtherItems && GetProperty("CB1.PlaybackModes").asBoolean() &&
-      (action.GetID() == ACTION_MOVE_LEFT || action.GetID() == ACTION_MOVE_RIGHT))
+      (action.GetID() == ACTION_MOVE_LEFT ||
+       (m_cb1ShowingUpscalers && action.GetID() == ACTION_MOVE_RIGHT)))
   {
     SwitchPlaybackPage(action.GetID() == ACTION_MOVE_LEFT);
     return true;
   }
+  if (!m_cb1ShowingUpscalers && NavigatePlaybackModes(action.GetID()))
+    return true;
+  if (m_cb1OtherItems && GetProperty("CB1.PlaybackModes").asBoolean() &&
+      action.GetID() == ACTION_MOVE_RIGHT)
+    return true;
   if (action.GetID() == ACTION_PLAYER_PROCESS_INFO)
   {
     if (GetProperty("CB1.PlaybackModes").asBoolean())
@@ -101,6 +111,78 @@ bool CGUIDialogSelect::OnAction(const CAction& action)
 #endif
   return CGUIDialogBoxBase::OnAction(action);
 }
+
+#ifdef HAVE_DVBRIDGE
+bool CGUIDialogSelect::NavigatePlaybackModes(int action)
+{
+  if (!GetProperty("CB1.PlaybackModes").asBoolean() ||
+      (action != ACTION_MOVE_RIGHT && action != ACTION_MOVE_LEFT && action != ACTION_NAV_BACK))
+    return false;
+
+  const int row = m_viewControl.GetSelectedItem();
+  const bool hasCurves = row >= 0 && row < m_vecList->Size() &&
+      m_vecList->Get(row)->GetProperty("CB1.HasCurves").asBoolean();
+  const bool inCurves = GetProperty("CB1.PlaybackCurves").asBoolean();
+  if (!inCurves && action == ACTION_MOVE_RIGHT && !hasCurves && m_playbackRefresh &&
+      row >= 0 && row < m_vecList->Size() &&
+      m_vecList->Get(row)->GetProperty("CB1.CurvesPending").asBoolean())
+  {
+    m_pendingCurveRow = row;
+    return true;
+  }
+  m_pendingCurveRow = -1;
+  m_playbackPage = CB1::ToneCurves::QuickSwitchNavigation(inCurves, hasCurves, action);
+  if (m_playbackPage == CB1::ToneCurves::QuickSwitchPage::None)
+    return false;
+
+  m_playbackFocus = row;
+  m_bConfirmed = false;
+  Close(true);
+  return true;
+}
+
+void CGUIDialogSelect::FrameMove()
+{
+  CGUIDialogBoxBase::FrameMove();
+  if (m_cb1ShowingUpscalers || m_bConfirmed || m_vecList->IsEmpty())
+    return;
+  if (m_playbackRefresh && m_playbackRefresh(*m_vecList))
+    m_playbackRefresh = {};
+  if (m_vecList->IsEmpty())
+    return;
+  if (m_pendingCurveRow >= 0)
+  {
+    const int focused = m_viewControl.GetSelectedItem();
+    if (focused == m_pendingCurveRow && focused < m_vecList->Size() &&
+        m_vecList->Get(focused)->GetProperty("CB1.HasCurves").asBoolean())
+    {
+      NavigatePlaybackModes(ACTION_MOVE_RIGHT);
+      return;
+    }
+    if (focused != m_pendingCurveRow || !m_playbackRefresh)
+      m_pendingCurveRow = -1;
+  }
+  if (!m_playbackReceipt)
+    return;
+  const int received = m_playbackReceipt();
+  if (received == m_activePlaybackRow)
+    return;
+  const auto update = [this](int row, bool active) {
+    if (row < 0 || row >= m_vecList->Size())
+      return;
+    const auto& item = m_vecList->Get(row);
+    item->Select(active);
+    if (item->GetProperty("disabled").asBoolean())
+      return;
+    const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    item->SetProperty("CB1.SwitchStatus", active ? strings.Get(40878) : std::string{});
+    item->SetProperty("CB1.TextColor", active ? "FF65E18D" : "FFF2F5F6");
+  };
+  update(m_activePlaybackRow, false);
+  update(received, true);
+  m_activePlaybackRow = received;
+}
+#endif
 
 bool CGUIDialogSelect::OnMessage(CGUIMessage& message)
 {
@@ -293,6 +375,10 @@ void CGUIDialogSelect::OnSelect(int idx)
 
 bool CGUIDialogSelect::OnBack(int actionID)
 {
+#ifdef HAVE_DVBRIDGE
+  if (NavigatePlaybackModes(ACTION_NAV_BACK))
+    return true;
+#endif
   m_selectedItem = nullptr;
   m_vecList->Clear();
   m_selectedItems.clear();
@@ -302,6 +388,13 @@ bool CGUIDialogSelect::OnBack(int actionID)
 
 void CGUIDialogSelect::Reset()
 {
+#ifdef HAVE_DVBRIDGE
+  m_playbackPage = CB1::ToneCurves::QuickSwitchPage::None;
+  m_playbackFocus = m_activePlaybackRow = -1;
+  m_playbackReceipt = {};
+  m_playbackRefresh = {};
+  m_pendingCurveRow = -1;
+#endif
   m_bButtonEnabled = false;
   m_bButtonPressed = false;
   m_bButton2Enabled = false;
@@ -616,7 +709,12 @@ void CGUIDialogSelect::OnInitWindow()
   }
 
   // if nothing is selected, select first item
-  m_viewControl.SetSelectedItem(std::max(GetSelectedItem(), 0));
+#ifdef HAVE_DVBRIDGE
+  if (m_playbackFocus >= 0)
+    m_viewControl.SetSelectedItem(m_playbackFocus);
+  else
+#endif
+    m_viewControl.SetSelectedItem(std::max(GetSelectedItem(), 0));
 }
 
 void CGUIDialogSelect::OnDeinitWindow(int nextWindowID)

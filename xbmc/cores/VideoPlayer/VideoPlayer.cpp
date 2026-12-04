@@ -7,6 +7,10 @@
  */
 
 #include "VideoPlayer.h"
+#ifdef HAVE_DVBRIDGE
+#include "CB1ToneCurveCapture.h"
+#include "CB1ToneCurveRuntime.h"
+#endif
 #include "utils/DVBridgeDiagnosticLog.h"
 #ifdef HAVE_DVBRIDGE
 #include "windowing/gbm/WinSystemGbmDVContext.h"
@@ -911,7 +915,12 @@ bool CVideoPlayer::CloseFile(bool reopen)
 {
 #ifdef HAVE_DVBRIDGE
   ++m_requestedOpen;
-  KODI::VIDEO::UPSCALER::EndPlayback(m_cb1UpscalerToken.exchange(0));
+  {
+    std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
+    DVBRIDGE::SupersedeStudioEdit();
+  }
+  const auto closingPlayback = m_cb1UpscalerToken.exchange(0);
+  KODI::VIDEO::UPSCALER::EndPlayback(closingPlayback);
   DVBRIDGE::DiagnosticFinal("close-file");
   DVBRIDGE::PlaybackNotification::StopVideo();
 #endif
@@ -950,6 +959,16 @@ bool CVideoPlayer::CloseFile(bool reopen)
     StopThread();
   }
 
+#ifdef HAVE_DVBRIDGE
+  // An unfinished switch can no longer receive a frame from this playback.
+  if (!reopen && closingPlayback)
+  {
+    std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
+    if (DVBRIDGE::pendingCurveSwitch)
+      DVBRIDGE::activeOutputSelectors = DVBRIDGE::pendingCurveSwitch->previous;
+    DVBRIDGE::CancelCurveSwitch();
+  }
+#endif
   m_Edl.Clear();
   CServiceBroker::GetDataCacheCore().Reset();
   m_processInfo->SetDataCache(&CServiceBroker::GetDataCacheCore());
@@ -1607,7 +1626,9 @@ static void SelectDVStartupOutput(const KODI::WINDOWING::GBM::CWinSystemGbmDVCon
   const auto caps = window ? window->GetDVOutputCapabilities(nullptr, true) :
                              DVBRIDGE::OutputCapabilities{};
   const bool canFallback = caps.hdr10 && !caps.HDR10DepthLimited();
-  DVBRIDGE::SelectOutputSettings(!canFallback || caps.nativeDV, !canFallback || caps.playerLed);
+  const auto profile = CB1::ToneCurves::RunningCurves::Get().ProfileDefaults();
+  DVBRIDGE::SelectOutputSettings(!canFallback || caps.nativeDV, !canFallback || caps.playerLed,
+                                 profile.ids, profile.authored, profile.generated);
 }
 #endif
 
@@ -1615,6 +1636,8 @@ void CVideoPlayer::Prepare()
 {
   m_errorDetail = 0;
 #ifdef HAVE_DVBRIDGE
+  m_isTestImage = m_item.GetProperty(CB1::ToneCurves::TEST_IMAGE_STILL).asBoolean();
+  m_testImageEOF = false;
   m_cb1UpscalerToken.store(KODI::VIDEO::UPSCALER::BeginPlayback());
   m_dvStartupPlaybackPending = true;
   SelectDVStartupOutput(dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
@@ -2007,6 +2030,16 @@ void CVideoPlayer::Process()
     // update player state
     UpdatePlayState(200);
 
+#ifdef HAVE_DVBRIDGE
+    if (m_testImageEOF)
+    {
+      // Keep processing player messages and startup synchronization while
+      // the editor owns the single decoded picture.
+      CThread::Sleep(25ms);
+      continue;
+    }
+#endif
+
     // make sure we run subtitle process here
     m_VideoPlayerSubtitle->Process(m_clock.GetClock() + m_State.time_offset - m_VideoPlayerVideo->GetSubtitleDelay(), m_State.time_offset);
 
@@ -2074,6 +2107,18 @@ void CVideoPlayer::Process()
 
     if (!pPacket)
     {
+#ifdef HAVE_DVBRIDGE
+      if (m_isTestImage && stillDrainPending && m_CurrentVideo.id >= 0)
+      {
+        // Drain the last decoded image into the renderer without tearing it down
+        // before the editor has had a chance to present and pause it.
+        m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
+        SetCaching(CACHESTATE_DONE);
+        stillDrainPending = false;
+        m_testImageEOF = true;
+        continue;
+      }
+#endif
       // when paused, demuxer could be be returning empty
       if (m_playSpeed == DVD_PLAYSPEED_PAUSE)
         continue;
@@ -2551,7 +2596,11 @@ void CVideoPlayer::HandlePlaySpeed()
   // At a natural BD-J end, the demuxer cannot refill the queues until Java
   // receives the playlist-end event. Keep draining on the playback clock.
   const bool tolerateStall =
-      m_bdjDraining || isInMenu || (m_CurrentVideo.hint.flags & StreamFlags::FLAG_STILL_IMAGES);
+      m_bdjDraining || isInMenu || (m_CurrentVideo.hint.flags & StreamFlags::FLAG_STILL_IMAGES)
+#ifdef HAVE_DVBRIDGE
+      || m_isTestImage
+#endif
+      ;
 
   if (tolerateStall && m_caching != CACHESTATE_DONE)
     SetCaching(CACHESTATE_DONE);
@@ -3696,6 +3745,10 @@ void CVideoPlayer::HandleMessages()
              m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) == 0 &&
              m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER) == 0)
     {
+#ifdef HAVE_DVBRIDGE
+      if (m_isTestImage)
+        continue;
+#endif
       m_processInfo->SeekFinished(0);
       SetCaching(CACHESTATE_FLUSH);
 
@@ -5236,9 +5289,26 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
     if (hint.codec == AV_CODEC_ID_MPEG2VIDEO || hint.codec == AV_CODEC_ID_H264)
       m_pCCDemuxer.reset();
 
+#ifdef HAVE_DVBRIDGE
+    std::optional<DVBRIDGE::CurveChoices> previousPeakChoices;
+    if (m_dvStartupPlaybackPending && !pMenus && !m_isTestImage && m_pInputStream &&
+        !m_pInputStream->IsRealtime() && hint.stereo_mode.empty() && !hint.interlaced &&
+        !m_bStop && m_activeOpen == m_requestedOpen.load())
+    {
+      using namespace CB1::ToneCurves;
+      const auto& mastering = hint.masteringMetadata;
+      const auto peak = mastering ? DeclaredMasteringPeak(mastering->has_luminance,
+          mastering->max_luminance.num,mastering->max_luminance.den) : std::nullopt;
+      if (const auto choices = RunningCurves::Get().StartupPeakChoices(peak);
+          choices && !m_bStop && m_activeOpen == m_requestedOpen.load())
+        previousPeakChoices = DVBRIDGE::InitializeStartupPeakChoices(*choices);
+    }
+#endif
     if (!player->OpenStream(hint))
     {
 #ifdef HAVE_DVBRIDGE
+      if (previousPeakChoices && !m_bStop && m_activeOpen == m_requestedOpen.load())
+        DVBRIDGE::InitializeStartupPeakChoices(*previousPeakChoices);
       if (lldvRateFallback && !m_bStop && m_activeOpen == m_requestedOpen.load())
       {
         // A different track may still open. Give it the original default and toast state.
@@ -6797,6 +6867,10 @@ void CVideoPlayer::UpdatePlayState(double timeout)
     state.canpause = true;
   }
 
+#ifdef HAVE_DVBRIDGE
+  if (m_isTestImage)
+    state.canseek = false;
+#endif
   m_processInfo->SetPlayTimes(state.startTime, state.time, state.timeMin, state.timeMax);
 
   std::unique_lock lock(m_StateSection);

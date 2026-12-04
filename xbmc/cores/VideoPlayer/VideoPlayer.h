@@ -409,6 +409,10 @@ public:
   void GetVideoResolution(unsigned int &width, unsigned int &height) override;
 
   CVideoSettings GetVideoSettings() const override;
+#ifdef HAVE_DVBRIDGE
+  std::shared_ptr<const VideoPicture> ReferenceTestImage()
+  { return m_renderManager.ReferenceTestImage(); }
+#endif
   void SetVideoSettings(CVideoSettings& settings) override;
 
   void SetUpdateStreamDetails();
@@ -604,6 +608,8 @@ protected:
   CFileItem m_item;
   CPlayerOptions m_playerOptions;
 #ifdef HAVE_DVBRIDGE
+  std::atomic<bool> m_isTestImage{};
+  bool m_testImageEOF{};
   std::atomic<uint64_t> m_requestedOpen{};
   std::atomic<uint64_t> m_cb1UpscalerToken{0};
   uint64_t m_activeOpen{};

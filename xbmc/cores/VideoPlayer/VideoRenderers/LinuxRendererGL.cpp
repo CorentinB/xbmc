@@ -358,6 +358,7 @@ bool CLinuxRendererGL::Configure(const VideoPicture& picture, float fps, unsigne
 bool CLinuxRendererGL::Configure(const VideoPicture& picture, float fps,
                                  unsigned int orientation, RetainedOutput retainedOutput)
 {
+  SnapshotProcessingTweaks();
   m_format = picture.videoBuffer->GetFormat();
 #ifdef CB1_HAS_HDR10_AI
   m_planarRed8 = SoftwarePlanarRed8(picture);
@@ -380,7 +381,7 @@ bool CLinuxRendererGL::Configure(const VideoPicture& picture, float fps,
 
   m_bConfigured = true;
   m_scalingMethodGui = VS_SCALINGMETHOD_MAX;
-  m_scalingMethod = m_videoSettings.m_ScalingMethod;
+  m_scalingMethod = EffectiveScalingMethod();
 #ifdef HAVE_DVBRIDGE
   m_pendingHdrFbo.reset();
   m_reportedUpscaler = -2;
@@ -492,7 +493,8 @@ bool CLinuxRendererGL::ConfigureVideoOutput(const VideoPicture& picture)
   }
 #endif
 
-  CServiceBroker::GetWinSystem()->SetColorimetry(&picture, !m_ColorManager->IsEnabled());
+  const bool cmsEnabled = m_ColorManager->IsEnabled();
+  CServiceBroker::GetWinSystem()->SetColorimetry(&picture, !cmsEnabled);
   m_passthroughHDR = CServiceBroker::GetWinSystem()->SetHDR(&picture);
   CLog::Log(LOGDEBUG, "LinuxRendererGL::Configure: HDR passthrough: {}",
             m_passthroughHDR ? "on" : "off");
@@ -504,7 +506,7 @@ bool CLinuxRendererGL::ConfigureVideoOutput(const VideoPicture& picture)
                           "compositing not supported by windowing system");
 
   // load 3DLUT
-  if (m_ColorManager->IsEnabled())
+  if (cmsEnabled)
   {
     if (!m_ColorManager->CheckConfiguration(m_cmsToken, m_srcPrimaries))
     {
@@ -819,6 +821,7 @@ void CLinuxRendererGL::UpdateActiveArea(int index)
 
 void CLinuxRendererGL::RenderUpdate(int index, int index2, bool clear, unsigned int flags, unsigned int alpha)
 {
+  SnapshotProcessingTweaks();
 #ifdef HAVE_DVBRIDGE
   if (const auto& picture = m_buffers[index].doviSourcePicture)
   {
@@ -1102,7 +1105,7 @@ void CLinuxRendererGL::DrawBlackBars()
 
 ESCALINGMETHOD CLinuxRendererGL::SelectScalingMethod() const
 {
-  return ResolveScalingMethod(m_videoSettings.m_ScalingMethod);
+  return ResolveScalingMethod(EffectiveScalingMethod());
 }
 
 ESCALINGMETHOD CLinuxRendererGL::ResolveScalingMethod(ESCALINGMETHOD method) const
@@ -1155,8 +1158,9 @@ void CLinuxRendererGL::UpdateVideoFilter()
                             CDisplaySettings::GetInstance().GetPixelRatio() < 0.999f) !=
                             (m_pixelRatio > 1.001f || m_pixelRatio < 0.999f);
   bool nonLinStretchChanged = false;
-  bool cmsChanged = (m_cmsOn != m_ColorManager->IsEnabled()) ||
-                    (m_cmsOn && !m_ColorManager->CheckConfiguration(m_cmsToken, m_srcPrimaries));
+  const bool cmsEnabled = m_ColorManager->IsEnabled();
+  bool cmsChanged = (m_cmsOn != cmsEnabled) ||
+                    (cmsEnabled && m_cmsOn && !m_ColorManager->CheckConfiguration(m_cmsToken, m_srcPrimaries));
   if (m_nonLinStretchGui != CDisplaySettings::GetInstance().IsNonLinearStretched() || pixelRatioChanged)
   {
     m_nonLinStretchGui = CDisplaySettings::GetInstance().IsNonLinearStretched();
@@ -1186,7 +1190,7 @@ void CLinuxRendererGL::UpdateVideoFilter()
   if (viewRect.Height() == 0 || viewRect.Width() == 0)
     return;
 
-  auto requested = m_videoSettings.m_ScalingMethod;
+  auto requested = EffectiveScalingMethod();
 #ifdef HAVE_DVBRIDGE
   if (!m_dvRequested && KODI::VIDEO::UPSCALER::Enlarges(
           srcRect.Width(), srcRect.Height(), dstRect.Width(), dstRect.Height()))
@@ -1213,7 +1217,7 @@ void CLinuxRendererGL::UpdateVideoFilter()
   if (cmsChanged)
   {
     const bool hadCms = m_cmsOn;
-    if (m_ColorManager->IsEnabled())
+    if (cmsEnabled)
     {
       if (!m_ColorManager->CheckConfiguration(m_cmsToken, m_srcPrimaries))
       {
@@ -1768,8 +1772,8 @@ void CLinuxRendererGL::RenderSinglePass(int index, int field)
   glActiveTexture(GL_TEXTURE0);
   VerifyGLState();
 
-  m_pYUVShader->SetBlack(m_videoSettings.m_Brightness * 0.01f - 0.5f);
-  m_pYUVShader->SetContrast(m_videoSettings.m_Contrast * 0.02f);
+  m_pYUVShader->SetBlack(EffectiveBrightness() * 0.01f - 0.5f);
+  m_pYUVShader->SetContrast(EffectiveContrast() * 0.02f);
   m_pYUVShader->SetWidth(planes[0].texwidth);
   m_pYUVShader->SetHeight(planes[0].texheight);
   m_pYUVShader->SetColParams(buf.m_srcColSpace, buf.m_srcBits, !buf.m_srcFullRange, buf.m_srcTextureBits);
@@ -1960,8 +1964,8 @@ void CLinuxRendererGL::RenderToFBO(int index, int field, bool weave /*= false*/)
   m_fbo.fbo.BeginRender();
   VerifyGLState();
 
-  m_pYUVShader->SetBlack(m_videoSettings.m_Brightness * 0.01f - 0.5f);
-  m_pYUVShader->SetContrast(m_videoSettings.m_Contrast * 0.02f);
+  m_pYUVShader->SetBlack(EffectiveBrightness() * 0.01f - 0.5f);
+  m_pYUVShader->SetContrast(EffectiveContrast() * 0.02f);
   m_pYUVShader->SetWidth(planes[0].texwidth);
   m_pYUVShader->SetHeight(planes[0].texheight);
   m_pYUVShader->SetNonLinStretch(1.0);
@@ -2807,7 +2811,7 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset)
                                                   buf.m_srcPrimaries, buf.m_srcColTransfer);
   if (m_currentField != FIELD_FULL || m_renderOrientation || m_toneMap ||
       m_textureTarget != GL_TEXTURE_2D || !sourceColor ||
-      m_videoSettings.m_Brightness != 50.f || m_videoSettings.m_Contrast != 50.f ||
+      EffectiveBrightness() != 50.f || EffectiveContrast() != 50.f ||
       glIsEnabled(GL_BLEND))
     return false;
 
