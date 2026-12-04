@@ -179,13 +179,17 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
     if (FixedBasePeak(curve.advanced->baseCurve) && curve.route == Route::HdrToSdr)
     {
       config.black_nits = 0;
-      config.sdr_gamma = peak == 200 ? 2.2f : 2.4f;
+      config.sdr_gamma = curve.advanced->baseCurve == BaseCurve::SdrBrightRoom ? 2.2f : 2.4f;
     }
+    else if (curve.route == Route::HdrToSdr && curve.gamma)
+      config.sdr_gamma = curve.gamma;
     config.sdr_white_nits = std::min(config.sdr_white_nits, peak);
     if (HasConversionIdentity(curve))
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_IDENTITY};
     else if (HasSdrExpansionBase(curve) && (*selected == CurveCircuit::SdrToHdr10))
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_SDR_EXPANSION};
+    else
+      config.hdr_mapping = StandardConversionBase(curve);
   }
   pl_cb1_quick_tone quick{};
   if (!AdvancedTargetUsable(curve, AdvancedTargetStatus(curve, config.target_nits,

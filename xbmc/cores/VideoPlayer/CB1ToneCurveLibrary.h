@@ -147,6 +147,7 @@ enum class BaseCurve
 {
   Neutral, HdrToSdr, SdrToHdr, HdrPeakExpansion, HdrCompressor,
   ConversionIdentity, SdrReference, SdrBrightRoom, SdrSoftExpansion, SdrExtendedExpansion,
+  Bt2408, Bt2446A, Bt2446AInverse,
 };
 constexpr unsigned PROFILE_SCHEMA_MAX = 13;
 inline constexpr size_t MAX_TONAL_RANGES = 4;
@@ -330,11 +331,27 @@ inline float FixedBasePeak(BaseCurve base)
 {
   switch (base)
   {
+    case BaseCurve::Bt2446A:
     case BaseCurve::SdrReference: return 100;
     case BaseCurve::SdrBrightRoom: return 200;
     case BaseCurve::SdrSoftExpansion: return 600;
+    case BaseCurve::Bt2408: return 203;
+    case BaseCurve::Bt2446AInverse:
     case BaseCurve::SdrExtendedExpansion: return 1000;
     default: return 0;
+  }
+}
+
+inline pl_cb1_hdr_mapping StandardConversionBase(const Curve& curve)
+{
+  if (!HasConversionPreset(curve))
+    return {};
+  switch (curve.advanced->baseCurve)
+  {
+    case BaseCurve::Bt2408: return {0, 203, 0, {}, PL_CB1_BASE_BT2408};
+    case BaseCurve::Bt2446A: return {0, 100, 0, {}, PL_CB1_BASE_BT2446A};
+    case BaseCurve::Bt2446AInverse: return {0, 1000, 0, {}, PL_CB1_BASE_BT2446A_INVERSE};
+    default: return {};
   }
 }
 
@@ -480,7 +497,7 @@ inline unsigned AdvancedSchema(const Curve& curve)
     return 13;
   if (curve.advanced->baseCurve == BaseCurve::HdrCompressor)
     return 12;
-  if (curve.advanced->expansionStartNits > 0)
+  if (HasPeakExpansion(curve) || curve.advanced->expansionStartNits > 0)
     return 11;
   if (curve.advanced->peakRollOffNits > 0 ||
       std::ranges::any_of(*curve.advanced->tonalRanges, [](const TonalRange& range) {
@@ -514,7 +531,8 @@ inline bool ValidAdvanced(const Curve& curve)
   if (a.tonalRanges)
   {
     const float fixed = FixedBasePeak(a.baseCurve);
-    const bool sdrFixed = a.baseCurve == BaseCurve::SdrReference || a.baseCurve == BaseCurve::SdrBrightRoom;
+    const bool sdrFixed = a.baseCurve == BaseCurve::SdrReference ||
+        a.baseCurve == BaseCurve::SdrBrightRoom || a.baseCurve == BaseCurve::Bt2446A;
     const bool sameDomain = curve.route == Route::HdrToHdr10 || curve.route == Route::SdrToSdr;
     const bool correctBase = a.baseCurve == BaseCurve::Neutral ||
         (a.baseCurve == BaseCurve::ConversionIdentity && a.conversionPreset && !a.autoPeak &&
@@ -524,14 +542,14 @@ inline bool ValidAdvanced(const Curve& curve)
         (a.baseCurve == BaseCurve::HdrToSdr && curve.route == Route::HdrToSdr) ||
         (a.baseCurve == BaseCurve::SdrToHdr && curve.route == Route::SdrToHdr10) ||
         (a.baseCurve == BaseCurve::HdrCompressor && a.conversionPreset &&
-         a.compressor.threshold_nits > 0 && (curve.route == Route::HdrToSdr ||
+         a.compressor.ratio > 0 && (curve.route == Route::HdrToSdr ||
          (sameDomain && !a.autoPeak && !curve.lut && a.peakRollOffNits == 0 &&
           a.compressor.threshold_nits < curve.targetNits))) ||
         (a.baseCurve == BaseCurve::HdrPeakExpansion && sameDomain &&
          a.conversionPreset && !a.autoPeak && !curve.lut && a.peakRollOffNits == 0 &&
-         a.expansionStartNits > 0 && a.expansionStartNits < curve.targetNits);
+         a.expansionStartNits >= 0 && a.expansionStartNits < curve.targetNits);
     if (!correctBase || !pl_cb1_compressor_valid(a.compressor) ||
-        (a.baseCurve != BaseCurve::HdrCompressor && a.compressor.threshold_nits != 0) ||
+        (a.baseCurve != BaseCurve::HdrCompressor && a.compressor.ratio != 0) ||
         (a.baseCurve != BaseCurve::HdrPeakExpansion && a.expansionStartNits != 0) ||
         (a.conversionPreset && a.baseCurve == BaseCurve::Neutral) || a.shadowStrength != 0 || a.highlightStrength != 0 ||
         a.tonalRanges->size() > MAX_TONAL_RANGES ||
@@ -557,7 +575,8 @@ inline bool ValidAdvanced(const Curve& curve)
                                      range.type == RangeType::Around ? .25f : 0.0f;
           return range.type >= RangeType::Below && range.type <= RangeType::ShadowCompressor &&
                  range.shape >= RangeShape::Standard && range.shape <= RangeShape::Late &&
-                 bounded(range.anchorNits, .01f, 10000) &&
+                 bounded(range.anchorNits,
+                         expansion || range.type == RangeType::Compressor ? 0.0f : .01f, 10000) &&
                  (!legacy || fixed || a.baseCurve == BaseCurve::ConversionIdentity ||
                   (range.anchorNits < curve.targetNits && range.anchorNits > curve.blackNits)) &&
                  ValidBandName(range.name) &&
@@ -843,7 +862,8 @@ inline constexpr std::array RANGE_TYPES{
 inline constexpr std::array RANGE_SHAPES{"standard", "progressive", "late"};
 inline constexpr std::array BASE_CURVES{"neutral", "hdr-to-sdr", "sdr-to-hdr",
     "hdr-peak-expansion", "hdr-compressor", "conversion-identity", "sdr-reference",
-    "sdr-bright-room", "sdr-soft-expansion", "sdr-extended-expansion"};
+    "sdr-bright-room", "sdr-soft-expansion", "sdr-extended-expansion",
+    "bt2408", "bt2446-a", "bt2446-a-inverse"};
 
 inline Json EncodeAdvanced(const AdvancedSettings& a)
 {
@@ -885,9 +905,9 @@ inline Json EncodeAdvanced(const AdvancedSettings& a)
       out["conversionPreset"] = true;
     if (a.peakRollOffNits > 0)
       out["peakRollOffNits"] = a.peakRollOffNits;
-    if (a.expansionStartNits > 0)
+    if (a.baseCurve == BaseCurve::HdrPeakExpansion)
       out["expansionStartNits"] = a.expansionStartNits;
-    if (a.compressor.threshold_nits > 0)
+    if (a.compressor.ratio)
       out["compressor"] = {{"thresholdNits", a.compressor.threshold_nits},
           {"ratio", a.compressor.ratio}, {"kneeStops", a.compressor.knee_stops}};
   }
@@ -909,7 +929,7 @@ inline std::optional<AdvancedSettings> DecodeAdvanced(const Json& value)
       (!ranges && (peak || base || preset || rollOff || expansionStart || compressor)) ||
       (rollOff && !value["peakRollOffNits"].is_number()) ||
       (expansionStart && (!value["expansionStartNits"].is_number() ||
-                         value["expansionStartNits"].get<float>() <= 0)) ||
+                         value["expansionStartNits"].get<float>() < 0)) ||
       (preset && (!base || !peak || !value["conversionPreset"].is_boolean() ||
                   !value["conversionPreset"].get<bool>())) ||
       (peak && !value["autoPeak"].is_boolean()))
@@ -944,6 +964,8 @@ inline std::optional<AdvancedSettings> DecodeAdvanced(const Json& value)
   result.autoPeak = peak && value["autoPeak"].get<bool>();
   result.conversionPreset = preset;
   result.peakRollOffNits = rollOff ? value["peakRollOffNits"].get<float>() : 0;
+  if ((result.baseCurve == BaseCurve::HdrPeakExpansion) != expansionStart)
+    return {};
   result.expansionStartNits = expansionStart ? value["expansionStartNits"].get<float>() : 0;
   if (compressor)
   {
@@ -953,7 +975,7 @@ inline std::optional<AdvancedSettings> DecodeAdvanced(const Json& value)
         !c.contains("kneeStops") || !c["kneeStops"].is_number())
       return {};
     result.compressor = {c["thresholdNits"].get<float>(), c["ratio"].get<float>(), c["kneeStops"].get<float>()};
-    if (!pl_cb1_compressor_valid(result.compressor) || !result.compressor.threshold_nits)
+    if (!pl_cb1_compressor_valid(result.compressor) || !result.compressor.ratio)
       return {};
   }
   result.tonalRanges.emplace();

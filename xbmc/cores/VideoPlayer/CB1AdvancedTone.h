@@ -129,6 +129,18 @@ inline AdvancedResolution ResolveTonalRanges(const AdvancedSettings& settings, f
       tone.ranges[tone.range_count++] = {0, 0, 0, authored.parameter, 0, PL_CB1_TONAL_OFFSET};
       continue;
     }
+    if (authored.anchorNits == 0 && authored.type == RangeType::Expansion)
+    {
+      tone.ranges[tone.range_count++] = {0, 1, peak, authored.gainStops,
+                                        authored.parameter, PL_CB1_TONAL_EXPANSION};
+      continue;
+    }
+    if (authored.anchorNits == 0 && authored.type == RangeType::Compressor)
+    {
+      tone.ranges[tone.range_count++] = {0, 1, 0, 1 - 1 / authored.parameter,
+                                        authored.widthStops, PL_CB1_TONAL_COMPRESSOR};
+      continue;
+    }
     if (authored.anchorNits <= std::max(.0001f, black) || authored.anchorNits >= peak)
     {
       if ((authored.type == RangeType::Below || authored.type == RangeType::Above) &&
@@ -399,6 +411,8 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     const bool hdrToSdr = draft.route == Route::HdrToSdr;
     const bool hdrToHdr = draft.route == Route::HdrToHdr10;
     const bool hdrSource = hdrToSdr || hdrToHdr;
+    const auto standardBase = StandardConversionBase(draft);
+    const bool standard = standardBase.mode != PL_CB1_BASE_HDR;
     const bool expansion = HasSdrExpansionBase(draft) || (!identity &&
         (circuit == CurveCircuit::SdrExpansionHdr10 || circuit == CurveCircuit::SdrExpansionDv));
     const bool nativeHdr = hdrToHdr && circuit &&
@@ -406,10 +420,11 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
          *circuit == CurveCircuit::DvToDvReference);
     const bool compressor = advanced.baseCurve == BaseCurve::HdrCompressor;
     // The expansion's SDR reference spans nominal white through 109% super-white.
-    const float sdrReferencePeak = expansion || identity ? PL_CB1_SDR_SUPERWHITE_NITS : 100.0f;
-    const float sourcePeak = hdrSource ? ResolveExpansionSource(advanced.sourcePeakNits) : sdrReferencePeak;
+    const float sdrReferencePeak = expansion || identity || standard ? PL_CB1_SDR_SUPERWHITE_NITS : 100.0f;
+    const float sourcePeak = hdrSource ? (standard ? 1000 : ResolveExpansionSource(advanced.sourcePeakNits)) :
+        (standard ? 100 : sdrReferencePeak);
     const float sourceDomain = hdrSource ? SourcePeak(draft.route) : sdrReferencePeak;
-    const auto hdrMapping = HdrBase(draft, preview.resolvedPeak, sourcePeak);
+    const auto hdrMapping = standard ? standardBase : HdrBase(draft, preview.resolvedPeak, sourcePeak);
     if (!pl_cb1_hdr_mapping_valid(hdrMapping))
       return {};
     const bool mapped = pl_cb1_hdr_mapping_active(hdrMapping);
@@ -432,7 +447,7 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     }
     preview.sourcePeak = sourcePeak;
     preview.representative = hdrExpansion ? (hdrSource && !advanced.sourcePeakNits) || !mapped :
-        !compressor && !expansion && !identity && !nativeHdr && draft.route != Route::SdrToSdr;
+        !standard && !compressor && !expansion && !identity && !nativeHdr && draft.route != Route::SdrToSdr;
     const bool filters = pl_cb1_processing_quick_active(&processing) || processing.mask;
     const auto outputFilter = [&](float nits) {
       const float value = filters ? pl_cb1_processing_luma(&processing, nits / domain) * domain : nits;

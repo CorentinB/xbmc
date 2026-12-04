@@ -6,17 +6,20 @@ const nextSequence = seq => String(BigInt(seq) + 1n);
 const hdrExpansion = 'hdr-peak-expansion';
 const hdrCompressor = 'hdr-compressor';
 const conversionIdentity = 'conversion-identity';
-const highlightBases = [['','None'],[hdrExpansion,'Highlight Expansion'],[hdrCompressor,'Highlight Compression']];
+const none = ['','None'];
 const profileBases = [
-  highlightBases,
-  [[conversionIdentity,'None'],['sdr-to-hdr','Expansion Curve'],['sdr-soft-expansion','CB1 Soft Expansion',600],
-    ['sdr-extended-expansion','CB1 Extended Expansion',1000]],
-  [[conversionIdentity,'None'],['hdr-to-sdr','Compression Curve'],['sdr-reference','CB1 SDR Reference',100],
-    ['sdr-bright-room','CB1 SDR Bright Room',200]],
-  highlightBases
+  [none,[hdrCompressor,'Highlight Compression'],[hdrExpansion,'Highlight Expansion']],
+  [['bt2408','BT.2408 Direct Mapping',203],['sdr-soft-expansion','CB1 Soft Expansion',600],
+    ['bt2446-a-inverse','BT.2446 A Inverse',1000],['sdr-extended-expansion','CB1 Extended Expansion',1000],
+    ['sdr-to-hdr','CB1 Custom Expansion'],[conversionIdentity,'None']],
+  [['bt2446-a','BT.2446 A',100,2.4],['sdr-reference','CB1 SDR Reference',100,2.4],
+    ['sdr-bright-room','CB1 SDR Bright Room',200,2.2],['hdr-to-sdr','CB1 Custom SDR Conversion'],
+    [conversionIdentity,'None']],
+  [none,[hdrExpansion,'Highlight Expansion'],[hdrCompressor,'Highlight Compression']]
 ];
+const defaultConversionBases = {1:'sdr-soft-expansion',2:'sdr-reference'};
 const compressorFields = [
-  ['thresholdNits','HDR threshold','nits',1,10000,1],
+  ['thresholdNits','HDR threshold','nits',0,10000,1],
   ['ratio','Ratio',':1',1,16,.1],
   ['kneeStops','Knee','stops',0,8,.1]
 ];
@@ -567,7 +570,7 @@ function startStudio() {
       '<p class="muted">HDR includes Dolby Vision, HDR10, HDR10+ and HLG on compatible circuits.</p>',
       'Create profile',async()=>{
         const route=Number($('route-input').value),name=nameValue();
-        const fixed=profileBases[route].find(([, , peak])=>peak),targetNits=fixed?.[2]??suggestedTarget(route);
+        const fixed=profileBases[route].find(([key])=>key===defaultConversionBases[route]),targetNits=fixed?.[2]??suggestedTarget(route);
         if(!Number.isFinite(targetNits))throw Error('Enter a valid target peak.');
         const {advanced}=await api('advancedPreset',{shadowPreset:'default',highlightPreset:'default'});
         const settings={...advanced,autoPeak:!fixed,tonalRanges:[]};
@@ -801,6 +804,12 @@ function startStudio() {
     number.min=hdr?50:20;number.max=hdr?10000:500;
     number.disabled=Boolean(!a||toneLocked()||clf||fixed||ref.displayTarget!==null);
     syncBaseSteps(number);
+    const gamma=$('sdr-output-gamma'),showGamma=draft.route===2&&hasTonal()&&Boolean(a?.conversionPreset);
+    $('sdr-output-gamma-control').hidden=!showGamma;
+    if(gamma!==document.activeElement)
+      gamma.value=showGamma?(base?.[3]||(draft.gamma?decimalValue(draft.gamma):'')):'';
+    gamma.disabled=!showGamma||toneLocked()||fixed;
+    $('sdr-output-gamma-help').hidden=!showGamma||fixed||Boolean(draft.gamma);
     const sourceLabel=$('output-peak-source');
     sourceLabel.textContent=ref.displayTarget!==null?'Display EDID':ref.inheritedPeak!==null?'Circuit target':'';
     sourceLabel.hidden=!sourceLabel.textContent;
@@ -934,12 +943,27 @@ function startStudio() {
     await changeTone(candidate=>{candidate.targetNits=value;candidate.advanced.autoPeak=false;});
     if(page==='editor')restore();
   },'change');
+  bind('sdr-output-gamma',async e=>{
+    const input=e.target,value=input.value===''?0:input.valueAsNumber;
+    if(input.disabled)return;
+    const base=profileBases[draft.route].find(([key])=>key===draft.advanced.baseCurve);
+    const restore=()=>{input.value=base?.[3]||(draft.gamma?decimalValue(draft.gamma):'');};
+    if(value!==0&&(!Number.isFinite(value)||value<1.8||value>2.8)){
+      restore();
+      return;
+    }
+    await changeTone(candidate=>{
+      if(value)candidate.gamma=value;
+      else delete candidate.gamma;
+    });
+    if(page==='editor')restore();
+  },'change');
   bind('expansion-start-nits',async e=>{
     if(e.target.disabled||!hasHighlightExpansion(draft)||toneLocked())return;
     const input=e.target,peak=resolvedTonePeak(currentRef()),value=input.valueAsNumber;
     const restore=()=>{input.value=draft.advanced?.expansionStartNits??expansionStartDefault;syncBaseSteps(input);};
-    if(!Number.isFinite(value)||Math.fround(value)<=0||Math.fround(value)>=Math.fround(peak)){
-      expansionFeedback='Enter a positive start below the target peak.';
+    if(!Number.isFinite(value)||Math.fround(value)<0||Math.fround(value)>=Math.fround(peak)){
+      expansionFeedback='Enter a start of 0 nits or higher, below the target peak.';
       restore();renderOutput();return;
     }
     expansionFeedback='';
@@ -1061,12 +1085,14 @@ function startStudio() {
         choices.map(([key,[name,path,help]])=>'<button type="button" role="option" tabindex="-1" data-filter="'+key+
           '" aria-selected="'+(range.type===key)+'" title="'+esc(help||name)+'">'+filterIcon(path)+'<span>'+name+'</span></button>').join('')+
         '</div>';
-      const dormant=!legacy&&!offset&&range.enabled&&(range.anchorNits>=resolvedPeak||range.anchorNits<=black);
+      const zeroStart=range.type==='expansion'||range.type==='compressor';
+      const dormant=!legacy&&!offset&&range.enabled&&(range.anchorNits>=resolvedPeak||
+        (range.anchorNits<=black&&!(zeroStart&&range.anchorNits===0)));
       return '<div class="tonal-row" data-range="'+index+'">'+
         '<div class="tonal-identity">'+filterIcon(icon)+'<div>'+control('name','Name','<input type="text" placeholder="'+label+'" value="'+esc(range.name??'')+'"')+picker+'</div></div>'+
         (offset?number('offsetNits','Offset',-1000,1000,'nits')+'<span class="tonal-empty"></span>':
           lift?number('anchorNits','Shadows up to',shadowLiftMin(black),nextNits(resolvedPeak,-1),'nits'):
-          number('anchorNits',range.type==='around'?'Center':expansion?'Start at':'Threshold',.01,legacy?nextNits(draft.targetNits,-1):10000,'nits'))+
+          number('anchorNits',range.type==='around'?'Center':expansion?'Start at':'Threshold',zeroStart?0:.01,legacy?nextNits(draft.targetNits,-1):10000,'nits'))+
         (offset?'':lift?number('strength','Strength',0,2,''):
           compressor?number('ratio','Ratio',1,16,':1'):number('gainStops',expansion?'Amount':'Gain',expansion?0:-4,4,'stops'))+
         (offset?'<span class="tonal-empty"></span>':legacy?select('shape','Roll-off',rangeShapes):
@@ -1729,10 +1755,10 @@ function startStudio() {
       }
       const disabled=selectedSlot!==0||isLegacy()||unsupported;
       const attrs=' min="'+formatTweak(d.minimum)+'" max="'+formatTweak(d.maximum)+'" step="'+(d.discrete?1:'any')+'" data-tweak="'+esc(k)+'"'+(disabled?' disabled':'');
-      const value=tweakValue(k,d),display=sliderReadout(value,k);
-      return '<div class="tweak-field"><label class="slider-line" for="tweak-number-'+k+'">'+esc(title(k))+
-        '<input type="number" id="tweak-number-'+k+'" aria-label="'+esc(title(k))+'"'+attrs+' value="'+display+
-        '"></label><input type="range" id="tweak-range-'+k+'" aria-label="'+esc(title(k))+'"'+attrs+
+      const value=tweakValue(k,d),display=sliderReadout(value,k),label=k==='gamma'?'Gamma Correction':title(k);
+      return '<div class="tweak-field"><label class="slider-line" for="tweak-number-'+k+'">'+esc(label)+
+        '<input type="number" id="tweak-number-'+k+'" aria-label="'+esc(label)+'"'+attrs+' value="'+display+
+        '"></label><input type="range" id="tweak-range-'+k+'" aria-label="'+esc(label)+'"'+attrs+
         ' value="'+formatTweak(value)+'" aria-valuetext="'+display+'"><small class="tweak-help">'+
         esc(unsupported?'Unavailable on selected circuit':tweakHelp(d))+'</small></div>';
     }).join(''):'<p class="muted">No native descriptors reported.</p>';

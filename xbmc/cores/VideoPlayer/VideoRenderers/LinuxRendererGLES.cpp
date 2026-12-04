@@ -2628,7 +2628,7 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     return draw;
   }
   auto base = resolved->hdr_mapping;
-  if (hdr && base.expansion_start)
+  if (hdr && pl_cb1_hdr_peak_expansion(base))
   {
     const auto video = CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo();
     float sourcePeak = 0;

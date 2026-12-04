@@ -111,9 +111,14 @@
                   <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Target peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
                   <span id="output-peak-source" class="muted"></span>
                 </div>
+                <div class="expansion-start-fields" id="sdr-output-gamma-control" hidden>
+                  <label class="compact" for="sdr-output-gamma">SDR Output Gamma</label>
+                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="sdr-output-gamma" min="1.8" max="2.8" step="any" placeholder="Circuit" aria-describedby="sdr-output-gamma-help"></span></div>
+                  <span id="sdr-output-gamma-help" class="muted" hidden>Blank follows the circuit.</span>
+                </div>
                 <div class="expansion-start-fields" id="expansion-start-control" hidden>
                   <label class="compact" for="expansion-start-nits">Expansion starts at</label>
-                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="expansion-start-nits" min=".01" max="10000" step="any" aria-label="Expansion start in nits" aria-describedby="expansion-status"><span>nits</span></span></div>
+                  <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="expansion-start-nits" min="0" max="10000" step="any" aria-label="Expansion start in nits" aria-describedby="expansion-status"><span>nits</span></span></div>
                 </div>
               </div>
               <p id="output-peak-status" class="muted" role="status"></p><p id="base-curve-status" class="muted" role="status"></p>

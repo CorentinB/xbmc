@@ -395,17 +395,20 @@ private:
         };
         if (draft.route == ToneCurves::Route::HdrToSdr)
         {
-          addBase("conversion-identity", "None");
-          addBase("hdr-to-sdr", "Compression Curve");
+          addBase("bt2446-a", "BT.2446 A");
           addBase("sdr-reference", "CB1 SDR Reference");
           addBase("sdr-bright-room", "CB1 SDR Bright Room");
+          addBase("hdr-to-sdr", "CB1 Custom SDR Conversion");
+          addBase("conversion-identity", "None");
         }
         if (draft.route == ToneCurves::Route::SdrToHdr10)
         {
-          addBase("conversion-identity", "None");
-          addBase("sdr-to-hdr", "Expansion Curve");
+          addBase("bt2408", "BT.2408 Direct Mapping");
           addBase("sdr-soft-expansion", "CB1 Soft Expansion");
+          addBase("bt2446-a-inverse", "BT.2446 A Inverse");
           addBase("sdr-extended-expansion", "CB1 Extended Expansion");
+          addBase("sdr-to-hdr", "CB1 Custom Expansion");
+          addBase("conversion-identity", "None");
         }
         if (draft.route == ToneCurves::Route::HdrToHdr10 || draft.route == ToneCurves::Route::SdrToSdr)
         {
