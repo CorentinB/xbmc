@@ -113,6 +113,20 @@ function framePeakMarker(frame,receipt,max,field='frameInputPeakNits') {
   if(!frame||!Number.isFinite(peak)||peak<0||!Number.isFinite(max)||max<=0||!captureMatches(frame,receipt))return null;
   return {peak,position:Math.min(peak/max,1),outside:peak>max};
 }
+function curvePointAt(points, input) {
+  if (!Number.isFinite(input) || !points.length || input < points[0][0]) return null;
+  const upper=points.findIndex(point=>point[0]>=input);
+  if (upper<0) return null;
+  const [x2,y2]=points[upper],[x1,y1]=points[Math.max(0,upper-1)];
+  const output=x2===x1?y2:y1+(y2-y1)*(input-x1)/(x2-x1);
+  return Number.isFinite(output)?[input,output]:null;
+}
+function studioFramePeakPoint(points,frame,receipt,inputMax,outputMax,sourceDomain) {
+  const input=framePeakMarker(frame,receipt,inputMax,sourceDomain?'frameSourcePeakNits':'frameInputPeakNits');
+  if(!input||input.outside)return null;
+  const point=curvePointAt(points,input.peak);
+  return point&&point[1]>=0&&point[1]<=outputMax?point:null;
+}
 function playbackSettingLabel(item) {
   return item.id==='dvbridge.hybridsource'?'Files with both Dolby Vision and HDR10+':String(item.label||'').trim().replace(/^-\s*/,'');
 }
@@ -203,7 +217,7 @@ function mergeLog(previous,chunk,before) {
   combined.set(before?bytes:previous.bytes);combined.set(before?previous.bytes:bytes,before?bytes.length:previous.bytes.length);
   return before?{...previous,bytes:combined,start,beforeCursor:chunk.beforeCursor,more:chunk.more,earlier:chunk.earlier}:{...previous,bytes:combined,end,cursor:chunk.cursor,length:chunk.length};
 }
-if(typeof module==='object')module.exports={portable,captureMatches,framePeakMarker,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={portable,captureMatches,framePeakMarker,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -1503,7 +1517,7 @@ function startStudio() {
     peakReadout.dataset.visible=value;
     peakReadout.setAttribute('aria-hidden',String(!visible));
   }
-  function attachGraphHover(graph,points,layout,max,outputMax){
+  function attachGraphHover(graph,points,layout,max,outputMax,framePoint){
     const group=graph.querySelector('.curve-hover'),peak=graph.querySelector('.frame-peak-dot');
     if(!group&&!peak){showFramePeak(false);return null;}
     const guide=group?.querySelector('path'),dot=group?.querySelector('circle');
@@ -1514,27 +1528,24 @@ function startStudio() {
     const bound=(value,min,max)=>Math.min(max,Math.max(min,value));
     return ()=>{
       group?.setAttribute('visibility','hidden');
-      if(peak&&graphPointer){
-        const box=peak.getBoundingClientRect();
-        if(Math.hypot(graphPointer[0]-box.x-box.width/2,graphPointer[1]-box.y-box.height/2)<=12){
-          showFramePeak(true);
-          return;
-        }
-      }
       showFramePeak(false);
       if(!group||!graphPointer)return;
       const matrix=graph.getScreenCTM();
       if(!matrix)return;
       const [clientX,clientY]=graphPointer;
       const cursor=new DOMPoint(clientX,clientY).matrixTransform(matrix.inverse());
-      if(cursor.x<left||cursor.x>right||cursor.y<top||cursor.y>bottom)return;
-      const nitsIn=(cursor.x-left)/width*max;
-      const upper=points.findIndex(point=>point[0]>=nitsIn);
-      if(upper<0||nitsIn<points[0][0])return;
-      const [x2,y2]=points[upper],[x1,y1]=points[Math.max(0,upper-1)];
-      const nitsOut=x2===x1?y2:y1+(y2-y1)*(nitsIn-x1)/(x2-x1);
-      if(!Number.isFinite(nitsOut)||nitsOut<0||nitsOut>outputMax)return;
-      const px=cursor.x,py=bottom-nitsOut/outputMax*height;
+      let onPeak=false;
+      if(peak){
+        const box=peak.getBoundingClientRect();
+        onPeak=Math.hypot(clientX-box.x-box.width/2,clientY-box.y-box.height/2)<=12;
+      }
+      if(!onPeak&&(cursor.x<left||cursor.x>right||cursor.y<top||cursor.y>bottom))return;
+      const point=onPeak?framePoint:curvePointAt(points,(cursor.x-left)/width*max);
+      if(!point||point[1]<0||point[1]>outputMax)return;
+      const [nitsIn,nitsOut]=point;
+      const px=left+nitsIn/max*width,py=bottom-nitsOut/outputMax*height;
+      dot.setAttribute('visibility',onPeak?'hidden':'visible');
+      if(onPeak)showFramePeak(true);
       guide.setAttribute('d','M '+left+' '+py+' H '+px+' V '+bottom);
       dot.setAttribute('cx',px);
       dot.setAttribute('cy',py);
@@ -1611,13 +1622,12 @@ function startStudio() {
         '<text class="source-guide-label" x="'+(xx+(end?-6:6))+'" y="'+(top+14)+'" text-anchor="'+
         (end?'end':'start')+'">'+(draft.route===0?'Threshold':'HDR threshold')+' · '+graphNits(threshold)+'</text>';
     }
-    const input=framePeakMarker(frame,receipt,max);
-    const output=framePeakMarker(frame,receipt,outputMax,'frameOutputPeakNits');
-    if(input&&output&&!input.outside&&!output.outside){
-      const cx=left+input.position*width,cy=bottom-output.position*height;
-      svg+='<circle class="frame-peak-dot" cx="'+cx+'" cy="'+cy+'" r="3.25"/>';
-      $('frame-peak-in').textContent=num(input.peak);
-      $('frame-peak-out').textContent=num(output.peak);
+    const framePoint=studioFramePeakPoint(points,frame,receipt,max,outputMax,sourceAxis||sourceFilters);
+    if(framePoint){
+      const [input,output]=framePoint;
+      svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="3.25"/>';
+      $('frame-peak-in').textContent=num(input);
+      $('frame-peak-out').textContent=num(output);
     }
     if(points.length){
       const badge='<g class="curve-hover-value"><rect width="124" height="22" rx="5"/><text x="62" y="15" text-anchor="middle"/></g>';
@@ -1626,7 +1636,7 @@ function startStudio() {
     if(graphMarkup!==svg){
       graph.innerHTML=svg;
       graphMarkup=svg;
-      drawGraphHover=attachGraphHover(graph,points,layout,max,outputMax);
+      drawGraphHover=attachGraphHover(graph,points,layout,max,outputMax,framePoint);
       drawGraphHover?.();
     }
   }
@@ -1825,14 +1835,15 @@ function startStudio() {
     const idle=t(player?.playing?(circuitFeedback||'Waiting for Kodi…'):'Nothing playing');
     if($('playback-idle').textContent!==idle)$('playback-idle').textContent=idle;
     $('playback-trigger').hidden=!shown;
-    const liveConfirmed=Boolean(shown&&live&&livePresented());
+    const liveConfirmed=Boolean(shown&&live?.confirmed&&p?.circuit===editCircuit&&
+      equalId(live.receipt.generation,p?.generation));
     $('playback-live').hidden=!liveConfirmed;
     if(!shown){if(playbackOpen())playbackMenu.hidePopover();return;}
     $('playback-route').textContent=shown.route??'';
     $('playback-active').textContent=shown.label;
     $('playback-applied').textContent=t(shown.profile);
-    $('playback-applied').hidden=!shown.profile;
-    $('playback-trigger').title=[shown.route,shown.label,t(shown.profile)].filter(Boolean).join(' · ');
+    $('playback-applied').hidden=liveConfirmed||!shown.profile;
+    $('playback-trigger').title=[shown.route,shown.label,t(liveConfirmed?'Live Edit':shown.profile)].filter(Boolean).join(' · ');
     $('playback-circuit-value').textContent=shown.label;
     const busy=controlBusy()||!fresh;
     const choices=current?data.options:[];
@@ -1849,7 +1860,7 @@ function startStudio() {
     $('playback-profile-reason').textContent=t(reason);
     const profileBusy=busy||!equalId(p?.generation,data?.generation)||!equalId(p?.revision,data?.revision);
     $('playback-profile').disabled=profileBusy;
-    $('playback-profile-value').textContent=t(shown.profile);
+    $('playback-profile-value').textContent=t(liveConfirmed?'Live Edit':shown.profile);
     if(reason&&playbackSection==='profile')showPlaybackSection();
     const id=data?.effectiveId??observed?.effectiveId??0;
     setPlaybackOptions('profile',reason?'':catalogue.profiles.filter(o=>o.route===c.route)
@@ -2082,7 +2093,11 @@ function startStudio() {
     if(r.state==='refused'||r.state==='obsolete'||r.finished){
       const msg=r.finished?'Original restored. Browser draft is retained.':'Live Edit ended: '+(r.reason||r.state)+'. Browser draft retained.';
       live=null;notice(msg,!r.finished);waitCapture('Pending','Waiting for current playback picture');
-    }else{live.receipt=r;live.seq=r.seq??live.seq;}
+    }else{
+      live.receipt=r;
+      live.seq=r.seq??live.seq;
+      if(r.state==='presented')live.confirmed=true;
+    }
     renderLive();
   }
   async function startLive(){

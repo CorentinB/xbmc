@@ -13,6 +13,7 @@ bool ReadScaledDVBridgeScreenshot(CWinSystemBase& window, KODI::RENDERING::CAPTU
 KODI::RENDERING::CAPTURE::StudioFrameIdentity StudioScreenshotIdentity(CWinSystemBase& window);
 bool StudioScreenshotConfirmed(CWinSystemBase& window);
 float StudioInputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
+float StudioSourcePeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 float StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id);
 bool ReadDVBridgeScreenshot(CWinSystemBase& window, KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
                             bool videoOnly = false);

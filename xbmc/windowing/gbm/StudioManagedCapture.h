@@ -61,6 +61,7 @@ public:
     if (m_request->spec.studioPeak)
     {
       m_result.frameInputPeakNits = bridge.StudioInputPeak();
+      m_result.frameSourcePeakNits = bridge.StudioSourcePeak();
       m_result.frameOutputPeakNits = bridge.StudioOutputPeak();
     }
     m_sequence = sequence;

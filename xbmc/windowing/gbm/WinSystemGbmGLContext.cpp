@@ -3884,6 +3884,12 @@ float KODI::WINDOWING::GBM::StudioInputPeak(CWinSystemBase& window, const KODI::
   auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
   return gbm ? gbm->StudioInputPeak(id) : -1.0f;
 }
+
+float KODI::WINDOWING::GBM::StudioSourcePeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
+  return gbm ? gbm->StudioSourcePeak(id) : -1.0f;
+}
 float KODI::WINDOWING::GBM::StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
 {
   auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);

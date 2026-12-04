@@ -937,6 +937,7 @@ void ServiceCaptureTaps(CApplicationPlayer& player, StudioCaptureDelivery& studi
     if (request->spec.studioPeak)
     {
       result.frameInputPeakNits = KODI::WINDOWING::GBM::StudioInputPeak(*winSystem,result.identity);
+      result.frameSourcePeakNits = KODI::WINDOWING::GBM::StudioSourcePeak(*winSystem,result.identity);
       result.frameOutputPeakNits = KODI::WINDOWING::GBM::StudioOutputPeak(*winSystem,result.identity);
     }
 #endif

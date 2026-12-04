@@ -3135,7 +3135,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   m_pendingSDRHDRInputUsed = 0;
   m_pendingSDRHDRInputValues = {};
   m_pendingIdentity = {base.binding.stream,base.binding.picture,revision};
-  BeginStudioPeak();
+  BeginStudioPeak(base.sourceInfo.profile && !expansion &&
+                  (policy.mode == DVBRIDGE_MODE_HDR10_BASIC || policy.mode == DVBRIDGE_MODE_HDR10_EXPERT));
   const auto requested = expansion ? preferences.SDRExpansionPolicy() :
       !base.sourceInfo.profile && policy.mode == DVBRIDGE_MODE_SDR ?
       preferences.HDR10Policy() : preferences.Policy();
@@ -3753,7 +3754,7 @@ KODI::RENDERING::CAPTURE::StudioFrameIdentity CDVBridgeGLES::StudioScreenshotIde
           m_pendingCurveId, m_pendingCurveRevision};
 }
 
-void CDVBridgeGLES::BeginStudioPeak()
+void CDVBridgeGLES::BeginStudioPeak(bool source)
 {
   // A managed picture may have been prepared before a Studio request arrived.
   // Bind the attempt to the request and actual picture; a later preparation
@@ -3764,7 +3765,8 @@ void CDVBridgeGLES::BeginStudioPeak()
     dvbridge_renderer_begin_studio_peak(m_renderer, nullptr);
   m_studioPeakRequest = requested;
   m_studioPeakIdentity = requested ? m_pendingIdentity : dvbridge_identity{};
-  dvbridge_renderer_begin_studio_peak(m_renderer,requested ? &m_pendingIdentity : nullptr);
+  dvbridge_renderer_begin_studio_peak_for_domain(m_renderer, requested ? &m_pendingIdentity : nullptr,
+                                                source);
 }
 
 std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest> CDVBridgeGLES::StudioPeakAttempt() const
@@ -3776,6 +3778,12 @@ float CDVBridgeGLES::StudioInputPeak() const
 {
   float peak=-1.0f;
   return dvbridge_renderer_read_studio_peak(m_renderer,&m_pendingIdentity,&peak) ? peak : -1.0f;
+}
+
+float CDVBridgeGLES::StudioSourcePeak() const
+{
+  float peak = -1.0f;
+  return dvbridge_renderer_read_studio_source_peak(m_renderer, &m_pendingIdentity, &peak) ? peak : -1.0f;
 }
 
 float CDVBridgeGLES::StudioOutputPeak() const

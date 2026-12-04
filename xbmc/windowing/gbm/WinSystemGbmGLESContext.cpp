@@ -5264,6 +5264,17 @@ float CWinSystemGbmGLESContext::StudioInputPeak(const KODI::RENDERING::CAPTURE::
   return -1.0f;
 }
 
+float CWinSystemGbmGLESContext::StudioSourcePeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+{
+  if (!id.Valid())
+    return -1.0f;
+  if (HasDVBridgeScreenshot() && m_dvFrame && m_dvBridge && m_dvBridge->StudioScreenshotIdentity() == id)
+    return m_dvBridge->StudioSourcePeak();
+  if (m_nativeStudioPeak && m_nativeStudioPeak->identity == id)
+    return m_nativeStudioPeak->input;
+  return -1.0f;
+}
+
 float CWinSystemGbmGLESContext::StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
 {
   if (!id.Valid())
@@ -5279,6 +5290,12 @@ float KODI::WINDOWING::GBM::StudioInputPeak(CWinSystemBase& window, const KODI::
 {
   auto* gbm = dynamic_cast<CWinSystemGbmGLESContext*>(&window);
   return gbm ? gbm->StudioInputPeak(id) : -1.0f;
+}
+
+float KODI::WINDOWING::GBM::StudioSourcePeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
+{
+  auto* gbm = dynamic_cast<CWinSystemGbmGLESContext*>(&window);
+  return gbm ? gbm->StudioSourcePeak(id) : -1.0f;
 }
 float KODI::WINDOWING::GBM::StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
 {

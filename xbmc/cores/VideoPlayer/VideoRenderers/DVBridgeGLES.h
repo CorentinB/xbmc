@@ -60,6 +60,7 @@ public:
                             KODI::RENDERING::CAPTURE::StudioReferenceCarrier* deferred = nullptr);
   KODI::RENDERING::CAPTURE::StudioFrameIdentity StudioScreenshotIdentity() const;
   float StudioInputPeak() const;
+  float StudioSourcePeak() const;
   float StudioOutputPeak() const;
   std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest> StudioPeakAttempt() const;
   bool RegradedNativeDV() const
@@ -447,7 +448,7 @@ private:
   dvbridge_identity m_pendingIdentity{};
   dvbridge_identity m_studioPeakIdentity{};
   std::weak_ptr<KODI::RENDERING::CAPTURE::CaptureRequest> m_studioPeakRequest;
-  void BeginStudioPeak();
+  void BeginStudioPeak(bool source = false);
   dvbridge_identity m_failedIdentity{};
   DVBRIDGE::OutputPreferences m_requested;
   DVBRIDGE::CurveRecipe m_pendingRecipe{};

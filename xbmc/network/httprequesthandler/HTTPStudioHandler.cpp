@@ -125,6 +125,8 @@ Json Capture(bool framePeak)
     {"generation",id.generation},{"stream",id.stream},{"picture",id.picture},{"selectionRevision",id.selectionRevision},
     {"id",id.profileId},{"profileRevision",id.profileRevision},
     {"image","data:image/jpeg;base64,"+Base64::Encode(reinterpret_cast<const char*>(encoded),static_cast<unsigned int>(size))}};
+  if(framePeak && std::isfinite(result.frameSourcePeakNits) && result.frameSourcePeakNits>=0)
+    response["frameSourcePeakNits"]=result.frameSourcePeakNits;
   if(framePeak && std::isfinite(result.frameInputPeakNits) && result.frameInputPeakNits>=0)
     response["frameInputPeakNits"]=result.frameInputPeakNits;
   if(framePeak && std::isfinite(result.frameOutputPeakNits) && result.frameOutputPeakNits>=0)

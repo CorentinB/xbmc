@@ -94,6 +94,7 @@ StudioCaptureStatus CCaptureService::CaptureStudio(CaptureResult& sdr, bool fram
     return StudioCaptureStatus::UNAVAILABLE;
   sdr.identity = result.identity;
   sdr.frameInputPeakNits = framePeak ? result.frameInputPeakNits : -1.0f;
+  sdr.frameSourcePeakNits = framePeak ? result.frameSourcePeakNits : -1.0f;
   sdr.frameOutputPeakNits = framePeak ? result.frameOutputPeakNits : -1.0f;
   return StudioCaptureStatus::OK;
 }

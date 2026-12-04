@@ -249,6 +249,7 @@ public:
   bool DVPQSubtitlesReady() const { return m_dvPQSubtitleDraws != 0; }
   bool HasDVBridgeScreenshot() const { return m_dvState.Captured() || m_hdrConversion; }
   float StudioInputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
+  float StudioSourcePeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
   float StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
   void StageNativeStudioPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id, float inputNits, float outputNits);
   bool IsDVBridgeScreenshotSDR() const
