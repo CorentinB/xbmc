@@ -850,11 +850,49 @@ bool CDecoder::Open(AVCodecContext* avctx, AVCodecContext* mainctx, const enum A
   framesCtx->width  = avctx->coded_width;
   framesCtx->height = avctx->coded_height;
 
+  // FEL and HDR10 AI size their pools for separately managed frame lifetimes.
+  // Leave their pool ownership on the original path.
+  bool canRetainPool = true;
+#ifdef HAVE_DVBRIDGE
+  canRetainPool = !dvDecoder || !dvDecoder->NeedsDVEnhancement();
+#endif
+#ifdef CB1_HAS_HDR10_AI
+  canRetainPool &= m_hdr10AIBuffers == DVBRIDGE::HDR10AIBuffers::Native;
+#endif
+  if (canRetainPool)
+  {
+    std::unique_lock lock(m_DecoderSection);
+    m_framesRef.reset(av_buffer_ref(framesRef));
+    m_swFormat = avctx->pix_fmt;
+    m_profile = avctx->profile;
+    m_refs = avctx->refs;
+  }
   avctx->hw_frames_ctx = framesRef;
   avctx->get_buffer2 = CDecoder::FFGetBuffer;
   avctx->slice_flags = SLICE_FLAG_CODED_ORDER|SLICE_FLAG_ALLOW_FIELD;
 
   return true;
+}
+
+bool CDecoder::Reuse(AVCodecContext* avctx, const enum AVPixelFormat fmt)
+{
+  std::unique_lock lock(m_DecoderSection);
+  if (!m_framesRef || fmt != AV_PIX_FMT_VAAPI || !m_vaapiConfigured ||
+      m_DisplayState != VAAPI_OPEN ||
+      avctx->pix_fmt != m_swFormat || avctx->profile != m_profile || avctx->refs != m_refs ||
+      avctx->coded_width != m_vaapiConfig.surfaceWidth ||
+      avctx->coded_height != m_vaapiConfig.surfaceHeight ||
+      avctx->width != m_vaapiConfig.vidWidth || avctx->height != m_vaapiConfig.vidHeight ||
+      av_cmp_q(avctx->sample_aspect_ratio, m_vaapiConfig.aspect) != 0)
+    return false;
+
+#ifdef CB1_HAS_HDR10_AI
+  if (static_cast<ICallbackHWAccel*>(avctx->opaque)->GetHDR10AIBufferCount() !=
+      DVBRIDGE::HDR10AIBuffers::Native)
+    return false;
+#endif
+
+  return av_buffer_replace(&avctx->hw_frames_ctx, m_framesRef.get()) == 0;
 }
 
 void CDecoder::Close()
@@ -865,6 +903,7 @@ void CDecoder::Close()
 
   FiniVAAPIOutput();
 
+  m_framesRef.reset();
   m_deviceRef.reset();
 
   if (m_vaapiConfig.context)
