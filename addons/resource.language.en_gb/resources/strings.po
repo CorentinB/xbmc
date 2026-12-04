@@ -27128,7 +27128,11 @@ msgid "Enhanced"
 msgstr ""
 
 msgctxt "#41228"
-msgid "Normal keeps CB1 warnings, errors and key playback and display events. Enhanced includes detailed CB1 diagnostics. Kodi debug logging is controlled separately."
+msgid "Normal keeps key CB1 events. Enhanced adds detailed diagnostics. Beta extensive also records render queue state on buffer timeouts without Kodi debug logging."
+msgstr ""
+
+msgctxt "#41229"
+msgid "Beta extensive"
 msgstr ""
 
 msgctxt "#41270"

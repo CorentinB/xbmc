@@ -1265,7 +1265,8 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
   if (m_speed > DVD_PLAYSPEED_NORMAL)
     maxWaitTime = std::max(timeToDisplay, 0ms);
 #ifdef HAVE_DVBRIDGE
-  const bool traceBuffer = DVBRIDGE::OverlayDebugEnabled();
+  const bool extensive = DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  const bool traceBuffer = extensive || DVBRIDGE::OverlayDebugEnabled();
   const auto bufferStart = traceBuffer ? DVBRIDGE::OverlayClock::now() : DVBRIDGE::OverlayClock::time_point{};
 #endif
   int buffer = m_renderManager.WaitForBuffer(m_bAbortOutput, maxWaitTime);
@@ -1288,7 +1289,7 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
     {
       CLog::Log(LOGWARNING, "{} - timeout waiting for buffer", __FUNCTION__);
 #ifdef HAVE_DVBRIDGE
-      if (traceBuffer && DVBRIDGE::OverlayDebugEnabled())
+      if (traceBuffer && (extensive || DVBRIDGE::OverlayDebugEnabled()))
       {
         static thread_local DVBRIDGE::DiagnosticInterval interval;
         const uint64_t now = DVBRIDGE::DiagnosticNowMs();
@@ -1298,7 +1299,7 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
           const auto waitUs = DVBRIDGE::OverlayElapsedUs(bufferStart);
           int queued, discard, free;
           m_processInfo.GetRenderBuffers(queued, discard, free);
-          CLog::Log(LOGDEBUG, "CB1 render buffer timeout: now_ms={} wait_us={} timeout_ms={} "
+          CLog::Log(extensive ? LOGINFO : LOGDEBUG, "CB1 render buffer timeout: now_ms={} wait_us={} timeout_ms={} "
                     "last_render_free={} last_render_queued={} last_render_discard={} drop_total={} skip_total={}",
                     now, waitUs, maxWaitTime.count(), free, queued, discard, m_iDroppedFrames,
                     m_renderManager.GetSkippedFrames());
