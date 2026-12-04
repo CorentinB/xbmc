@@ -565,7 +565,7 @@ MHD_RESULT CHTTPStudioHandler::Reply(std::string response,const char* type,int s
   m_data=std::move(response);m_range.SetData(m_data.data(),m_data.size());
   m_response.type=HTTPMemoryDownloadNoFreeCopy;m_response.status=status;m_response.contentType=type;m_response.totalLength=m_data.size();
   m_response.headers.emplace("Cache-Control","no-store");m_response.headers.emplace("X-Content-Type-Options","nosniff");
-  m_response.headers.emplace("Content-Security-Policy","default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'");
+  m_response.headers.emplace("Content-Security-Policy","default-src 'self'; img-src 'self' data: https://github.com https://raw.githubusercontent.com https://user-images.githubusercontent.com https://private-user-images.githubusercontent.com https://release-assets.githubusercontent.com https://opengraph.githubassets.com; style-src 'self'; script-src 'self'; frame-ancestors 'none'");
   return MHD_YES;
 }
 HttpResponseRanges CHTTPStudioHandler::GetResponseData() const { return {m_range}; }
