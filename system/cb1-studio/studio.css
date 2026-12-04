@@ -883,7 +883,6 @@ dialog h2 { font-size:1.6rem; }
 #profile-live-label { font-size:.8rem;color:#e4cec0; }
 #profile-live-detail { font-size:.75rem; }
 #profile-live-detail:empty { display:none; }
-#profile-live-compatibility.live-active #profile-live-label { color:var(--green); }
 #editor .title-row #live-trigger:has(#activate-live[hidden]) { display:none; }
 #editor .editor-actions { gap:8px; }
 #editor .editor-actions > button, #editor .editor-actions > button.primary {
