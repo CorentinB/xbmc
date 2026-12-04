@@ -590,6 +590,7 @@ void CGUIDialogSelect::SetPlaybackUpscalers(const CFileItemList& items,
   m_cb1OtherOutput = output;
   SetProperty("CB1.SwitchTabs", true);
   SetProperty("CB1.SwitchUpscalers", false);
+  SetProperty("CB1.SwitchHasUpscalers", true);
 }
 
 void CGUIDialogSelect::SwitchPlaybackPage(bool upscalers)

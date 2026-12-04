@@ -825,7 +825,7 @@ CB1::ToneCurves::QuickSwitchPage ShowCurveChoices(CGUIDialogSelect& dialog, Curv
     dialog.SetUseDetails(true);
     dialog.SetHeading(strings.Get(40876));
     dialog.SetProperty("CB1.PlaybackModes", true);
-    dialog.SetProperty("CB1.SwitchTabs", upscalers);
+    dialog.SetProperty("CB1.SwitchTabs", true);
     dialog.SetProperty("CB1.SwitchHasUpscalers", upscalers);
     dialog.SetProperty("CB1.SwitchProfiles", true);
     dialog.SetProperty("CB1.PlaybackCurves", true);
@@ -1706,8 +1706,8 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       FillPlaybackUpscalers(*dialog, *player, video, selectUpscaler);
     }
     dialog->OpenOnPlaybackUpscalers(startPage == QuickSwitchPage::Upscalers);
-    dialog->Open();
     const bool hasUpscalers = dialog->HasPlaybackUpscalers();
+    dialog->Open();
     const bool upscalePage = dialog->IsPlaybackUpscalerPage();
     dialog->SetPlaybackRefresh({});
     ClearQuickSwitchProperties(*dialog);

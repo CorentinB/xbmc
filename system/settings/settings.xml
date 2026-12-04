@@ -425,6 +425,11 @@
           <constraints><options><option label="40918">0</option><option label="40919">1</option></options></constraints>
           <control type="list" format="string" />
         </setting>
+        <setting id="dvbridge.lldvformat" parent="dvbridge.playback" type="action" label="41200" help="41201">
+          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <dependencies><dependency type="visible" setting="dvbridge.outputmode" operator="is">7</dependency></dependencies>
+          <control type="button" format="action" />
+        </setting>
         <setting id="dvbridge.hdr10source" type="integer" label="40865" help="40870">
           <requirement>HAVE_CB1_HDR10_AI</requirement><level>0</level><default>0</default>
           <constraints><options>
@@ -484,6 +489,15 @@
         </setting>
         <setting id="dvbridge.sdrgamut" type="action" label="41270" help="41271">
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <dependencies>
+            <dependency type="visible"><or>
+              <condition setting="dvbridge.outputmode">6</condition>
+              <condition setting="dvbridge.sdrsource">6</condition>
+              <condition setting="dvbridge.hdr10source">4</condition>
+              <condition setting="dvbridge.hdr10plussource">4</condition>
+              <condition setting="dvbridge.hlgsource">2</condition>
+            </or></dependency>
+          </dependencies>
           <control type="button" format="action" />
         </setting>
         <setting id="dvbridge.sdrgamutvalue" type="integer" label="41270">
@@ -536,10 +550,6 @@
           </dependencies>
           <constraints><minimum>0</minimum><maximum>5</maximum><step>0.001</step></constraints>
           <control type="edit" format="string" />
-        </setting>
-        <setting id="dvbridge.lldvformat" type="action" label="41200" help="41201">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
-          <control type="button" format="action" />
         </setting>
         <setting id="dvbridge.lldvformatvalue" type="integer" label="41200">
           <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible>
