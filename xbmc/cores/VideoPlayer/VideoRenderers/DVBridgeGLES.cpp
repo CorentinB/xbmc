@@ -3135,8 +3135,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   m_pendingSDRHDRInputUsed = 0;
   m_pendingSDRHDRInputValues = {};
   m_pendingIdentity = {base.binding.stream,base.binding.picture,revision};
-  BeginStudioPeak(base.sourceInfo.profile && !expansion &&
-                  (policy.mode == DVBRIDGE_MODE_HDR10_BASIC || policy.mode == DVBRIDGE_MODE_HDR10_EXPERT));
+  BeginStudioPeak(true);
   const auto requested = expansion ? preferences.SDRExpansionPolicy() :
       !base.sourceInfo.profile && policy.mode == DVBRIDGE_MODE_SDR ?
       preferences.HDR10Policy() : preferences.Policy();
@@ -3478,7 +3477,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareCurveFrame(
   m_pendingMetadata={};
   m_hdr10plusMetadata.reset();
   m_pendingIdentity={base.binding.stream,base.binding.picture,config.revision};
-  BeginStudioPeak();
+  BeginStudioPeak(true);
   m_prepared=m_packed=m_pending=m_direct=false;
   dvbridge_gl_frame imported{};
   if (!ImportDVLayer(&imported,m_gl->gpu,base,nullptr,true))

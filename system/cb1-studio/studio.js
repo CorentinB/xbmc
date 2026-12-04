@@ -116,6 +116,17 @@ function framePeakMarker(frame,receipt,max,field='frameInputPeakNits') {
   if(!frame||!Number.isFinite(peak)||peak<0||!Number.isFinite(max)||max<=0||!captureMatches(frame,receipt))return null;
   return {peak,position:Math.min(peak/max,1),outside:peak>max};
 }
+function measuredFramePeak(frame,receipt,sourceDomain) {
+  if(!frame||!captureMatches(frame,receipt))return null;
+  const nits=key=>Number.isFinite(frame[key])&&frame[key]>=0?frame[key]:null;
+  const input=nits(sourceDomain?'frameSourcePeakNits':'frameInputPeakNits');
+  const mapped=sourceDomain&&input===null?nits('frameInputPeakNits'):null;
+  const output=nits('frameOutputPeakNits');
+  return input===null&&mapped===null&&output===null?null:{input,mapped,output};
+}
+function liveCompatibleOption(option,route) {
+  return option.enabled===true && option.profileSwitch===true && !option.legacy && option.route===route;
+}
 function curvePointAt(points, input) {
   if (!Number.isFinite(input) || !points.length || input < points[0][0]) return null;
   const upper=points.findIndex(point=>point[0]>=input);
@@ -226,7 +237,7 @@ function playbackRoute(source, output, playerLed = false){
   const tv = output==='SDR' ? 'SDR' : output && (playerLed || hdr(output)) ? 'HDR' : '';
   return input && tv ? input+' → '+tv : '';
 }
-if(typeof module==='object')module.exports={playbackRoute,portable,captureMatches,framePeakMarker,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={playbackRoute,portable,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -283,7 +294,7 @@ function startStudio() {
     }
     if(epoch!==languageEpoch)return;
     languageTag=bcp(locale);
-    languageStrings=bundled[locale]||bundled[family]||bundled.en_gb;
+    languageStrings={...bundled[family],...bundled[locale]};
     nativeStrings=new Map();localStrings=new Map();loadNativeLocale(native);
     document.documentElement.lang=languageTag;
     staticLabels.forEach(refresh=>refresh());
@@ -616,12 +627,11 @@ function startStudio() {
   }
   function markDirty(sample){
     draftVersion++;intentVersion++;dirty=JSON.stringify(draft)!==JSON.stringify(baseline);$('profile-name').textContent=draft.name;
-    $('profile-subtitle').textContent=routes[draft.route];
     if(live){waitCapture('Pending','Waiting for the revised picture');queueUpdate();}
     queuePreview(false,sample);renderLive();
   }
   function renderEditor(){
-    $('profile-name').textContent=draft.name;$('profile-subtitle').textContent=routes[draft.route];
+    $('profile-name').textContent=draft.name;
     all('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
     $('graph-panel').hidden=tab!=='tone';$('tone-controls').hidden=tab!=='tone';$('tweak-panel').hidden=tab==='tone';
     renderOutput();renderQuick();renderTweaks();renderLive();renderGraph();
@@ -1566,7 +1576,7 @@ function startStudio() {
   }
   function attachGraphHover(graph,points,layout,max,outputMax,framePoint){
     const group=graph.querySelector('.curve-hover'),peak=graph.querySelector('.frame-peak-dot');
-    if(!group&&!peak){showFramePeak(false);return null;}
+    if(!group&&!peak)return null;
     const guide=group?.querySelector('path'),dot=group?.querySelector('circle');
     const [input,output]=group?.querySelectorAll('.curve-hover-value')??[];
     const [inputText,outputText]=group?.querySelectorAll('text')??[];
@@ -1575,7 +1585,6 @@ function startStudio() {
     const bound=(value,min,max)=>Math.min(max,Math.max(min,value));
     return ()=>{
       group?.setAttribute('visibility','hidden');
-      showFramePeak(false);
       if(!group||!graphPointer)return;
       const matrix=graph.getScreenCTM();
       if(!matrix)return;
@@ -1592,7 +1601,6 @@ function startStudio() {
       const [nitsIn,nitsOut]=point;
       const px=left+nitsIn/max*width,py=bottom-nitsOut/outputMax*height;
       dot.setAttribute('visibility',onPeak?'hidden':'visible');
-      if(onPeak)showFramePeak(true);
       guide.setAttribute('d','M '+left+' '+py+' H '+px+' V '+bottom);
       dot.setAttribute('cx',px);
       dot.setAttribute('cy',py);
@@ -1669,12 +1677,25 @@ function startStudio() {
         '<text class="source-guide-label" x="'+(xx+(end?-6:6))+'" y="'+(top+14)+'" text-anchor="'+
         (end?'end':'start')+'">'+(draft.route===0?'Threshold':'HDR threshold')+' · '+graphNits(threshold)+'</text>';
     }
-    const framePoint=studioFramePeakPoint(points,frame,receipt,max,outputMax,sourceAxis||sourceFilters);
+    const sourceDomain=sourceAxis||sourceFilters;
+    const measured=measuredFramePeak(frame,receipt,sourceDomain);
+    const peakCurve=live&&!receipt?.adjusted?[]:
+      selectedSlot?(graphSample(references[selectedSlot-1])??[]):points;
+    const framePoint=studioFramePeakPoint(peakCurve,frame,receipt,max,outputMax,sourceDomain);
+    showFramePeak(Boolean(measured));
+    if(measured){
+      const input=measured.input??measured.mapped;
+      const predicted=measured.input===null?null:curvePointAt(peakCurve,measured.input)?.[1];
+      const output=measured.output??predicted;
+      $('frame-peak-in-label').textContent=t(measured.mapped===null?'Nits in':'Mapped nits');
+      $('frame-peak-in').textContent=input==null?'—':num(input);
+      $('frame-peak-out-label').textContent=t(measured.output===null&&predicted!=null?'Curve out':
+        sourceFilters?'Display output (nits)':'Nits out');
+      $('frame-peak-out').textContent=output==null?'—':num(output);
+    }
     if(framePoint){
       const [input,output]=framePoint;
       svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="3.25"/>';
-      $('frame-peak-in').textContent=num(input);
-      $('frame-peak-out').textContent=num(output);
     }
     if(points.length){
       const badge='<g class="curve-hover-value"><rect width="124" height="22" rx="5"/><text x="62" y="15" text-anchor="middle"/></g>';
@@ -1864,10 +1885,12 @@ function startStudio() {
   const presentedChoice=(data,player)=>equalId(data?.serial,player?.serial)?
     data.options?.find(o=>equalId(o.value,data.current)):null;
   const playbackLabel=o=>nativeText(o.value,o.label);
-  const playbackOption=(key,id,label,selected,detail='',disabled=false,route='')=>
+  const playbackOption=(key,id,label,selected,detail='',disabled=false,route='',liveHint='')=>
     '<button type="button" data-playback-'+key+'="'+esc(id)+'" aria-pressed="'+selected+'"'+
-    (disabled?' disabled':'')+'><span class="choice-route">'+esc(route)+'</span><span class="choice-label">'+
-    esc(label)+(detail?'<small>'+esc(detail)+'</small>':'')+'</span></button>';
+    (disabled?' disabled':'')+(liveHint?' data-live-compatible':'')+
+    '><span class="choice-route">'+esc(route)+'</span><span class="choice-label">'+
+    esc(label)+(detail?'<small>'+esc(detail)+'</small>':'')+'</span>'+
+    (liveHint?'<span class="choice-live">'+esc(t(liveHint))+'</span>':'')+'</button>';
   function setPlaybackOptions(key,html){
     const choices=$('playback-'+key+'-choices');
     if(choices.dataset.markup!==html){choices.innerHTML=html;choices.dataset.markup=html;}
@@ -1886,7 +1909,8 @@ function startStudio() {
         Number(id)?byId(id)?.name??'Profile applied':'No profile';
       presentedPlayback={serial:player.serial,route,label:playbackLabel(current),profile,
         source:data.source==='Dolby Vision'?'DV':data.source,
-        output:route?(current.lldv?'Dolby Vision LLDV':data.output):''};
+        output:route?(current.lldv?'Dolby Vision LLDV':
+          data.output==='Dolby Vision · TV-Led'?'Dolby Vision TV-Led':data.output):''};
     }
     const shown=presentedPlayback;
     $('playback-idle').hidden=Boolean(shown);
@@ -1898,7 +1922,9 @@ function startStudio() {
     $('playback-live').hidden=!liveConfirmed;
     if(!shown){if(playbackOpen())playbackMenu.hidePopover();return;}
     $('playback-input').textContent=shown.source||t('Unavailable');
-    $('playback-output').textContent=shown.output?t('TV')+' '+shown.output:t('TV output pending');
+    $('playback-output').textContent=shown.output||t('Output pending');
+    $('playback-route').textContent=shown.route;
+    $('playback-route').hidden=!shown.route;
     $('playback-active').textContent=shown.label;
     $('playback-applied').textContent=t(shown.profile);
     $('playback-applied').hidden=liveConfirmed||!shown.profile;
@@ -1907,9 +1933,14 @@ function startStudio() {
     const busy=controlBusy()||!fresh;
     const choices=current?data.options:[];
     $('playback-circuit').disabled=busy||!choices.length;
-    setPlaybackOptions('circuit',choices.map(o=>playbackOption('circuit',o.value,playbackLabel(o),o===current,
-      o!==current&&!o.enabled&&o.reason?o.reason.replaceAll('-',' '):'',busy||!o.enabled,
-      routes[o.route])).join(''));
+    const editorEligible=page==='editor'&&draft&&state.enabled&&!isLegacy()&&!selectedSlot;
+    setPlaybackOptions('circuit',choices.map(o=>{
+      const compatible=!busy&&editorEligible&&liveCompatibleOption(o,draft.route)&&
+        o.circuit&&presetFitsCircuit(draft,o.circuit);
+      const hint=compatible?(o!==current?'Profile matches':!admission()?'Live Edit available':''):'';
+      return playbackOption('circuit',o.value,playbackLabel(o),o===current,
+        o!==current&&!o.enabled&&o.reason?o.reason.replaceAll('-',' '):'',busy||!o.enabled,routes[o.route],hint);
+    }).join(''));
     const reason=current?.legacy?'Profiles unavailable for Legacy circuits':
       state.enabled===false?'Profiles are off':
       current?.profileSwitch===false?'Change profiles for this circuit in Kodi.':
@@ -2062,7 +2093,10 @@ function startStudio() {
       throw Error('Playback changed.');
     if(equalId(id,old.effectiveId)&&!live)return;
     circuitSwitching=true;circuitFeedback='Applying profile…';clearTimeout(liveTimer);renderCircuits();
-    if(page==='editor')renderLive();
+    if(page==='editor'){
+      waitCapture('Updating','Waiting for the playback profile');
+      renderLive();
+    }
     try{
       const restore=Boolean(live);
       await restoreForCircuitSwitch();
@@ -2137,18 +2171,22 @@ function startStudio() {
     const profileRoute=routes[draft.route];
     const activeRoute=presentedPlayback?.route;
     const mismatch=activeRoute&&profileRoute!==activeRoute&&!circuitPending();
+    $('profile-route').textContent=profileRoute;
     const compatibility=$('profile-live-compatibility');
-    compatibility.hidden=Boolean(live);
-    const message=mismatch?t('Live Edit unavailable. Profile and playback routes differ.'):
-      why?t('Live Edit unavailable.')+' '+t(why):t('Live Edit available for this playback.');
-    const summary=t('Profile')+' '+profileRoute+(mismatch?'  ·  '+t('Playback')+' '+activeRoute:'')+'  ·  '+message;
-    if(compatibility.textContent!==summary)compatibility.textContent=summary;
-    $('draft-badge').textContent=live?'Live draft':isLegacy()?'Read only':'Browser draft';$('draft-badge').classList.toggle('good',Boolean(live));
+    const liveLabel=live?'Live Edit active':why?'Live Edit unavailable':'';
+    const detail=mismatch?t('Playback')+' '+activeRoute:why?t(why):'';
+    compatibility.hidden=!liveLabel;
+    compatibility.classList.toggle('live-active',Boolean(live));
+    $('profile-live-label').textContent=t(liveLabel);
+    $('profile-live-detail').textContent=live?'':detail;
+    $('draft-badge').hidden=!live&&!isLegacy();
+    $('draft-badge').textContent=t(live?'Live draft':'Read only');
+    $('draft-badge').classList.toggle('good',Boolean(live));
     $('activate-live').disabled=Boolean(selectedSlot||live||why||pending||liveBusy||saveBusy||openingEditor);
-    $('activate-live').textContent=live?'Live Edit active':'Start live edit';$('activate-live').hidden=Boolean(live);$('activate-live').title=why;
-    $('live-trigger').title=why;
+    $('activate-live').textContent=t(live?'Live Edit active':'Start live edit');$('activate-live').hidden=Boolean(live);$('activate-live').title=t(why);
+    $('live-trigger').title=t(why);
     $('live-trigger').tabIndex=why?0:-1;
-    $('live-trigger').setAttribute('aria-label',why?'Live Edit unavailable. '+why:'Start Live Edit');
+    $('live-trigger').setAttribute('aria-label',why?t('Live Edit unavailable')+'. '+t(why):t('Start live edit'));
     $('restore').disabled=Boolean(liveBusy||saveBusy||openingEditor||(!live&&(selectedSlot||!dirty)));
     $('original').disabled=Boolean(!present||liveBusy||live.receipt.restoring||saveBusy);
     $('adjusted').disabled=$('original').disabled;

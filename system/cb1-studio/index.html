@@ -15,7 +15,7 @@
     <div class="playback-summary">
       <span id="playback-idle" role="status">Nothing playing</span>
       <button id="playback-trigger" type="button" popovertarget="playback-menu" aria-label="Playback" hidden>
-        <span class="playback-step playback-input"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m6 4.5 7 4.5-7 4.5z"/></svg><span id="playback-input"></span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-circuit-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h4l4 8h4M3 13h4l4-8h4m-2-2 2 2-2 2m0 4 2 2-2 2"/></svg><strong id="playback-active"></strong></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-profile-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 3.5v11m6-11v11M3.75 7h4.5m1.5 4h4.5"/></svg><span id="playback-applied"></span><span id="playback-live" hidden>Live Edit</span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-tv"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="4.5" width="13" height="9" rx="1"/></svg><span id="playback-output"></span></span>
+        <span class="playback-step playback-input"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m6 4.5 7 4.5-7 4.5z"/></svg><span id="playback-input"></span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-circuit-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h4l4 8h4M3 13h4l4-8h4m-2-2 2 2-2 2m0 4 2 2-2 2"/></svg><span id="playback-route" hidden></span><strong id="playback-active"></strong></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-profile-step"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M6 3.5v11m6-11v11M3.75 7h4.5m1.5 4h4.5"/></svg><span id="playback-applied"></span><span id="playback-live" hidden>Live Edit</span></span><svg class="playback-chevron" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 5.5 3.5 3.5L7 12.5"/></svg><span class="playback-step playback-tv"><svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="4.5" width="13" height="9" rx="1"/></svg><span id="playback-output"></span></span>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.5" d="m4 6 4 4 4-4"/></svg>
       </button>
     </div>
@@ -69,7 +69,7 @@
       <div class="panel library"><div class="panel-heading"><h2>Your profiles</h2><input id="profile-search" type="search" placeholder="Find a profile…" aria-label="Find a profile"></div><div id="profile-list" class="profile-list"><p class="muted">Loading profiles…</p></div></div>
     </section>
     <section id="editor" class="page" hidden>
-      <div class="page-heading editor-heading"><div class="editor-identity"><button class="breadcrumb" id="back-profiles">‹ Profiles</button><div class="title-row"><h1 id="profile-name"></h1><span id="draft-badge" class="badge">Browser draft</span><span id="live-trigger"><button id="activate-live" class="primary" disabled>Start live edit</button></span></div><p id="profile-subtitle"></p><p id="profile-live-compatibility" hidden></p></div>
+      <div class="page-heading editor-heading"><div class="editor-identity"><button class="breadcrumb" id="back-profiles">‹ Profiles</button><div class="title-row"><h1 id="profile-name"></h1><span id="profile-route"></span><span id="draft-badge" class="badge" hidden></span><span id="live-trigger" aria-describedby="profile-live-compatibility"><button id="activate-live" class="primary" disabled>Start live edit</button></span><span id="profile-live-compatibility" role="status" hidden><strong id="profile-live-label"></strong><small id="profile-live-detail"></small></span></div></div>
         <div class="actions editor-actions">
           <button id="export-json">Export JSON</button>
           <button id="remove-profile" class="danger">Delete profile</button>
@@ -91,7 +91,7 @@
             <label class="compact">Input zoom <select id="graph-input-zoom" aria-label="Input zoom"></select></label>
             <label class="compact">Output zoom <select id="graph-output-zoom" aria-label="Output zoom"></select></label>
             <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
-            <div class="frame-peak-readout" id="frame-peak-readout" aria-hidden="true"><span>Peak</span><span>Nits in <strong id="frame-peak-in"></strong></span><span>Nits out <strong id="frame-peak-out"></strong></span></div>
+            <div class="frame-peak-readout" id="frame-peak-readout" aria-hidden="true"><span>Peak</span><span><span id="frame-peak-in-label">Nits in</span> <strong id="frame-peak-in"></strong></span><span><span id="frame-peak-out-label">Nits out</span> <strong id="frame-peak-out"></strong></span></div>
           </div>
         </section>
           <div id="tone-controls" class="tone-controls">

@@ -14,7 +14,27 @@ const studioFrenchAdjustments = {
   'Live Edit unavailable. Profile and playback routes differ.':'Édition en direct indisponible. Les trajets du profil et de la lecture diffèrent.',
   'This preset requires a compatible conversion circuit.':'Ce préréglage nécessite un circuit de conversion compatible.',
   'Playback is using a fallback circuit. Profile switching is unavailable.':'La lecture utilise un circuit de repli. Le changement de profil est indisponible.',
-  'TV output pending':'Sortie TV en attente'
+  'Output pending':'Sortie en attente'
 };
 for(const locale of ['fr_fr','fr_ca'])
   Object.assign(studioTranslations[locale] ??= {}, studioFrenchAdjustments);
+
+const studioProfileLabels = ["Live Edit available", "Live Edit unavailable", "Live Edit active", "Mapped nits", "Curve out", "BT.2408 Direct Mapping", "BT.2446 A Inverse", "SDR Output Gamma", "Gamma Correction"];
+for(const [locales,labels] of [
+  [["fr_fr", "fr_ca"], ["Édition possible", "Édition en direct indisponible", "Édition en direct active", "Nits après conversion", "Sortie calculée", "BT.2408 conversion directe", "BT.2446 A inverse", "Gamma de sortie SDR", "Correction gamma"]],
+  [["de_de"], ["Live-Edit möglich", "Live-Edit nicht verfügbar", "Live-Edit aktiv", "Nits nach Umrechnung", "Kurvenausgabe", "BT.2408 Direktumrechnung", "BT.2446 A invers", "SDR-Ausgabegamma", "Gammakorrektur"]],
+  [["es_es", "es_mx", "es_ar"], ["Edición disponible", "Edición en vivo no disponible", "Edición en vivo activa", "Nits tras conversión", "Salida de la curva", "BT.2408 conversión directa", "BT.2446 A inversa", "Gamma de salida SDR", "Corrección gamma"]],
+  [["it_it"], ["Modifica disponibile", "Modifica in diretta non disponibile", "Modifica in diretta attiva", "Nit dopo conversione", "Uscita della curva", "BT.2408 conversione diretta", "BT.2446 A inversa", "Gamma di uscita SDR", "Correzione gamma"]],
+  [["nl_nl"], ["Live bewerken mogelijk", "Live bewerken niet beschikbaar", "Live bewerken actief", "Nits na conversie", "Curve-uitvoer", "BT.2408 directe omzetting", "BT.2446 A omgekeerd", "SDR-uitvoergamma", "Gammacorrectie"]],
+  [["pt_pt", "pt_br"], ["Edição disponível", "Edição em direto indisponível", "Edição em direto ativa", "Nits após conversão", "Saída da curva", "BT.2408 conversão direta", "BT.2446 A inversa", "Gama de saída SDR", "Correção de gama"]],
+  [["pl_pl"], ["Edycja dostępna", "Edycja na żywo niedostępna", "Edycja na żywo aktywna", "Nity po konwersji", "Wyjście krzywej", "BT.2408 konwersja bezpośrednia", "BT.2446 A odwrotna", "Gamma wyjścia SDR", "Korekcja gamma"]],
+  [["ru_ru"], ["Правка доступна", "Правка в реальном времени недоступна", "Правка в реальном времени активна", "Ниты после преобразования", "Выход кривой", "BT.2408 прямое преобразование", "BT.2446 A обратное", "Гамма выхода SDR", "Коррекция гаммы"]],
+  [["zh_cn"], ["可实时编辑", "无法实时编辑", "实时编辑中", "映射后亮度", "曲线输出", "BT.2408 直接映射", "BT.2446 A 逆映射", "SDR 输出伽马", "伽马校正"]],
+  [["zh_tw"], ["可即時編輯", "無法即時編輯", "即時編輯中", "映射後亮度", "曲線輸出", "BT.2408 直接映射", "BT.2446 A 反向映射", "SDR 輸出伽瑪", "伽瑪校正"]],
+  [["ja_jp"], ["ライブ編集可", "ライブ編集不可", "ライブ編集中", "変換後の輝度", "カーブ出力", "BT.2408 ダイレクトマッピング", "BT.2446 A 逆変換", "SDR 出力ガンマ", "ガンマ補正"]],
+  [["ko_kr"], ["실시간 편집 가능", "실시간 편집 불가", "실시간 편집 중", "변환 후 밝기", "곡선 출력", "BT.2408 직접 매핑", "BT.2446 A 역매핑", "SDR 출력 감마", "감마 보정"]],
+  [["uk_ua"], ["Редагування доступне", "Редагування наживо недоступне", "Редагування наживо активне", "Ніти після перетворення", "Вихід кривої", "BT.2408 пряме перетворення", "BT.2446 A зворотне", "Гама виходу SDR", "Корекція гами"]],
+]){
+  for(const locale of locales)
+    Object.assign(studioTranslations[locale] ??= {}, Object.fromEntries(studioProfileLabels.map((key,i)=>[key,labels[i]])));
+}

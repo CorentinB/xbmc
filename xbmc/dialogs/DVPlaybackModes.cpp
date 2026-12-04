@@ -2426,6 +2426,7 @@ nlohmann::json CDVPlaybackModes::StudioCircuitRequest(const nlohmann::json& requ
     response["options"].push_back({{"value",choice.label},{"label",strings.Get(choice.label)},
         {"enabled",enabled},{"reason",reason},{"current",response["current"] == choice.label},
         {"lldv",circuit == CurveCircuit::DvToLldv},{"route",static_cast<int>(route)},
+        {"circuit",signature ? signature->key : ""},
         {"legacy",choice.adaptive},{"profileSwitch",managedProfile}});
     if (apply && request["value"] == choice.label)
     {
