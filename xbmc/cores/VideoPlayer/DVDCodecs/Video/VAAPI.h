@@ -633,6 +633,8 @@ private:
   std::unique_ptr<AVBufferRef, AVBufferRefDeleter> m_deviceRef;
   std::unique_ptr<AVBufferRef, AVBufferRefDeleter> m_framesRef;
   AVPixelFormat m_swFormat{AV_PIX_FMT_NONE};
+  AVPixelFormat m_softwarePixelFormat{AV_PIX_FMT_NONE};
+  int m_bitsPerRawSample{0};
   int m_profile{AV_PROFILE_UNKNOWN};
   int m_refs{0};
 };

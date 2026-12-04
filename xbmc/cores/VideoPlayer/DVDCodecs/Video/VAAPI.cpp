@@ -864,6 +864,8 @@ bool CDecoder::Open(AVCodecContext* avctx, AVCodecContext* mainctx, const enum A
     std::unique_lock lock(m_DecoderSection);
     m_framesRef.reset(av_buffer_ref(framesRef));
     m_swFormat = avctx->pix_fmt;
+    m_softwarePixelFormat = avctx->sw_pix_fmt;
+    m_bitsPerRawSample = avctx->bits_per_raw_sample;
     m_profile = avctx->profile;
     m_refs = avctx->refs;
   }
@@ -879,7 +881,9 @@ bool CDecoder::Reuse(AVCodecContext* avctx, const enum AVPixelFormat fmt)
   std::unique_lock lock(m_DecoderSection);
   if (!m_framesRef || fmt != AV_PIX_FMT_VAAPI || !m_vaapiConfigured ||
       m_DisplayState != VAAPI_OPEN ||
-      avctx->pix_fmt != m_swFormat || avctx->profile != m_profile || avctx->refs != m_refs ||
+      avctx->pix_fmt != m_swFormat || avctx->sw_pix_fmt != m_softwarePixelFormat ||
+      avctx->bits_per_raw_sample != m_bitsPerRawSample || avctx->profile != m_profile ||
+      avctx->refs != m_refs ||
       avctx->coded_width != m_vaapiConfig.surfaceWidth ||
       avctx->coded_height != m_vaapiConfig.surfaceHeight ||
       avctx->width != m_vaapiConfig.vidWidth || avctx->height != m_vaapiConfig.vidHeight ||
