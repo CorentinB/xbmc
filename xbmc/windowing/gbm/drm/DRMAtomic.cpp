@@ -470,6 +470,12 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
 
   const bool auditCommit = strict && DVBRIDGE::DiagnosticsEnabled() &&
       (!m_dvCommitReported || m_dvLastCommitRestore != m_dvRestoring);
+  const bool traceRestore = auditCommit && m_dvRestoring && DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  if (traceRestore)
+    DVBRIDGE::DiagnosticLog(LOGINFO,
+        "CB1 DRM restore: phase=atomic-test connector={} mode={}x{} clock_khz={} flags={:#x}",
+        m_connector->GetId(), mode->hdisplay, mode->vdisplay, mode->clock, flags);
+  const uint64_t testStart = traceRestore ? DVNowMs() : 0;
   auto ret = TestAtomicFrame(flags, frameMetadata);
   if (ret < 0)
   {
@@ -507,12 +513,19 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
 
   if (auditCommit)
     ReportDVCommit("atomic-test");
+  if (traceRestore)
+    DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 DRM restore: phase=atomic-submit test_ms={}",
+                           DVNowMs() - testStart);
   if (strict && m_cb1TimingInput >= 0) m_cb1SubmittedNs = DVNowNs();
   {
+    const uint64_t commitStart = traceRestore ? DVNowMs() : 0;
     DVBRIDGE::OverlayTimer timing(DVBRIDGE::OverlayStage::Commit);
     ret = drmModeAtomicCommit(m_fd, m_req->Get(), flags, nullptr);
     const int error = errno;
     timing.Finish();
+    if (traceRestore)
+      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 DRM restore: phase=atomic-return result={} errno={} commit_ms={}",
+                             ret, ret < 0 ? error : 0, DVNowMs() - commitStart);
     errno = error;
   }
   if (ret < 0)

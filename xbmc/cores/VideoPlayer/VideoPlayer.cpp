@@ -914,6 +914,10 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
 bool CVideoPlayer::CloseFile(bool reopen)
 {
 #ifdef HAVE_DVBRIDGE
+  const bool traceStop = DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  const uint64_t stopStart = traceStop ? DVBRIDGE::DiagnosticNowMs() : 0;
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=request reopen={}", reopen);
   ++m_requestedOpen;
   {
     std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
@@ -942,8 +946,18 @@ bool CVideoPlayer::CloseFile(bool reopen)
 
   m_renderManager.SetDiscMenuOnly(false);
   m_renderManager.SetDiscMenuPage({});
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=renderer-uninit elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - stopStart);
+#endif
   m_renderManager.UnInit();
 
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=player-join elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - stopStart);
+#endif
   CLog::Log(LOGINFO, "VideoPlayer: waiting for threads to exit");
 
   // wait for the main thread to finish up
@@ -976,6 +990,11 @@ bool CVideoPlayer::CloseFile(bool reopen)
   m_HasVideo = false;
   m_HasAudio = false;
 
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=done elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - stopStart);
+#endif
   CLog::Log(LOGINFO, "VideoPlayer: finished waiting");
   return true;
 }
@@ -3470,8 +3489,24 @@ void CVideoPlayer::OnExit()
       break;
   }
 
+#ifdef HAVE_DVBRIDGE
+  const bool traceStop = DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  const uint64_t streamCloseStart = traceStop ? DVBRIDGE::DiagnosticNowMs() : 0;
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=audio-close");
+#endif
   CloseStream(m_CurrentAudio, !m_bAbortRequest);
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=video-close elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - streamCloseStart);
+#endif
   CloseStream(m_CurrentVideo, !m_bAbortRequest);
+#ifdef HAVE_DVBRIDGE
+  if (traceStop)
+    CLog::Log(LOGINFO, "CB1 playback stop: phase=audio-video-closed elapsed_ms={}",
+              DVBRIDGE::DiagnosticNowMs() - streamCloseStart);
+#endif
   CloseStream(m_CurrentTeletext,!m_bAbortRequest);
   CloseStream(m_CurrentRadioRDS, !m_bAbortRequest);
   CloseStream(m_CurrentAudioID3, !m_bAbortRequest);

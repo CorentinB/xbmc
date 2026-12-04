@@ -1104,6 +1104,9 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     if (!CanPresentNativeCurve()) return;
     const bool pascal = m_pascalHDRMode == PascalHDRMode::Native;
     auto carrier = BlitNativePascalHDRFrame();
+    const bool traceStopRestore = m_dvStopPending && DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+    if (traceStopRestore)
+      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 display restore: phase=ordinary-home-frame");
     if (pascal ? !carrier : !m_eglContext.TrySwapBuffers()) return;
     if (m_dvStopPending && !PrepareOrdinaryDVOutput(nullptr)) return;
     auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
@@ -1149,6 +1152,8 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     m_deferredOrdinaryPicture.reset();
     m_deferredOrdinaryDraw = OrdinaryDraw::Deferred;
     m_dvStopPending = false;
+    if (traceStopRestore)
+      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 display restore: phase=ordinary-home-restored");
     m_hdr10Session.reset(); m_hdr10BasicSignal.reset(); m_hdr10Signal.reset();
     m_hdr10SessionStream=0;
     if (m_dvBridge) m_dvBridge->Reset();
@@ -4678,6 +4683,8 @@ bool CWinSystemGbmGLESContext::SetVideoOutput(const VideoPicture* picture)
       m_pendingSDRBT2020OutputKey = m_sdrBT2020OutputKey;
       if (m_dvBridge)
       {
+        if (!picture && m_dvState.Captured() && DVBRIDGE::BetaExtensiveDiagnosticsEnabled())
+          DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 display restore: phase=retire-output");
         m_dvBridge->Cancel();
         // Cancelled readiness cannot cross an output-format transaction.
         m_cb1FramePending = m_cb1SourcePreparing = m_dvFrame = m_dvNativeGui = false;
@@ -6147,6 +6154,11 @@ bool CWinSystemGbmGLESContext::StopDVBridgePlayback()
 #ifdef CB1_HAS_HDR10_AI
   m_pilotSource.reset();
 #endif
+  if (!m_dvStopPending && DVBRIDGE::BetaExtensiveDiagnosticsEnabled())
+    DVBRIDGE::DiagnosticLog(LOGINFO,
+        "CB1 display restore: phase=stop-request tv_led={} player_led={} transport_owned={}",
+        m_dvSelection.route == DVBRIDGE::OutputRoute::NativeDV,
+        m_dvSelection.route == DVBRIDGE::OutputRoute::PlayerLed, m_dvState.Captured());
   if (!m_dvStopPending && HoldCB1Stop())
   {
     m_dvStopPending=true;
@@ -6184,6 +6196,9 @@ bool CWinSystemGbmGLESContext::EndDVBridge()
 #ifdef CB1_HAS_HDR10_AI
   m_pilotSource.reset();
 #endif
+  const bool traceRestore = m_dvState.Captured() && DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  if (traceRestore && !m_dvEndPending)
+    DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 display restore: phase=drain-scanout");
   if (!CompleteDVBridgePage())
   {
     m_dvEndPending = true;
@@ -6237,6 +6252,8 @@ bool CWinSystemGbmGLESContext::EndDVBridge()
   }
   if (m_dvState.Captured())
   {
+    if (traceRestore)
+      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 display restore: phase=prepare-home-frame");
     // Restore signaling with a clean ordinary framebuffer, never tunnel pixels.
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDisable(GL_SCISSOR_TEST);
@@ -6247,7 +6264,10 @@ bool CWinSystemGbmGLESContext::EndDVBridge()
     AnnounceCB1Mode(false);
     if (!StageCB1ConnectorPreferences(true)) return false;
     SetColorimetry(nullptr);
-    const bool restored=m_eglContext.TrySwapBuffers() && FlipDVBridgePage(m_dvState, true);
+    const bool swapped = m_eglContext.TrySwapBuffers();
+    if (traceRestore)
+      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 display restore: phase=home-buffer-swap result={}", swapped);
+    const bool restored = swapped && FlipDVBridgePage(m_dvState, true);
     CompleteCB1Mode(restored,false);
     if (!restored)
     {
@@ -6282,6 +6302,8 @@ bool CWinSystemGbmGLESContext::EndDVBridge()
   SetGuiCompositing(0);
   m_dvSuperseded = false;
   m_dvEndPending = false;
+  if (traceRestore)
+    DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 display restore: phase=home-restored");
   return true;
 }
 
