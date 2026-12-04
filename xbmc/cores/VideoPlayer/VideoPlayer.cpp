@@ -4785,6 +4785,12 @@ bool CVideoPlayer::RereadSubtitleData()
       !m_processInfo->IsTempoAllowed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL)};
   if (ffrw || m_offset_pts != 0.0 || !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_FILE))
     return false;
+#ifdef HAVE_DVBRIDGE
+  // Seeking resets the paired-layer demuxer. Restart both decoders together
+  // on the normal seek path so EL references can prime from a shared keyframe.
+  if (m_CurrentVideo.hint.doviDeclaredEL || m_CurrentVideo.hint.dovi.el_present_flag)
+    return false;
+#endif
 
   // Replayed packets are found by dts, the demuxer has to be ahead of the clock
   const double clock{GetCaughtUpClock()};
