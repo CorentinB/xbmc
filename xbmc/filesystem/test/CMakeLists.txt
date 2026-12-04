@@ -19,7 +19,8 @@ if(TARGET ${APP_NAME_LC}::Bluray)
 endif()
 
 if(TARGET ${APP_NAME_LC}::Udfread)
-  list(APPEND SOURCES TestUDFBlockInput.cpp)
+  list(APPEND SOURCES TestUDFBlockInput.cpp
+                      TestUDFContext.cpp)
 endif()
 
 if(TARGET ${APP_NAME_LC}::MicroHttpd)
