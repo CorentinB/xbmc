@@ -589,8 +589,15 @@ void NeutralizeDtsDialnorm(uint8_t* data, unsigned int size)
   // The core DNG can be changed only when the core header has no CRC.
   if (!crcPresent)
   {
-    bits.Skip(15 + 5 + 8 + 12);
-    SetHeaderBits(data, bits.Position(), 4, 0);
+    bits.Skip(15 + 5 + 8 + 1);
+    const unsigned int versionPosition = bits.Position();
+    const unsigned int version = bits.Read(4);
+    bits.Skip(2 + 3 + 1 + 1);
+    // ETSI TS 102 114: version 6 adds 16 dB attenuation even when DIALNORM is zero.
+    if (version == 6)
+      SetHeaderBits(data, versionPosition, 4, 7);
+    if (version == 6 || version == 7)
+      SetHeaderBits(data, bits.Position(), 4, 0);
   }
   if (coreSize < size)
     NeutralizeDtsExtension(data + coreSize, size - coreSize);
@@ -601,6 +608,10 @@ void CAEStreamParser::NeutralizeTrueHdDialnorm(uint8_t* data, unsigned int size)
 {
   if (size < 36 || data[4] != 0xf8 || data[5] != 0x72 || data[6] != 0x6f ||
       data[7] != 0xba || !(data[21] & 0x80) || !(data[29] & 1) || !(data[30] >> 4))
+    return;
+
+  // Evolution data can authenticate the major header beyond its CRC.
+  if (data[14] & 0x10)
     return;
 
   const unsigned int majorEnd = 34 + 2 * (data[30] >> 4);
@@ -722,7 +733,7 @@ unsigned int CAEStreamParser::DetectType(uint8_t* data, unsigned int size)
     if (AllowsTrueHD() && data[4] == 0xf8 && data[5] == 0x72 && data[6] == 0x6f && data[7] == 0xba)
     {
       unsigned int skip = SyncTrueHD(data, size);
-      if (m_hasSync)
+      if (m_hasSync || m_needBytes)
         return skipped + skip;
       else
         possible = skipped;
@@ -1225,9 +1236,14 @@ unsigned int CAEStreamParser::SyncTrueHD(uint8_t* data, unsigned int size)
   // if MLP
   for (; left; ++skip, ++data, --left)
   {
-    // if we dont have sync and there is less the 8 bytes, then break out
-    if (!m_hasSync && left < 8)
-      return size;
+    if (left < 8)
+    {
+      // Let type detection keep scanning after a rejected TrueHD sync.
+      if (!m_hasSync)
+        return size;
+      m_needBytes = 8;
+      return skip;
+    }
 
     // if its a major audio unit
     uint16_t length = ((data[0] & 0x0F) << 8 | data[1]) << 1;
@@ -1235,8 +1251,13 @@ unsigned int CAEStreamParser::SyncTrueHD(uint8_t* data, unsigned int size)
     if (syncword == 0xf8726fba)
     {
       // we need 32 bytes to sync on a master audio unit
+      if (length < 32)
+        continue;
       if (left < 32)
+      {
+        m_needBytes = 32;
         return skip;
+      }
 
       // get the rate and ensure its valid
       int rate = (data[8] & 0xf0) >> 4;
@@ -1251,8 +1272,13 @@ unsigned int CAEStreamParser::SyncTrueHD(uint8_t* data, unsigned int size)
         major_sync_size += 2 + extension_count * 2;
       }
 
+      if (length < 4 + major_sync_size)
+        continue;
       if (left < 4 + major_sync_size)
+      {
+        m_needBytes = 4 + major_sync_size;
         return skip;
+      }
 
       // verify the crc of the audio unit
       uint16_t crc = av_crc(m_crcTrueHD, 0, data + 4, major_sync_size - 4);
@@ -1289,22 +1315,29 @@ unsigned int CAEStreamParser::SyncTrueHD(uint8_t* data, unsigned int size)
       if (!m_hasSync)
         continue;
 
-      // if there is not enough data left to verify the packet, just return the skip amount
-      if (left < (unsigned int)m_substreams * 4)
-        return skip;
-
-      // verify the parity
-      int p = 0;
-      uint8_t check = 0;
-      for (int i = -1; i < m_substreams; ++i)
+      // Every minor header starts with two words. A substream can add an optional word.
+      unsigned int headerBytes = 4;
+      for (int i = 0; i < m_substreams; ++i)
       {
-        check ^= data[p++];
-        check ^= data[p++];
-        if (i == -1 || data[p - 2] & 0x80)
+        if (headerBytes + 2 > std::min<unsigned int>(left, length))
         {
-          check ^= data[p++];
-          check ^= data[p++];
+          headerBytes += 2;
+          break;
         }
+        headerBytes += data[headerBytes] & 0x80 ? 4 : 2;
+      }
+
+      if (headerBytes <= length && headerBytes > left)
+      {
+        m_needBytes = headerBytes;
+        return skip;
+      }
+
+      uint8_t check = 0;
+      if (headerBytes <= length)
+      {
+        for (unsigned int i = 0; i < headerBytes; ++i)
+          check ^= data[i];
       }
 
       // if the parity nibble does not match
