@@ -5514,11 +5514,17 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
           dvbridge_mode_native_reference(m_dvSelection.policy.mode),m_hdrConversion,capturing && !masterCapture,
           m_guiFboWidth,m_guiFboHeight,m_dvPQSubtitleDraws));
   const bool overlayVisible = (guiAvailable && GetGUIElementCount()) || m_dvOverlays;
-  // A Master Reference subtitle cue must not change the TV's video mapping.
-  const bool requiresFullRaster = m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE
-                                      ? m_dvOverlayRequiresFullRaster ||
-                                            (guiAvailable && GetGUIElementCount() > m_dvSubtitleDraws)
-                                      : overlayVisible;
+  // Reserve generated bars while subtitles are enabled. Changing the Dolby
+  // Vision active area for each cue can change the TV's video mapping.
+  const bool generatedBars = geometry.x > 0 || geometry.y > 0 ||
+                             geometry.width < geometry.target_width ||
+                             geometry.height < geometry.target_height;
+  const bool requiresFullRaster =
+      m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE
+          ? (generatedBars && player && player->GetSubtitleVisible()) ||
+                m_dvOverlayRequiresFullRaster ||
+                (guiAvailable && GetGUIElementCount() > m_dvSubtitleDraws)
+          : overlayVisible;
   m_dvBridge->SetOverlayVisibility(overlayVisible, requiresFullRaster);
   // Prime the subtitle shader once; empty frames retain the lean native shader.
   // Captures and PQ subtitles still use the separate composition pass.
@@ -5541,12 +5547,12 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   {
     static unsigned prior = ~0u;
     const unsigned route = (overlayFree ? 1 : 0) | (nativeSubtitles ? 2 : 0) |
-        (pqSubtitles ? 4 : 0) | (GetGUIElementCount() << 4) | (m_dvSubtitleDraws << 16);
+        (pqSubtitles ? 4 : 0) | (requiresFullRaster ? 8 : 0) | (GetGUIElementCount() << 4) | (m_dvSubtitleDraws << 16);
     if (route != prior)
     {
       prior = route;
-      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 subtitle route: gui={} subtitle_draws={} pq_draws={} gui_render={} free={} native={} bounds={},{},{},{}",
-          GetGUIElementCount(), m_dvSubtitleDraws, m_dvPQSubtitleDraws, m_guiWillRender, overlayFree, nativeSubtitles,
+      DVBRIDGE::DiagnosticLog(LOGINFO, "CB1 subtitle route: gui={} subtitle_draws={} pq_draws={} gui_render={} free={} native={} full_raster={} bounds={},{},{},{}",
+          GetGUIElementCount(), m_dvSubtitleDraws, m_dvPQSubtitleDraws, m_guiWillRender, overlayFree, nativeSubtitles, requiresFullRaster,
           m_dvSubtitleBounds.x1, m_dvSubtitleBounds.y1, m_dvSubtitleBounds.x2, m_dvSubtitleBounds.y2);
     }
   }
