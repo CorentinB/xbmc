@@ -241,6 +241,13 @@ void CPowerManager::OnWake()
 #endif
   }
   appPower->ResetScreenSaver();
+#elif defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+  // A scheduled wake must not power on the display or unlock an add-on screensaver.
+  const auto& saver = appPower->ScreensaverIdInUse();
+  if (appPower->IsInScreenSaver() && !appPower->IsDPMSActive() &&
+      (saver == "screensaver.xbmc.builtin.dim" || saver == "screensaver.xbmc.builtin.black"))
+    appPower->WakeUpScreenSaverAndDPMS();
+  appPower->ResetScreenSaver();
 #endif
 
   CServiceBroker::GetActiveAE()->Resume();
