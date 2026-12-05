@@ -6,7 +6,7 @@
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
 #include "cores/VideoProcessingInfo.h"
-#ifdef CB1_HAS_HDR10_AI
+#ifdef HAVE_DVBRIDGE
 #include "cb1_circuit.h"
 #endif
 
@@ -75,6 +75,9 @@ struct StreamSnapshot
     int felUpscaling{-1};
     std::optional<VideoProcessingInfo::PlayerLed> lldv{};
     int renderingCircuit{};
+#ifdef HAVE_DVBRIDGE
+    cb1_circuit playerLedCircuit{CB1_DV_DV_LLDV};
+#endif
     std::string toneCurve{};
     uint64_t toneCurveId{}, toneCurveRevision{};
     std::optional<bool> nativeCurveGeometry{};
@@ -91,7 +94,7 @@ struct StreamSnapshot
     const char* Circuit() const
     {
       if (!flags) return "";
-      if (lldv) return cb1_circuit_version(CB1_DV_DV_LLDV);
+      if (lldv) return cb1_circuit_version(playerLedCircuit);
       if (sdrExpanded) return cb1_circuit_version(effective==1 ? CB1_SDR_DV : CB1_SDR_HDR10);
       if (effective==8)
         return cb1_circuit_version(sdrHLGSource ? CB1_HLG_SDR : sdrHDRSource ? CB1_HDR10_SDR : CB1_DV_SDR);
@@ -271,9 +274,16 @@ public:
                               SourceBinding decoded = {})
   {
     const SourceBinding identity{output.stream,output.picture,output.revision};
+#ifdef HAVE_DVBRIDGE
+    const bool convertedPlayerLed = output.lldv && output.playerLedCircuit != CB1_DV_DV_LLDV;
+#else
+    constexpr bool convertedPlayerLed = false;
+#endif
+    if (convertedPlayerLed && (!decoded.Valid() || source.profile || metadata.Data()))
+      return;
     if (!decoded.Valid()) decoded = identity;
-    if (output.lldv && (!metadata.Data() || metadata.Binding()!=decoded ||
-        decoded.stream!=identity.stream || decoded.picture!=identity.picture))
+    if (output.lldv && (decoded.stream!=identity.stream || decoded.picture!=identity.picture ||
+        (!convertedPlayerLed && (!metadata.Data() || metadata.Binding()!=decoded))))
       return;
     std::lock_guard<std::mutex> lock(m_mutex);
     m_nativeActive = true;

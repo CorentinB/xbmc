@@ -31,6 +31,7 @@ extern "C"
 #include "dvbridge_dmabuf.h"
 #include "dvbridge_fel_vpp.h"
 #include "cb1_dv_hdr10plus.h"
+#include "cb1_circuit.h"
 }
 #if DVBRIDGE_DV_POLICY_API < 5 || DVBRIDGE_HDR10_POLICY_API < 4
 #error "DV bridge requires DV policy API 5 and HDR10 policy API 4"
@@ -358,6 +359,7 @@ public:
     bool fel{}, l2Disabled{}, withoutGui{};
     std::string curveName;
     uint64_t curveId{}, curveRevision{};
+    cb1_circuit circuit{CB1_DV_DV_LLDV};
   };
   std::optional<PlayerLedFrame> SubmitPlayerLed(bool accepted, const Submission& submission);
   struct PlayerLedCpuOutput
@@ -526,6 +528,7 @@ private:
   GLuint m_playerLedTexture{};
   dvbridge_policy m_playerLedPolicy{};
   dvbridge_creative_plan m_playerLedPlan{};
+  cb1_circuit m_playerLedCircuit{CB1_DV_DV_LLDV};
   DVBRIDGE::LldvTransport m_playerLedTransport{};
   unsigned m_scanoutFramebuffer{};
   bool m_direct = false;

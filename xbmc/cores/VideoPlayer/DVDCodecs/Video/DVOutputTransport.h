@@ -11,6 +11,13 @@ enum class OutputMode : int
 
 enum class OutputTransport : int { Auto, TVLed, LLDV };
 
+constexpr int SDR_LLDV = 8, HDR10_LLDV = 9, HDR10PLUS_LLDV = 10, HLG_LLDV = 11;
+constexpr bool ConvertedPlayerLed(int output)
+{
+  return output >= SDR_LLDV && output <= HLG_LLDV;
+}
+
+
 struct DolbyVisionEdid
 {
   bool tvLed{};

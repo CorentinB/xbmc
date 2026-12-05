@@ -1412,15 +1412,18 @@ bool ApplyLivePlaybackChoice(StreamHdrType nativeSource, uint64_t generation,
       active.AdaptiveFor(*circuit == CurveCircuit::DvToDvReference) = adaptive;
     if (curve && !adaptive)
       remembered = curve->id;
-    if (lldvFormat)
-      active.lldvFormat = lldvFormat->preference;
   }
   else
   {
-    DVBRIDGE::CancelCurveSwitch();
+    if (lldvFormat && DVBRIDGE::ConvertedPlayerLed(choice.output))
+      DVBRIDGE::BeginCurveSwitch(generation,0,0,false,lldvFormat->connector,lldvFormat->edid,
+          false,DVBRIDGE::CurveRecipe::Unspecified,lldvFormat->transportBit);
+    else
+      DVBRIDGE::CancelCurveSwitch();
     if (CB1::ToneCurves::AdaptivePresetLab && choice.adaptive)
       active.AdaptiveFor(nativeSource == StreamHdrType::HDR_TYPE_DOLBYVISION) = true;
   }
+  if (lldvFormat) active.lldvFormat = lldvFormat->preference;
   if (sdrSource) active.sdrSource=static_cast<DVBRIDGE::SDRSourceMode>(output);
   else if (hlgSource)
   {
@@ -1790,7 +1793,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
         return false;
       std::optional<LldvMenuChoice> lldvFormat;
       if (has("cb1ChooseLldv") ||
-          (!settingsMenu && !curve && circuit == CurveCircuit::DvToLldv))
+          (!settingsMenu && !curve && ChoiceTransport(choice) == DVBRIDGE::OutputTransport::LLDV))
       {
         const int preference = settingsMenu ? settings->GetInt("dvbridge.lldvformatvalue") :
             DVBRIDGE::FrameOutputSettings().lldvFormat;
@@ -2248,6 +2251,9 @@ bool ChoicePresented(const PlaybackChoice& choice, const VideoProcessingInfo& vi
     return false;
   const auto* raw = FindPlaybackChoice(choice.source, choice.output, choice.method);
   if (!raw) return false;
+  if (DVBRIDGE::ConvertedPlayerLed(choice.output))
+    return video.outputType == VideoOutputType::DolbyVision && output.lldv &&
+        output.renderingCircuit == choice.label;
   if (raw->circuit == CurveCircuit::Hdr10Native && output.renderingCircuit == 41310)
     return CircuitPresented(CurveCircuit::Hdr10Native, video);
   if (raw->circuit && IsNativeCurveCircuit(*raw->circuit))
@@ -2449,7 +2455,9 @@ nlohmann::json CDVPlaybackModes::StudioCircuitRequest(const nlohmann::json& requ
         !IsGeneratedDVCurveCircuit(*circuit) && !IsHDR10PlusOutputCurve(*circuit);
     response["options"].push_back({{"value",choice.label},{"label",strings.Get(choice.label)},
         {"enabled",enabled},{"reason",reason},{"current",response["current"] == choice.label},
-        {"lldv",circuit == CurveCircuit::DvToLldv},{"route",static_cast<int>(route)},
+        {"lldv",ChoiceTransport(choice) == OutputTransport::LLDV},
+        {"route",static_cast<int>(ConvertedPlayerLed(choice.output) && family == CurveSource::Sdr ?
+            Route::SdrToHdr10 : route)},
         {"circuit",signature ? signature->key : ""},
         {"legacy",choice.adaptive},{"profileSwitch",managedProfile}});
     if (apply && request["value"] == choice.label)
@@ -2460,7 +2468,9 @@ nlohmann::json CDVPlaybackModes::StudioCircuitRequest(const nlohmann::json& requ
   }
 
   std::optional<LldvMenuChoice> lldv;
-  if (family == CurveSource::Dv)
+  if (std::ranges::any_of(visible,[&](int i) {
+        return ChoiceTransport(choices[i]) == OutputTransport::LLDV;
+      }))
   {
     const auto status = ReadLldvConnector();
     for (int i = 0; i <= static_cast<int>(LldvFormat::Y444_12); ++i)
@@ -2483,8 +2493,8 @@ nlohmann::json CDVPlaybackModes::StudioCircuitRequest(const nlohmann::json& requ
   if (pending || externalPending) return error("playback-switch-pending");
   if (!requested || !available) return error("circuit-unavailable");
   const auto circuit = MenuCurve(*requested);
-  if ((circuit == CurveCircuit::DvToLldv && !lldv) ||
-      (circuit != CurveCircuit::DvToLldv && request.contains("format")))
+  const bool playerLedChoice = ChoiceTransport(*requested) == OutputTransport::LLDV;
+  if ((playerLedChoice && !lldv) || (!playerLedChoice && request.contains("format")))
     return error("target-changed");
   if (player->PlaybackOpenSerial() != serial || SourceType() != source ||
       (family == CurveSource::Sdr && !PlayingSDR()) || !LegacyChoiceAllowed(*requested,settings->GetBool("dvbridge.legacycircuits")))

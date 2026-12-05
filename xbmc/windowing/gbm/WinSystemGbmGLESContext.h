@@ -140,7 +140,7 @@ public:
   bool SupportsDVOutputTiming(const RESOLUTION_INFO& mode) const;
   RESOLUTION ChooseHDR10FallbackResolution(RESOLUTION chosen) const;
   bool CompleteDVModeSwitch(const VideoPicture& picture);
-  std::optional<RESOLUTION> PlayerLedResolution(double fps, bool atStartup = false) const;
+  std::optional<RESOLUTION> PlayerLedResolution(double fps, bool atStartup, const VideoPicture* picture) const;
   int PlayerLedResolutionReason(RESOLUTION resolution, int preference) const;
   std::optional<RESOLUTION> PlayerLedStartupHDR10Resolution(RESOLUTION resolution,
                                                          int preference,

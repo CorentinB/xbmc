@@ -4,6 +4,7 @@
 #include "DVPlaybackInfo.h"
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/CB1ProcessingConfig.h"
+#include "DVDVideoCodec.h"
 #include <algorithm>
 #include <array>
 
@@ -22,12 +23,57 @@ struct OutputSelection
   std::string curveName{};
 };
 
+inline bool WantsPlayerLedResolution(const OutputPreferences& prefs, const VideoPicture* picture)
+{
+  if (!picture || picture->doviSourceInfo.profile ||
+      picture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
+    return prefs.output == OutputMode::PlayerLed && !prefs.hdr10TransportFallback;
+  switch (picture->hdrType)
+  {
+    case StreamHdrType::HDR_TYPE_NONE: return prefs.sdrSource == SDRSourceMode::PlayerLed;
+    case StreamHdrType::HDR_TYPE_HDR10: return prefs.hdr10Source == HDR10SourceMode::PlayerLed;
+    case StreamHdrType::HDR_TYPE_HDR10PLUS: return prefs.hdr10PlusSource == HDR10SourceMode::HDR10PlusPlayerLed;
+    case StreamHdrType::HDR_TYPE_HLG: return prefs.hlgSource == HLGSourceMode::PlayerLed;
+    default: return false;
+  }
+}
+
+inline OutputSelection SelectPlayerLedOutput(const OutputPreferences& preferences,
+                                             const OutputCapabilities& caps,
+                                             const dvbridge_policy& policy)
+{
+  OutputSelection result;
+  result.policy = policy;
+  if (!caps.playerLed) result.reason = OutputReason::NoPlayerLedTransport;
+  else if (!caps.processingKnown) result.reason = OutputReason::ProcessingPending;
+  else if (const auto& mode = caps.processing[policy.mode]; !mode.usable)
+    result.reason = mode.reason == OutputReason::None ? OutputReason::NoGPUProcessing : mode.reason;
+  else
+  {
+    result.route = OutputRoute::PlayerLed;
+    const auto& display = caps.lldvDisplay;
+    result.policy.tv = {display.peak, DVBRIDGE_PANEL_UNSET, DVBRIDGE_GAMUT_BT2020};
+    result.policy.expert_black_nits = display.black;
+    result.policy.lldv_edid_generation = caps.lldvEdidGeneration;
+    result.policy.lldv_edid_version = display.sink.version;
+    std::copy(display.primaries.begin(), display.primaries.end(), result.policy.lldv_primaries);
+    result.lldvEdidGeneration = caps.lldvEdidGeneration;
+    result.lldvRgbScanoutBits = caps.lldvRgbScanoutBits;
+  }
+  result.lldvFormat = preferences.lldvFormat;
+  return result;
+}
+
 inline OutputSelection SelectSDRExpansionOutput(const OutputPreferences& preferences,
                                                  const OutputCapabilities& caps)
 {
   const auto policy = preferences.SDRExpansionPolicy();
   if (preferences.sdrSource == SDRSourceMode::Native)
     return {};
+  if (preferences.sdrSource == SDRSourceMode::PlayerLed)
+    return !caps.isSDR || caps.stereoSource ?
+        OutputSelection{OutputRoute::Vanilla, policy, OutputReason::SourceIneligible} :
+        SelectPlayerLedOutput(preferences, caps, policy);
   if (preferences.sdrSource != SDRSourceMode::HDR10 && preferences.sdrSource != SDRSourceMode::DolbyVision)
     return {OutputRoute::Vanilla, {}, OutputReason::NoGPUProcessing};
   if (!caps.isSDR || caps.stereoSource)
@@ -58,6 +104,8 @@ inline OutputSelection SelectOutput(const OutputPreferences& preferences,
   {
     const auto source = caps.isHLG ? preferences.HLGMode() : preferences.HDR10Mode(caps.hdr10PlusSource);
     if (source == HDR10SourceMode::Native) return result;
+    if (ConvertedPlayerLed(static_cast<int>(source)))
+      return SelectPlayerLedOutput(preferences, caps, preferences.HDR10PolicyFor(source));
     if (caps.hdr10AIMemoryLimited && source >= HDR10SourceMode::ReferenceDV &&
         source <= HDR10SourceMode::HDR10PlusDV)
       return {OutputRoute::Vanilla, {}, OutputReason::InsufficientAIMemory};
@@ -109,26 +157,7 @@ inline OutputSelection SelectOutput(const OutputPreferences& preferences,
         OutputReason::NoPlayerLedTransport : OutputReason::NoDVTransport};
   }
   if (policy.mode == DVBRIDGE_MODE_PLAYER_LED)
-  {
-    if (!caps.playerLed) result.reason = OutputReason::NoPlayerLedTransport;
-    else if (!caps.processingKnown) result.reason = OutputReason::ProcessingPending;
-    else if (const auto& mode = caps.processing[policy.mode]; !mode.usable)
-      result.reason = mode.reason == OutputReason::None ? OutputReason::NoGPUProcessing : mode.reason;
-    else
-    {
-      result.route = OutputRoute::PlayerLed;
-      const auto& display = caps.lldvDisplay;
-      result.policy.tv = {display.peak, DVBRIDGE_PANEL_UNSET, DVBRIDGE_GAMUT_BT2020};
-      result.policy.expert_black_nits = display.black;
-      result.policy.lldv_edid_generation = caps.lldvEdidGeneration;
-      result.policy.lldv_edid_version = display.sink.version;
-      std::copy(display.primaries.begin(), display.primaries.end(), result.policy.lldv_primaries);
-      result.lldvEdidGeneration = caps.lldvEdidGeneration;
-      result.lldvRgbScanoutBits = caps.lldvRgbScanoutBits;
-    }
-    result.lldvFormat = preferences.lldvFormat;
-    return result;
-  }
+    return SelectPlayerLedOutput(preferences, caps, policy);
   if (policy.mode == DVBRIDGE_MODE_SDR)
   {
     if (!preferences.ProfileValid(policy.mode)) return {OutputRoute::Vanilla,{},OutputReason::SDRTargetInvalid};

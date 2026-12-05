@@ -2172,11 +2172,11 @@ bool CWinSystemGbmGLContext::LldvSupportsPlaybackTiming(double fps, bool require
         std::abs(fps - 24000.0 / 1001) < 0.01));
 }
 
-std::optional<RESOLUTION> CWinSystemGbmGLContext::PlayerLedResolution(double fps, bool atStartup) const
+std::optional<RESOLUTION> CWinSystemGbmGLContext::PlayerLedResolution(double fps, bool atStartup, const VideoPicture* picture) const
 {
   const auto preferences = DVBRIDGE::FrameOutputSettings();
-  if (preferences.output != DVBRIDGE::OutputMode::PlayerLed ||
-      preferences.hdr10TransportFallback || !std::isfinite(fps) || !LldvSupportsPlaybackTiming(fps) ||
+  if (!DVBRIDGE::WantsPlayerLedResolution(preferences,picture) ||
+      !std::isfinite(fps) || !LldvSupportsPlaybackTiming(fps) ||
       !GetDVOutputCapabilities(nullptr, preferences, true).playerLed)
     return {};
   constexpr std::array rates{24000.0 / 1001, 24.0, 25.0, 30000.0 / 1001,
@@ -2333,14 +2333,20 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLContext::GetDVOutputCapabilities(
   {
 #ifdef CB1_HAS_HDR10_AI
     if (!picture->doviSourceBinding.Valid() || picture->doviSourcePts == AV_NOPTS_VALUE)
+    {
       for (auto& mode : caps.sdrExpansion)
         mode = {false, DVBRIDGE::OutputReason::SourceIneligible};
+      caps.processing[DVBRIDGE_MODE_PLAYER_LED] = {false, DVBRIDGE::OutputReason::SourceIneligible};
+    }
     else if (!m_dvImportBinding.Valid() || m_dvImportBinding != picture->doviSourceBinding ||
         m_dvImportGeneration != caps.generation)
       caps.processingKnown = false;
     else if (!m_dvImportUsable || picture->doviSourcePts == AV_NOPTS_VALUE)
+    {
       for (auto& mode : caps.sdrExpansion)
         mode = {false, DVBRIDGE::OutputReason::SourceIneligible};
+      caps.processing[DVBRIDGE_MODE_PLAYER_LED] = {false, DVBRIDGE::OutputReason::SourceIneligible};
+    }
 #else
     for (auto& mode : caps.sdrExpansion)
       mode = {false, DVBRIDGE::OutputReason::NoGPUProcessing};
@@ -2350,7 +2356,9 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLContext::GetDVOutputCapabilities(
   if (caps.isHDR10 || caps.isHLG)
   {
 #ifdef CB1_HAS_HDR10_AI
+    const auto playerLed = caps.processing[DVBRIDGE_MODE_PLAYER_LED];
     caps.processing=caps.hdr10Processing;
+    caps.processing[DVBRIDGE_MODE_PLAYER_LED] = playerLed;
     const bool valid = m_dvImportUsable && m_dvImportBinding.Valid() &&
         m_dvImportBinding == picture->doviSourceBinding &&
         m_dvImportGeneration == caps.generation &&
@@ -4101,7 +4109,8 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
       enhancement && player && player->GetPlaySpeed() == 1 && m_GBM ?
       m_GBM->GetDevice().Get() : nullptr, studioCapture && !capturing);
 #ifdef CB1_HAS_HDR10_AI
-  const bool aiFrame = !layer.sdrInput && !metadata.Data() && policy.mode != DVBRIDGE_MODE_SDR;
+  const bool aiFrame = !layer.sdrInput && !metadata.Data() && policy.mode != DVBRIDGE_MODE_SDR &&
+      policy.mode != DVBRIDGE_MODE_PLAYER_LED;
   cb1_ai_result prediction{};
   if (aiFrame && m_dvBridge->PredictHDR10AI(layer.binding, preferences,
       DVBRIDGE::DiagnosticNowMs(), &prediction) != HDR10AISource::Decision::Prepare)

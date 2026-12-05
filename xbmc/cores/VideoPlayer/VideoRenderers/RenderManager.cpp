@@ -1083,7 +1083,7 @@ RESOLUTION CRenderManager::ChoosePlaybackResolution(double fps,
     window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
         CServiceBroker::GetWinSystem());
   if (window)
-    if (const auto resolution = window->PlayerLedResolution(fps, atStartup))
+    if (const auto resolution = window->PlayerLedResolution(fps, atStartup, picture))
       return *resolution;
 #else
   (void)nativeDV;

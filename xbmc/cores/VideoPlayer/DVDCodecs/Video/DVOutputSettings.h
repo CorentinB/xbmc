@@ -28,12 +28,12 @@ namespace DVBRIDGE
 enum class HDR10SourceMode : int
 {
   Native = 0, ReferenceDV = 1, EnhancedDV = 2, HDR10PlusDV = 3, SDR = 4, HDR10PlusPassthrough = 5,
-  CurveSDR = 6, CurveHDR10 = 7
+  CurveSDR = 6, CurveHDR10 = 7, PlayerLed = HDR10_LLDV, HDR10PlusPlayerLed = HDR10PLUS_LLDV
 };
 
 enum class HLGSourceMode : int { Native = 0, ReferenceDV = 1, SDR = 2,
-  CurveSDR = 6, CurveHDR10 = 7 };
-enum class SDRSourceMode : int { Native = 0, HDR10 = 1, DolbyVision = 2, CurveSDR = 6, CurveHDR10 = 7 };
+  CurveSDR = 6, CurveHDR10 = 7, PlayerLed = HLG_LLDV };
+enum class SDRSourceMode : int { Native = 0, HDR10 = 1, DolbyVision = 2, CurveSDR = 6, CurveHDR10 = 7, PlayerLed = SDR_LLDV };
 
 // Decoder ingress sees the last complete frame-boundary preference snapshot.
 // Legacy behavior until Kodi loads its profile settings. The persisted fresh
@@ -110,6 +110,7 @@ struct OutputPreferences
   {
     switch (hlgSource)
     {
+      case HLGSourceMode::PlayerLed: return HDR10SourceMode::PlayerLed;
       case HLGSourceMode::ReferenceDV: return HDR10SourceMode::ReferenceDV;
       case HLGSourceMode::SDR: return HDR10SourceMode::SDR;
       case HLGSourceMode::CurveSDR: return HDR10SourceMode::CurveSDR;
@@ -146,7 +147,7 @@ struct OutputPreferences
         processingOptimizations == other.processingOptimizations &&
         ((output!=OutputMode::HDR10 || method!=1) ||
          (expertPeak == other.expertPeak && expertBlack == other.expertBlack && expertGamut == other.expertGamut)) &&
-        (output!=OutputMode::PlayerLed || lldvFormat==other.lldvFormat) &&
+        (transport!=OutputTransport::LLDV || lldvFormat==other.lldvFormat) &&
         std::bit_cast<uint64_t>(peak) == std::bit_cast<uint64_t>(other.peak);
   }
 
@@ -215,7 +216,8 @@ struct OutputPreferences
     dvbridge_policy result{};
     result.revision = revision;
     result.mode = sdrSource == SDRSourceMode::HDR10 ? DVBRIDGE_MODE_HDR10_BASIC :
-        sdrSource == SDRSourceMode::DolbyVision ? DVBRIDGE_MODE_STANDARD : DVBRIDGE_MODE_DISABLED;
+        sdrSource == SDRSourceMode::DolbyVision ? DVBRIDGE_MODE_STANDARD :
+        sdrSource == SDRSourceMode::PlayerLed ? DVBRIDGE_MODE_PLAYER_LED : DVBRIDGE_MODE_DISABLED;
     return result;
   }
   dvbridge_policy HDR10Policy(bool hdr10Plus = false) const
@@ -230,7 +232,8 @@ struct OutputPreferences
     result.mode = source == HDR10SourceMode::ReferenceDV ||
         source == HDR10SourceMode::HDR10PlusDV ? DVBRIDGE_MODE_STANDARD :
         source == HDR10SourceMode::EnhancedDV ? DVBRIDGE_MODE_ENHANCED_DV :
-        source == HDR10SourceMode::SDR ? DVBRIDGE_MODE_SDR : DVBRIDGE_MODE_DISABLED;
+        source == HDR10SourceMode::SDR ? DVBRIDGE_MODE_SDR :
+        ConvertedPlayerLed(static_cast<int>(source)) ? DVBRIDGE_MODE_PLAYER_LED : DVBRIDGE_MODE_DISABLED;
     // Same scene expansion as Adaptive DV, with predicted rather than authored guidance.
     result.adaptive = result.mode == DVBRIDGE_MODE_ENHANCED_DV ?
         DVBRIDGE_ADAPTIVE_B_FP16 : DVBRIDGE_ADAPTIVE_A;
@@ -883,18 +886,20 @@ inline OutputSelectors ReadDefaultOutputSelectors()
   };
   const int sdr=settings->GetInt("dvbridge.sdrsource");
   result.sdrSource=static_cast<SDRSourceMode>(sdr==1 ? static_cast<int>(SDRSourceMode::CurveHDR10) :
-      custom(sdr) || sdr==2 ? sdr : 0);
+      custom(sdr) || sdr==2 || sdr==SDR_LLDV ? sdr : 0);
   const int hdr10=CB1::NormalizeLegacySelector("dvbridge.hdr10source",
       settings->GetInt("dvbridge.hdr10source"),legacyEnabled);
   result.hdr10Source=hdr10 == static_cast<int>(HDR10SourceMode::CurveSDR) ?
-      HDR10SourceMode::SDR : (hdr10>=0 && hdr10<=2) || hdr10==4 ?
+      HDR10SourceMode::SDR : (hdr10>=0 && hdr10<=2) || hdr10==4 || hdr10==HDR10_LLDV ?
       static_cast<HDR10SourceMode>(hdr10) : HDR10SourceMode::Native;
   const int plus=settings->GetInt("dvbridge.hdr10plussource");
-  result.hdr10PlusSource=plus==3 ? HDR10SourceMode::HDR10PlusDV :
+  result.hdr10PlusSource=plus==HDR10PLUS_LLDV ? HDR10SourceMode::HDR10PlusPlayerLed :
+      plus==3 ? HDR10SourceMode::HDR10PlusDV :
       plus==4 || plus==static_cast<int>(HDR10SourceMode::CurveSDR) ? HDR10SourceMode::SDR :
       plus==5 ? HDR10SourceMode::HDR10PlusPassthrough : HDR10SourceMode::Native;
   const int hlg=settings->GetInt("dvbridge.hlgsource");
   if (hlg==1) result.hlgSource=HLGSourceMode::ReferenceDV;
+  if (hlg==HLG_LLDV) result.hlgSource=HLGSourceMode::PlayerLed;
   if (hlg==2 || hlg==static_cast<int>(HLGSourceMode::CurveSDR)) result.hlgSource=HLGSourceMode::SDR;
   return result;
 }
@@ -909,10 +914,16 @@ inline void ResolveStartupTransport(OutputSelectors& selectors, DolbyVisionEdid 
   selectors.transport = ResolveOutputTransport(selectors.requestedTransport, edid.tvLed, edid.lldv);
   selectors.output = ResolveDolbyVisionDefault(selectors.output, selectors.transport);
   if (selectors.transport != OutputTransport::LLDV)
+  {
+    if (selectors.sdrSource == SDRSourceMode::PlayerLed) selectors.sdrSource = SDRSourceMode::Native;
+    if (selectors.hdr10Source == HDR10SourceMode::PlayerLed) selectors.hdr10Source = HDR10SourceMode::Native;
+    if (selectors.hdr10PlusSource == HDR10SourceMode::HDR10PlusPlayerLed)
+      selectors.hdr10PlusSource = HDR10SourceMode::Native;
+    if (selectors.hlgSource == HLGSourceMode::PlayerLed) selectors.hlgSource = HLGSourceMode::Native;
     return;
+  }
 
-  // There is no Player-Led conversion for these source families. Keep their
-  // native circuit available and leave the saved TV-Led defaults in Kodi.
+  // Keep the saved TV-Led defaults for when their transport is selected again.
   if (selectors.hdr10Source == HDR10SourceMode::ReferenceDV ||
       selectors.hdr10Source == HDR10SourceMode::EnhancedDV)
     selectors.hdr10Source = HDR10SourceMode::Native;

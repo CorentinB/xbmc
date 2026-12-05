@@ -81,9 +81,10 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   info.transaction.reason=static_cast<VideoProcessingReason>(pending.reason);
   info.transaction.retryCount=pending.retryCount; info.transaction.restored=pending.restored;
   info.transaction.stage=pending.stage;
-  info.transaction.sdrExpanded=pending.capabilities.isSDR;
+  const bool playerLed = pending.effective == CDVPlaybackInfo::PlayerLedMode;
+  info.transaction.sdrExpanded=pending.capabilities.isSDR && !playerLed;
   info.transaction.hdr10AI=(pending.capabilities.isHDR10 || pending.capabilities.isHLG) &&
-      pending.effective!=8 && !pending.capabilities.isDV;
+      pending.effective!=8 && !playerLed && !pending.capabilities.isDV;
   info.referenceWarning=source.referenceWarning;
   return info;
 }

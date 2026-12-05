@@ -621,6 +621,23 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
       static_cast<int>(DVBRIDGE::HDR10SourceMode::HDR10PlusPassthrough);
   for(auto& option : list)
   {
+    bool convertedLldv = false;
+    if (sdrMenu || hdr10Menu || hdr10PlusMenu || hlgMenu)
+    {
+#ifdef CB1_HAS_HDR10_AI
+      constexpr bool ai = true;
+#else
+      constexpr bool ai = false;
+#endif
+      using CB1::ToneCurves::CurveSource;
+      const auto family = sdrMenu ? CurveSource::Sdr : hlgMenu ? CurveSource::Hlg :
+          hdr10PlusMenu ? CurveSource::Hdr10Plus : CurveSource::Hdr10;
+      const auto choices = CB1::ToneCurves::PlaybackChoices(family, ai);
+      convertedLldv = option.value >= 0 && option.value < static_cast<int>(choices.size()) &&
+          DVBRIDGE::ConvertedPlayerLed(choices[option.value].output);
+    }
+    else if (sdrSource || hdr10Source || hlgSource)
+      convertedLldv = DVBRIDGE::ConvertedPlayerLed(option.value);
     const int mode=sdrSource ? (option.value==1 ? DVBRIDGE_MODE_HDR10_BASIC :
         option.value==2 ? DVBRIDGE_MODE_STANDARD : DVBRIDGE_MODE_DISABLED) : hlgSource ? (option.value==2 ? DVBRIDGE_MODE_SDR :
         (hlgMenu ? option.value==0 : option.value==1) ? DVBRIDGE_MODE_STANDARD : DVBRIDGE_MODE_DISABLED) : hdr10PlusMenu ? (option.value>=0 && option.value<int(std::size(hdr10PlusMenuModes)) ? hdr10PlusMenuModes[option.value] : 0) :
@@ -631,7 +648,14 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
         (option.value==0 ? DVBRIDGE_MODE_REFERENCE_COMPACT : option.value==1 ? 2 : option.value==3 || option.value==5 ? 4 : option.value==4 ? 5 : option.value==6 ? 7 : option.value==7 ? 8 : 0);
     auto reason=DVBRIDGE::OutputReason::None;
     const bool guided = hdr10PlusSource && (hdr10PlusMenu ? option.value==0 : option.value==3);
-    if (sdrSource)
+    if (convertedLldv)
+    {
+      reason = !caps.playerLed ? DVBRIDGE::OutputReason::NoPlayerLedTransport :
+          !caps.processingKnown ? DVBRIDGE::OutputReason::ProcessingPending :
+          !caps.processing[DVBRIDGE_MODE_PLAYER_LED].usable ? DVBRIDGE::OutputReason::NoGPUProcessing :
+          DVBRIDGE::OutputReason::None;
+    }
+    else if (sdrSource)
     {
       auto sdrCaps=caps;
       if (!sdrMenu || !caps.sourceKnown) sdrCaps.isSDR=true;
@@ -698,7 +722,8 @@ void CSettingConditions::DVOutputOptions(const std::shared_ptr<const CSetting>& 
     }
     const bool profile=reason==DVBRIDGE::OutputReason::TVProfileRequired || reason==DVBRIDGE::OutputReason::SDRTargetInvalid;
     const bool chooseLldv = reasonId == DVBRIDGE::LLDV_CHOOSE_FORMAT_LABEL &&
-        (!caps.sourceKnown || caps.isDV) && processing[DVBRIDGE_MODE_PLAYER_LED].usable;
+        (convertedLldv ? caps.processing[DVBRIDGE_MODE_PLAYER_LED].usable :
+         (!caps.sourceKnown || caps.isDV) && processing[DVBRIDGE_MODE_PLAYER_LED].usable);
     if (reasonId && !profile && !chooseLldv && reason!=DVBRIDGE::OutputReason::ProcessingPending)
       option.label+=" / "+localizer.Get(40851);
     option.label2=reasonId ? localizer.Get(reasonId) :

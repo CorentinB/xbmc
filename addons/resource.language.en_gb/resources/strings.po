@@ -29085,3 +29085,19 @@ msgstr ""
 msgctxt "#43844"
 msgid "Circuit defaults"
 msgstr ""
+
+msgctxt "#43845"
+msgid "SDR to Dolby Vision LLDV"
+msgstr ""
+
+msgctxt "#43846"
+msgid "HDR10 to Dolby Vision LLDV"
+msgstr ""
+
+msgctxt "#43847"
+msgid "HDR10+ to Dolby Vision LLDV"
+msgstr ""
+
+msgctxt "#43848"
+msgid "HLG to Dolby Vision LLDV"
+msgstr ""

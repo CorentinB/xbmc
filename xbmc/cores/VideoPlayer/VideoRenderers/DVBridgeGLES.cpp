@@ -2964,7 +2964,10 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
       (selected->mode == DVBRIDGE_MODE_HDR10_BASIC || selected->mode == DVBRIDGE_MODE_STANDARD);
   const bool plainSDR = selected && selected->mode == DVBRIDGE_MODE_SDR &&
       base.sourceInfo.profile == 0 && !metadata.Data() && !enhancement;
-  if (!base.binding.Valid() || (!plainSDR && !expansion && base.binding != metadata.Binding()) ||
+  const bool convertedPlayerLed = selected && selected->mode == DVBRIDGE_MODE_PLAYER_LED &&
+      !base.sourceInfo.profile && !metadata.Data() && !enhancement;
+  if (!base.binding.Valid() || (!plainSDR && !expansion && !convertedPlayerLed &&
+      base.binding != metadata.Binding()) ||
       !std::isfinite(base.pts) ||
       (enhancement && (enhancement->binding != base.binding ||
           !std::isfinite(enhancement->pts) || enhancement->pts != base.pts)))
@@ -3174,7 +3177,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   m_pendingSDRHDRInputValues = {};
   m_pendingIdentity = {base.binding.stream,base.binding.picture,revision};
   BeginStudioPeak(true);
-  const auto requested = expansion ? preferences.SDRExpansionPolicy() :
+  const auto requested = convertedPlayerLed ? policy : expansion ? preferences.SDRExpansionPolicy() :
       !base.sourceInfo.profile && policy.mode == DVBRIDGE_MODE_SDR ?
       preferences.HDR10Policy() : preferences.Policy();
   DVBRIDGE::StreamTelemetry::NativeRequest({base.binding.stream,base.binding.picture,revision},
@@ -3324,6 +3327,9 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
 #endif
   if (policy.mode == DVBRIDGE_MODE_PLAYER_LED)
   {
+    m_playerLedCircuit = !convertedPlayerLed ? CB1_DV_DV_LLDV :
+        base.sdrInput ? CB1_SDR_LLDV : base.hlg ? CB1_HLG_LLDV :
+        base.hdr10PlusSource ? CB1_HDR10PLUS_LLDV : CB1_HDR10_LLDV;
     m_prepared = PreparePlayerLed(bl.frame, metadata, geometry, policy, base.pts, elPts, dtm);
     const bool fenced = m_context->FenceLastUse();
     m_pending = m_prepared && fenced;
@@ -4495,6 +4501,19 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
         dvbridge_geometry_source(geometry,crop) && dvbridge_geometry_destination(geometry,dest) &&
         !crop[0] && !crop[1] && crop[2] == params.w && crop[3] == params.h &&
         !dest[0] && !dest[1] && dest[2] == params.w && dest[3] == params.h;
+    if (m_playerLedCircuit != CB1_DV_DV_LLDV)
+    {
+      m_playerLedPlan = {};
+      m_playerLedPlan.status = DVBRIDGE_CREATIVE_NEUTRAL;
+      m_playerLedPlan.policy = policy;
+      const auto* gui = fullRaster && m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr;
+      if (dvbridge_render_player_led_source(m_renderer, &policy, &source, m_playerLedSource, gui))
+      {
+        m_guiComposed = gui != nullptr;
+        m_playerLedPicture = dvbridge_fit_player_led(m_renderer,m_playerLedSource,&m_playerLedFitted,geometry);
+      }
+      return m_playerLedPicture != nullptr;
+    }
     if (fullRaster && m_nativeOverlayEnabled)
     {
       m_guiComposed = dvbridge_render_player_led_gui_curve(m_renderer, &policy, &source,
@@ -4724,7 +4743,7 @@ std::optional<CDVBridgeGLES::PlayerLedFrame> CDVBridgeGLES::SubmitPlayerLed(
       m_playerLedTransport,m_playerLedPlan,m_pendingOverlayRevision,
       (m_pendingInfo & CDVPlaybackInfo::FEL) != 0,
       m_requested.L2TrimsDisabled(m_effectiveMode), !m_guiComposed, std::move(m_pendingCurveName),
-      m_pendingCurveId, m_pendingCurveRevision};
+      m_pendingCurveId, m_pendingCurveRevision, m_playerLedCircuit};
 }
 
 bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
@@ -4742,7 +4761,14 @@ bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
   m_committedRevision = id.revision;
   m_committedOverlayRevision = frame.overlayRevision;
   m_committedPacked = frame.withoutGui;
-  output->l2TrimsDisabled = frame.l2Disabled;
+  output->l2TrimsDisabled = frame.l2Disabled && frame.circuit == CB1_DV_DV_LLDV;
+  output->playerLedCircuit = frame.circuit;
+  if (frame.circuit != CB1_DV_DV_LLDV)
+  {
+    output->creativeKnown = false;
+    output->renderingCircuit = frame.circuit == CB1_SDR_LLDV ? 43845 :
+        frame.circuit == CB1_HDR10_LLDV ? 43846 : frame.circuit == CB1_HDR10PLUS_LLDV ? 43847 : 43848;
+  }
   output->selectionRevision = frame.submission.selectionRevision;
   output->toneCurve = frame.curveName;
   output->toneCurveId = frame.curveId;

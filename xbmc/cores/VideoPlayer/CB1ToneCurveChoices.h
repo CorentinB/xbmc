@@ -101,6 +101,10 @@ inline constexpr std::array PLAYBACK_CHOICES{
     PlaybackChoice{CurveSource::Dv, 1, 2, 40922, CurveCircuit::DvToHdr10Plus},
     PlaybackChoice{CurveSource::Dv, 6, 0, 41130, CurveCircuit::DvToSdr},
     PlaybackChoice{CurveSource::Dv, 7, 0, 41221, CurveCircuit::DvToLldv},
+    PlaybackChoice{CurveSource::Sdr, DVBRIDGE::SDR_LLDV, 0, 43845},
+    PlaybackChoice{CurveSource::Hdr10, DVBRIDGE::HDR10_LLDV, 0, 43846},
+    PlaybackChoice{CurveSource::Hdr10Plus, DVBRIDGE::HDR10PLUS_LLDV, 0, 43847},
+    PlaybackChoice{CurveSource::Hlg, DVBRIDGE::HLG_LLDV, 0, 43848},
 };
 
 constexpr const PlaybackChoice* FindPlaybackChoice(CurveSource source, int output, int method = 0)
@@ -138,6 +142,8 @@ constexpr DVBRIDGE::OutputTransport ChoiceTransport(const PlaybackChoice& choice
   using namespace DVBRIDGE;
   if (choice.source == CurveSource::Dv)
     return TransportForMode(static_cast<OutputMode>(choice.output));
+  if (DVBRIDGE::ConvertedPlayerLed(choice.output))
+    return OutputTransport::LLDV;
   const bool tvLed = (choice.source == CurveSource::Sdr && choice.output == 2) ||
                      (choice.source == CurveSource::Hdr10 && (choice.output == 1 || choice.output == 2)) ||
                      (choice.source == CurveSource::Hdr10Plus && choice.output == 3) ||
