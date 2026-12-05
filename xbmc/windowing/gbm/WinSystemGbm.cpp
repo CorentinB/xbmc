@@ -2125,18 +2125,22 @@ namespace
 // Five supported CTA timings, each with or without the optional 16:9 flag.
 int LldvTimingIndex(const drmModeModeInfo* mode, bool cta93FractionalOnly)
 {
-  if (!mode || mode->hdisplay != 3840 || mode->vdisplay != 2160 || mode->vtotal != 2250 ||
+  if (!mode)
+    return -1;
+
+  // A fractional CTA timing can be reported at 10 kHz clock precision.
+  const bool fractional = mode->clock == 296703 || mode->clock == 296700;
+  if (mode->hdisplay != 3840 || mode->vdisplay != 2160 || mode->vtotal != 2250 ||
       mode->vsync_start != 2168 || mode->vsync_end != 2178 || mode->hskew || mode->vscan ||
-      (mode->clock != 297000 && mode->clock != 296703) ||
+      (mode->clock != 297000 && !fractional) ||
       (mode->flags & ~DRM_MODE_FLAG_PIC_AR_16_9) !=
           (DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC))
     return -1;
 
-  if (cta93FractionalOnly && (mode->htotal != 5500 || mode->clock != 296703))
+  if (cta93FractionalOnly && (mode->htotal != 5500 || !fractional))
     return -1;
 
   const int aspect = (mode->flags & DRM_MODE_FLAG_PIC_AR_16_9) ? 5 : 0;
-  const int fractional = mode->clock == 296703 ? 1 : 0;
   if (mode->htotal == 5500 && mode->hsync_start == 5116 && mode->hsync_end == 5204)
     return aspect + fractional;
   if (mode->htotal == 5280 && mode->hsync_start == 4896 && mode->hsync_end == 4984 &&
