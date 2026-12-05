@@ -195,6 +195,7 @@ protected:
   struct ShaderUpscaler;
   std::unique_ptr<ShaderUpscaler> m_shaderUpscaler;
   std::unique_ptr<ShaderUpscaler> m_ruleShaderUpscaler;
+  uint64_t m_shaderPicture{};
   bool RenderShaderUpscaler(int index, int preset, bool rule);
   virtual bool HasShaderUpscalerP010(int) const { return false; }
 
@@ -280,6 +281,7 @@ protected:
     bool captureEligible{};
     std::shared_ptr<const VideoSourceSideData> hdr10PlusCurveSource;
     double hdr10PlusCurvePts{DVD_NOPTS_VALUE};
+    uint64_t shaderPicture{};
     uint64_t informationGeneration{}, sourceSerial{};
     StreamHdrType curveSource{StreamHdrType::HDR_TYPE_NONE};
     bool staticPQBase{};

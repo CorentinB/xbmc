@@ -48,6 +48,8 @@
 #endif
 #include "UpscalerSettings.h"
 #include "ShaderUpscalerPresets.h"
+#include "ShaderUpscalerRedraw.h"
+#include "windowing/GraphicContext.h"
 #include "NativeToneCurve.h"
 #include "NativeStudioPeak.h"
 #include "rendering/capture/CaptureService.h"
@@ -92,6 +94,7 @@ struct CLinuxRendererGLES::ShaderUpscaler
   bool ready{};
   std::optional<KODI::VIDEO::UPSCALER::ExternalKey> externalKey;
   KODI::VIDEO::UPSCALER::ExternalPasses externalPasses;
+  KODI::VIDEO::UPSCALER::ShaderUpscalerRedraw redraw;
   std::array<pl_tex, 2> adaptedInput{};
   bool reported{};
 
@@ -532,6 +535,7 @@ void CLinuxRendererGLES::AddVideoPicture(const VideoPicture &picture, int index)
   buf.loaded = false;
   buf.doviMetadata = picture.doviMetadata;
 #ifdef HAVE_DVBRIDGE
+  buf.shaderPicture = ++m_shaderPicture;
   buf.informationGeneration = picture.sourceSideData ? picture.sourceSideData->Generation() : 0;
   buf.sourceSerial = picture.sourceSideData ? picture.sourceSideData->Serial() : 0;
   buf.captureEligible = picture.sourceSideData && !picture.doviSourceInfo.profile &&
@@ -2061,22 +2065,28 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule)
     params.num_hooks = static_cast<int>(scaler.hooks.size());
     params.upscaler = &pl_filter_bilinear;
     params.skip_caching_single_frame = true;
-    if (external)
-    {
-      scaler.externalPasses.Reset();
-      params.info_callback = ObserveExternalPasses;
-      params.info_priv = &scaler.externalPasses;
-    }
-    struct pl_frame adapted{};
-    const bool needsAdapter = external &&
-        ExternalNeedsAdapter(hdr, hlg, buf.m_srcFullRange, buf.m_srcBits);
-    const bool prepared = !needsAdapter ||
-        AdaptExternalInput(gpu, scaler.renderer, scaler.adaptedInput, image, externalSignal, adapted);
-    const bool drawn = prepared &&
-        pl_render_image(scaler.renderer, needsAdapter ? &adapted : &image, &output, &params);
-    const auto errors = pl_renderer_get_errors(scaler.renderer);
-    rendered = drawn && !errors.errors && !errors.num_disabled_hooks &&
-               (!external || scaler.externalPasses.AllExecuted());
+    bool drawn = false;
+    const auto draw = [&]() {
+      if (external)
+      {
+        scaler.externalPasses.Reset();
+        params.info_callback = ObserveExternalPasses;
+        params.info_priv = &scaler.externalPasses;
+      }
+      struct pl_frame adapted{};
+      const bool needsAdapter = external &&
+          ExternalNeedsAdapter(hdr, hlg, buf.m_srcFullRange, buf.m_srcBits);
+      const bool prepared = !needsAdapter ||
+          AdaptExternalInput(gpu, scaler.renderer, scaler.adaptedInput, image, externalSignal, adapted);
+      drawn = prepared &&
+          pl_render_image(scaler.renderer, needsAdapter ? &adapted : &image, &output, &params);
+      const auto errors = pl_renderer_get_errors(scaler.renderer);
+      return drawn && !errors.errors && !errors.num_disabled_hooks &&
+                 (!external || scaler.externalPasses.AllExecuted());
+    };
+    rendered = scaler.redraw.Render(buf.shaderPicture, m_fps,
+        CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS(), image.crop, output,
+        framebuffer, draw);
     if (rendered && external && !scaler.reported)
     {
       CLog::Log(LOGDEBUG, "External video upscaler {} executed for {}x{} to {}x{} (signal {})",
@@ -2087,6 +2097,7 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule)
     if (!rendered)
     {
       cache->ready = false;
+      const auto errors = pl_renderer_get_errors(scaler.renderer);
       if (external)
         CLog::Log(LOGWARNING, "Video upscaler {} failed, using Kodi scaling "
                   "(drawn={}, errors={:#x}, disabled={}, passes={}/{}, source={}x{}, target={}x{}, "

@@ -197,6 +197,7 @@ protected:
   struct ShaderUpscaler;
   std::unique_ptr<ShaderUpscaler> m_shaderUpscaler;
   std::unique_ptr<ShaderUpscaler> m_ruleShaderUpscaler;
+  uint64_t m_shaderPicture{};
   bool RenderShaderUpscaler(int index, int preset, bool rule);
   virtual bool HasShaderUpscalerP010(int) const { return false; }
 
@@ -276,6 +277,7 @@ protected:
     DVBRIDGE::SourceBinding doviEnhancementBinding{};
     std::shared_ptr<VideoPicture> doviSourcePicture;
     std::shared_ptr<VideoPicture> recycledSDRPicture;
+    uint64_t shaderPicture{};
     uint64_t informationGeneration{};
 #endif
     double doviPts = DVD_NOPTS_VALUE;
