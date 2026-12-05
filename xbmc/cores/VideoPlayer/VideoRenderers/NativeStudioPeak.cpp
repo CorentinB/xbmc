@@ -143,7 +143,8 @@ void NativeDynamicPeak::Reset()
   m_sample = m_unavailable = false;
 }
 
-float NativeDynamicPeak::Begin(uint64_t generation, uint64_t revision, uint64_t serial, double pts)
+float NativeDynamicPeak::Begin(uint64_t generation, uint64_t revision, uint64_t serial,
+                               double pts, float adaptationSpeed)
 {
   if (generation != m_generation || revision != m_revision || pts < m_pts)
     Reset();
@@ -179,7 +180,7 @@ float NativeDynamicPeak::Begin(uint64_t generation, uint64_t revision, uint64_t 
     pixels.stride = m_width * 4;
     pixels.format = m_format;
     if (glUnmapBuffer(GL_PIXEL_PACK_BUFFER))
-      DecodeNativeStudioPeak(pixels, m_signal, &m_scene);
+      DecodeNativeStudioPeak(pixels, m_signal, &m_scene, adaptationSpeed);
     else
       m_unavailable = true;
   }

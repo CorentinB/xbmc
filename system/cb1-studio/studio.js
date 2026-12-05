@@ -24,7 +24,7 @@ const profileBases = [
 const defaultConversionBases = {1:'sdr-soft-expansion',2:'sdr-reference'};
 const dynamicFields = [
   ['thresholdNits','Threshold','nits',0,10000,1],
-  ['strength','Adaptation','%',0,100,5]
+  ['strength','Strength','%',0,100,5]
 ];
 const compressorFields = [
   ['thresholdNits','Threshold','nits',0,10000,1],
@@ -909,7 +909,9 @@ function startStudio() {
     const compressor=!$('compressor-controls').hidden;
     const dynamic=!$('dynamic-compression-controls').hidden;
     const gamma=!$('sdr-output-gamma-control').hidden;
-    const compact=width<(compressor?640:dynamic?(gamma?620:540):500);
+    const speed=!$('adaptation-speed-control').hidden;
+    if(speed)$('adaptation-speed').labels[0].textContent=t(width<810?'Speed':'Adaptation speed');
+    const compact=width<(compressor?640:speed&&dynamic?(gamma?638:560):dynamic?(gamma?620:540):500);
     if(baseFields.hasAttribute('popover')===compact)return;
     if(compact)baseFields.setAttribute('popover','auto');
     else baseFields.removeAttribute('popover');
@@ -1012,6 +1014,9 @@ function startStudio() {
       syncBaseSteps(input);
     }
     controls.hidden=!compressor;
+    const speedAvailable=hasTonal()&&isDynamicBase(key);
+    $('adaptation-speed-control').hidden=!speedAvailable;
+    renderSpeed(a?.adaptationSpeed??1,!speedAvailable||toneLocked());
     layoutBaseFields();
     queueSliderLayout();
     const icon=$('base-compressor-icon');
@@ -1119,6 +1124,97 @@ function startStudio() {
   }
   bindBaseSteps('output-peak-nits','anchorNits','target peak');
   bindBaseSteps('expansion-start-nits','anchorNits','expansion start');
+  const speedInput=$('adaptation-speed'),speedInfo=$('adaptation-speed-info'),
+    speedHelp=$('adaptation-speed-help'),speedRange=$('adaptation-speed-range'),
+    speedHelpRange=$('adaptation-speed-help-range');
+  const speedRanges=[speedRange,speedHelpRange];
+  const formatSpeed=value=>value.toFixed(1)+'×';
+
+  function speedPath(speed){
+    const points=Array.from({length:65},(_,i)=>{
+      const frame=i/8;
+      // The detector smooths log luminance. This example doubles the peak within a shot.
+      const peak=400*2**(1-.5**(frame*speed));
+      return [67+frame*237/8,98-(peak-400)*84/400].map(v=>v.toFixed(2)).join(' ');
+    });
+    return 'M37 98 L'+points.join(' L');
+  }
+  function renderSpeedExample(value){
+    const active=$('adaptation-speed-active'),key=String(value);
+    if(active.dataset.speed===key)return;
+    $('adaptation-speed-readout').value=formatSpeed(value);
+    $('adaptation-speed-legend').textContent=formatSpeed(value);
+    active.setAttribute('d',speedPath(value));
+    active.dataset.speed=key;
+    for(const [role,reference] of [['slow',.5],['fast',2]]){
+      const path=$('adaptation-speed-'+role),label=$('adaptation-speed-legend-'+role);
+      path.setAttribute('d',speedPath(reference));
+      if(reference===value)path.setAttribute('display','none');
+      else path.removeAttribute('display');
+      label.hidden=reference===value;
+    }
+  }
+
+  function renderSpeed(value,disabled){
+    speedInput.disabled=disabled;
+    speedInfo.disabled=$('adaptation-speed-control').hidden;
+    for(const slider of speedRanges){
+      slider.disabled=disabled;
+      slider.setAttribute('aria-label',t('Adaptation speed'));
+    }
+    const label=speedInput.labels[0];
+    const long=t('Adaptation speed');
+    label.title=long;
+    speedInput.setAttribute('aria-label',long);
+    speedInfo.setAttribute('aria-label',t('How adaptation speed works'));
+    $('adaptation-speed-title').textContent=long;
+    $('adaptation-speed-smoother').textContent=t('Smoother');
+    $('adaptation-speed-faster').textContent=t('Faster');
+    $('adaptation-speed-example').textContent=t('Example · Peak rises from 400 to 800 nits');
+    $('adaptation-speed-frames').textContent=t('Analysed frames');
+    $('adaptation-speed-measured').textContent=t('Measured peak');
+    $('adaptation-speed-plot').setAttribute('aria-label',
+      t('Response to a brighter peak over successive analysed frames.'));
+    if($('adaptation-speed-control').hidden&&speedHelp.matches(':popover-open'))
+      speedHelp.hidePopover();
+    if(speedRanges.includes(document.activeElement)&&!disabled)return;
+    if(document.activeElement!==speedInput)speedInput.value=value.toFixed(1);
+    for(const slider of speedRanges)slider.value=value;
+    syncBaseSteps(speedInput,value);
+    renderSpeedExample(value);
+  }
+
+  bindBaseSteps('adaptation-speed','strength','adaptation speed',
+    ()=>draft?.advanced?.adaptationSpeed??1,.1);
+  function setAdaptationSpeed(value){
+    if(speedInput.disabled||!isDynamicBase(draft?.advanced?.baseCurve))return;
+    if(!Number.isFinite(value))value=draft.advanced.adaptationSpeed??1;
+    value=Math.round(Math.max(.5,Math.min(2,value))*10)/10;
+    speedInput.value=value.toFixed(1);
+    for(const slider of speedRanges)slider.value=value;
+    syncBaseSteps(speedInput,value);
+    renderSpeedExample(value);
+    if(value!==(draft.advanced.adaptationSpeed??1))
+      void changeTone(candidate=>{candidate.advanced.adaptationSpeed=value;});
+  }
+  bind('adaptation-speed',e=>setAdaptationSpeed(e.target.valueAsNumber),'change');
+  for(const slider of speedRanges){
+    slider.addEventListener('input',()=>{
+      const value=slider.valueAsNumber;
+      speedInput.value=value.toFixed(1);
+      for(const other of speedRanges)if(other!==slider)other.value=value;
+      syncBaseSteps(speedInput,value);
+      renderSpeedExample(value);
+    });
+    slider.addEventListener('change',()=>setAdaptationSpeed(slider.valueAsNumber));
+  }
+  bind('adaptation-speed-info',()=>{
+    if(speedHelp.matches(':popover-open'))speedHelp.hidePopover();
+    else openCurvePopover(speedInfo,speedHelp);
+  });
+  speedHelp.addEventListener('toggle',()=>
+    speedInfo.setAttribute('aria-expanded',String(speedHelp.matches(':popover-open'))));
+
   bind('output-peak-nits',async e=>{
     const t=e.target,restore=()=>{t.value=draft.advanced?.autoPeak?resolvedTonePeak(currentRef()):draft.targetNits;syncBaseSteps(t);};
     if(t.disabled||!t.validity.valid||!Number.isFinite(t.valueAsNumber)){restore();return;}
@@ -1218,6 +1314,7 @@ function startStudio() {
       const a=candidate.advanced;
       if(value!==hdrCompressor)delete a.compressor;
       if(value!==dynamicCompression)delete a.dynamicCompression;
+      if(!isDynamicBase(value))delete a.adaptationSpeed;
       if(value!==hdrExpansion)delete a.expansionStartNits;
       if(value){
         a.baseCurve=value;

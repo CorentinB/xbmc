@@ -607,6 +607,51 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .recipe-fields[popover]:popover-open { display:grid; gap:8px; }
 .recipe-fields[popover] .compressor-fields { display:grid; }
 .recipe-fields[popover] .compressor-field input[type=range] { display:block; }
+#adaptation-speed-control { flex:none; }
+#adaptation-speed-control .speed-label {
+  display:flex; align-items:center; grid-column:1/-1; height:15px; gap:3px;
+}
+#adaptation-speed-info { flex:0 0 16px; width:16px; height:16px; min-height:16px; }
+#adaptation-speed-control input[type=number] { width:32px; }
+#adaptation-speed-range { width:68px; margin:0; accent-color:var(--dynamic-blue); }
+#adaptation-speed-help {
+  position:fixed; inset:auto; margin:0; width:min(350px,calc(100vw - 24px));
+  padding:12px 14px; color:var(--text); background:var(--panel);
+  border:1px solid var(--line); border-radius:7px; box-shadow:0 6px 18px #0007;
+  overflow:auto;
+}
+#adaptation-speed-help h3 { margin:0 0 5px; font-size:.92rem; }
+#adaptation-speed-help input[type=range] {
+  width:calc(100% - 61px); height:24px; margin:0 8px 0 0; vertical-align:middle; accent-color:var(--dynamic-blue);
+}
+#adaptation-speed-readout { font-size:.85rem; font-variant-numeric:tabular-nums; }
+.speed-ends { display:flex; justify-content:space-between; color:var(--muted); font-size:.73rem; }
+#adaptation-speed-help p {
+  margin:7px 0 4px; padding-top:7px; border-top:1px solid var(--line); color:var(--muted);
+}
+#adaptation-speed-plot { display:block; width:100%; min-width:0; }
+#adaptation-speed-plot text { fill:var(--muted); font-size:11px; }
+#adaptation-speed-plot path { fill:none; }
+#adaptation-speed-plot .speed-grid { stroke:#39464a; stroke-width:1; }
+#adaptation-speed-help .speed-active { color:var(--dynamic-blue); }
+#adaptation-speed-help .speed-slow { color:#91adba; stroke-dasharray:4 3; }
+#adaptation-speed-help .speed-fast { color:#d5e5ec; stroke-dasharray:1.5 3; }
+#adaptation-speed-help .speed-measured { color:var(--muted); stroke-dasharray:5 4; }
+#adaptation-speed-plot path:not(.speed-grid) { stroke:currentColor; stroke-width:1.4; }
+#adaptation-speed-plot path.speed-active { stroke-width:2.4; }
+.speed-legend { display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:5px; font-size:.73rem; }
+.speed-legend span { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+.speed-legend span::before { content:""; width:12px; border-top:2px solid currentColor; }
+.speed-legend span:not(.speed-active)::before { border-top-style:dashed; }
+@container (max-width:810px) {
+  .recipe-line:has(#adaptation-speed-control:not([hidden])) .base-mapping-group { flex-basis:174px; }
+  .recipe-line:has(#adaptation-speed-control:not([hidden])) .recipe-fields { gap:7px; }
+  .recipe-line:has(#adaptation-speed-control:not([hidden])) .recipe-value input { width:29px; }
+  #editor .recipe-line:has(#adaptation-speed-control:not([hidden])) .tonal-step { width:14px; }
+  #dynamic-compression-controls { gap:6px; }
+  #adaptation-speed-range { display:none; }
+  #base-fields[popover] #adaptation-speed-range { display:block; }
+}
 .recipe-row p { margin:3px 6px; font-size:.79rem; }
 .recipe-row p:empty { display:none; }
 @container (max-width:680px) {

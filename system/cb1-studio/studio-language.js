@@ -15,6 +15,13 @@ const studioFrenchAdjustments = {
   'This preset requires a compatible conversion circuit.':'Ce préréglage nécessite un circuit de conversion compatible.',
   'Playback is using a fallback circuit. Profile switching is unavailable.':'La lecture utilise un circuit de repli. Le changement de profil est indisponible.',
   'Output pending':'Sortie en attente', 'Peak brightness':'Pic de luminosité',
+  'Speed':'Vitesse', 'Strength':'Intensité', 'Adaptation speed':'Vitesse d’adaptation',
+  'Smoother':'Plus doux', 'Faster':'Plus rapide',
+  'How adaptation speed works':'Comment fonctionne la vitesse d’adaptation',
+  'Example · Peak rises from 400 to 800 nits':'Exemple · Le pic passe de 400 à 800 nits',
+  'Analysed frames':'Images analysées', 'Measured peak':'Pic mesuré',
+  'Response to a brighter peak over successive analysed frames.':
+    'Réponse à une hausse du pic au fil des images analysées.',
   'Audio and video outputs':'Sorties audio et vidéo',
   'Graphics driver':'Pilote graphique', 'Graphics API':'API graphique',
   'Confirm the display change in Kodi.':'Confirmez le changement d’affichage dans Kodi.',

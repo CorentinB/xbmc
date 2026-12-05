@@ -27,7 +27,7 @@ struct NativePeakSignal
 
 // Decode actual sampled RGB into the native curve's display-referred nits.
 inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuffer& pixels,
-                                    const NativePeakSignal& signal, pl_cb1_scene_peak* scene = nullptr)
+                                    const NativePeakSignal& signal, pl_cb1_scene_peak* scene = nullptr, float adaptationSpeed = 1.0f)
 {
   using Shaders::GLES::NativeCurveDomain;
   if (!pixels.pixels || !pixels.width || !pixels.height || signal.span <= 0 ||
@@ -110,7 +110,7 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
     }
   }
   if (scene)
-    return pl_cb1_update_scene_peak(scene, bins.data());
+    return pl_cb1_update_scene_peak_with_speed(scene, bins.data(), adaptationSpeed);
   if (signal.domain == NativeCurveDomain::Pq2020)
     return peak * 10000.0f;
   if (signal.domain == NativeCurveDomain::Hlg2020)
@@ -123,7 +123,7 @@ class NativeDynamicPeak
 public:
   ~NativeDynamicPeak();
   void Reset();
-  float Begin(uint64_t generation, uint64_t revision, uint64_t serial, double pts);
+  float Begin(uint64_t generation, uint64_t revision, uint64_t serial, double pts, float adaptationSpeed);
   bool WantsSample() const { return m_sample && !m_fence && !m_unavailable; }
   bool Unavailable() const { return m_unavailable; }
   float AverageNits() const { return m_scene.average_nits; }

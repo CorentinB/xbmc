@@ -267,6 +267,7 @@ struct AdvancedSettings
   float peakRollOffNits{}, expansionStartNits{};
   SourceCompressor compressor{};
   float dynamicThresholdNits{}, dynamicStrength{};
+  float adaptationSpeed{1.0f};
   // Playback evidence for Studio sampling, never serialised with the profile.
   std::optional<float> previewDynamicSceneNits{};
   float previewDynamicFallbackNits{}, previewDynamicAverageNits{};
@@ -426,9 +427,10 @@ inline pl_cb1_hdr_mapping HdrBase(const Curve& curve, float target, float source
         curve.route == Route::SdrToSdr ? 100.0f : 1000.0f;
     if (a.baseCurve == BaseCurve::LibplaceboCompression)
       return {source, target, 0, {}, PL_CB1_BASE_DYNAMIC_LIBPLACEBO,
-          {0, 1, fallback, a.previewDynamicAverageNits}};
+          {0, 1, fallback, a.previewDynamicAverageNits, a.adaptationSpeed}};
     return {source, target, 0, {}, PL_CB1_BASE_DYNAMIC_COMPRESSION,
-        {std::min(a.dynamicThresholdNits, target * .99f), a.dynamicStrength, fallback, 0}};
+        {std::min(a.dynamicThresholdNits, target * .99f), a.dynamicStrength, fallback, 0,
+         a.adaptationSpeed}};
   }
   if (HasPeakExpansion(curve))
   {
@@ -580,6 +582,7 @@ inline bool ValidAdvanced(const Curve& curve)
          a.conversionPreset && !a.autoPeak && !curve.lut && a.peakRollOffNits == 0 &&
          a.expansionStartNits >= 0 && a.expansionStartNits < curve.targetNits);
     if (!correctBase || (!dynamic && (a.dynamicThresholdNits || a.dynamicStrength)) ||
+        ((dynamic || spline) ? !bounded(a.adaptationSpeed, .5f, 2.0f) : a.adaptationSpeed != 1.0f) ||
         !pl_cb1_compressor_valid(a.compressor) ||
         (a.baseCurve != BaseCurve::HdrCompressor && a.compressor.ratio != 0) ||
         (a.baseCurve != BaseCurve::HdrPeakExpansion && a.expansionStartNits != 0) ||
@@ -621,7 +624,7 @@ inline bool ValidAdvanced(const Curve& curve)
   }
   else if (a.autoPeak || a.baseCurve != BaseCurve::Neutral || a.conversionPreset ||
            a.peakRollOffNits != 0 || a.expansionStartNits != 0 || a.compressor != SourceCompressor{} ||
-           a.dynamicThresholdNits || a.dynamicStrength)
+           a.dynamicThresholdNits || a.dynamicStrength || a.adaptationSpeed != 1.0f)
     return false;
 
   return !curve.curveEnabled && curve.points.empty() &&
@@ -943,6 +946,8 @@ inline Json EncodeAdvanced(const AdvancedSettings& a)
     if (a.baseCurve == BaseCurve::DynamicCompression)
       out["dynamicCompression"] = {{"thresholdNits", a.dynamicThresholdNits},
                                    {"strength", a.dynamicStrength}};
+    if (a.adaptationSpeed != 1.0f)
+      out["adaptationSpeed"] = a.adaptationSpeed;
     if (a.compressor.ratio)
       out["compressor"] = {{"thresholdNits", a.compressor.threshold_nits},
           {"ratio", a.compressor.ratio}, {"kneeStops", a.compressor.knee_stops}};
@@ -962,8 +967,11 @@ inline std::optional<AdvancedSettings> DecodeAdvanced(const Json& value)
   const bool expansionStart = value.contains("expansionStartNits");
   const bool compressor = value.contains("compressor");
   const bool dynamic = value.contains("dynamicCompression");
-  if (value.size() != 10u + ranges + peak + base + preset + rollOff + expansionStart + compressor + dynamic ||
-      (!ranges && (peak || base || preset || rollOff || expansionStart || compressor || dynamic)) ||
+  const bool speed = value.contains("adaptationSpeed");
+  if (value.size() != 10u + ranges + peak + base + preset + rollOff + expansionStart + compressor +
+                         dynamic + speed ||
+      (!ranges && (peak || base || preset || rollOff || expansionStart || compressor || dynamic || speed)) ||
+      (speed && !value["adaptationSpeed"].is_number()) ||
       (rollOff && !value["peakRollOffNits"].is_number()) ||
       (expansionStart && (!value["expansionStartNits"].is_number() ||
                          value["expansionStartNits"].get<float>() < 0)) ||
@@ -1017,6 +1025,15 @@ inline std::optional<AdvancedSettings> DecodeAdvanced(const Json& value)
   }
   if ((result.baseCurve == BaseCurve::DynamicCompression) != dynamic)
     return {};
+  if (speed)
+  {
+    if (result.baseCurve != BaseCurve::DynamicCompression &&
+        result.baseCurve != BaseCurve::LibplaceboCompression)
+      return {};
+    result.adaptationSpeed = value["adaptationSpeed"].get<float>();
+    if (!(result.adaptationSpeed >= .5f && result.adaptationSpeed <= 2.0f))
+      return {};
+  }
   if (dynamic)
   {
     const auto& d = value["dynamicCompression"];

@@ -2684,7 +2684,7 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     if (!m_nativeDynamicPeak)
       m_nativeDynamicPeak = std::make_unique<NativeDynamicPeak>();
     base.source_peak = m_nativeDynamicPeak->Begin(buffer.informationGeneration,
-        resolved->revision,buffer.sourceSerial,buffer.hdr10PlusCurvePts);
+        resolved->revision,buffer.sourceSerial,buffer.hdr10PlusCurvePts,base.dynamic.adaptation_speed);
     draw.dynamicSample = m_nativeDynamicPeak->WantsSample();
     if (base.mode == PL_CB1_BASE_DYNAMIC_LIBPLACEBO)
       base.dynamic.scene_average = m_nativeDynamicPeak->AverageNits();
