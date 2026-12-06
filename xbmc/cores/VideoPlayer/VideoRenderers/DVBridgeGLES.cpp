@@ -2,6 +2,11 @@
 #include "cores/VideoPlayer/CB1ToneCurveChoices.h"
 #include "cores/VideoPlayer/CB1ToneCurveColor.h"
 #include "DVBridgeGLES.h"
+
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
+#include "rendering/capture/StudioVideoAnalyzer.h"
+
+#include <bit>
 #ifdef CB1_HAS_HDR10_AI
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
 #include "GeneratedCurveAdmission.h"
@@ -2054,7 +2059,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   m_aiGuidance = guidance;
   m_pendingMetadata = {};
   m_pendingIdentity = {prediction.id.stream,prediction.id.picture,prediction.id.revision};
-  BeginStudioPeak();
+  BeginStudioPeak(base.pts);
   m_pendingInfo = CDVPlaybackInfo::HDMI;
   m_dvPolicyActive = true;
   m_guiComposed = m_prepared = m_packed = m_pending = false;
@@ -3176,7 +3181,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   m_pendingSDRHDRInputUsed = 0;
   m_pendingSDRHDRInputValues = {};
   m_pendingIdentity = {base.binding.stream,base.binding.picture,revision};
-  BeginStudioPeak(true);
+  BeginStudioPeak(base.pts, true);
   const auto requested = convertedPlayerLed ? policy : expansion ? preferences.SDRExpansionPolicy() :
       !base.sourceInfo.profile && policy.mode == DVBRIDGE_MODE_SDR ?
       preferences.HDR10Policy() : preferences.Policy();
@@ -3521,7 +3526,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareCurveFrame(
   m_pendingMetadata={};
   m_hdr10plusMetadata.reset();
   m_pendingIdentity={base.binding.stream,base.binding.picture,config.revision};
-  BeginStudioPeak(true);
+  BeginStudioPeak(base.pts, true);
   m_prepared=m_packed=m_pending=m_direct=false;
   dvbridge_gl_frame imported{};
   if (!ImportDVLayer(&imported,m_gl->gpu,base,nullptr,true))
@@ -3553,6 +3558,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareCurveFrame(
 
 void CDVBridgeGLES::Cancel()
 {
+  FinishStudioAnalyzer(false);
   m_overlayRefreshRevision = 0;
   m_committedDirectRegrade = false;
   m_playerLedCpu.reset();
@@ -3797,8 +3803,14 @@ KODI::RENDERING::CAPTURE::StudioFrameIdentity CDVBridgeGLES::StudioScreenshotIde
           m_pendingCurveId, m_pendingCurveRevision};
 }
 
-void CDVBridgeGLES::BeginStudioPeak(bool source)
+void CDVBridgeGLES::BeginStudioPeak(double pts, bool source)
 {
+  using namespace KODI::RENDERING::CAPTURE;
+  if (VideoAnalyzer().Active() || !m_analyzerReceipts.empty())
+    CollectStudioAnalyzer();
+  m_analyzerSeconds =
+      std::chrono::duration<double>(StudioVideoAnalyzer::Clock::now().time_since_epoch()).count();
+  m_analyzerPending = VideoAnalyzer().Active() && std::isfinite(pts);
   // A managed picture may have been prepared before a Studio request arrived.
   // Bind the attempt to the request and actual picture; a later preparation
   // may replace an unsubmitted one while that same request is still latched.
@@ -3808,8 +3820,105 @@ void CDVBridgeGLES::BeginStudioPeak(bool source)
     dvbridge_renderer_begin_studio_peak(m_renderer, nullptr);
   m_studioPeakRequest = requested;
   m_studioPeakIdentity = requested ? m_pendingIdentity : dvbridge_identity{};
-  dvbridge_renderer_begin_studio_peak_for_domain(m_renderer, requested ? &m_pendingIdentity : nullptr,
-                                                source);
+  if (!m_analyzerPending || !dvbridge_renderer_begin_studio_analyzer(m_renderer, &m_pendingIdentity))
+    dvbridge_renderer_begin_studio_peak_for_domain(m_renderer, requested ? &m_pendingIdentity : nullptr,
+                                                  source);
+}
+
+void CDVBridgeGLES::FinishStudioAnalyzer(bool accepted, float target, bool pagePending)
+{
+  using namespace KODI::RENDERING::CAPTURE;
+  if (!m_analyzerPending)
+    return;
+  const bool sampled = dvbridge_renderer_finish_studio_analyzer(m_renderer, accepted);
+  if (sampled && accepted && VideoAnalyzer().Active())
+  {
+    const auto id = StudioScreenshotIdentity();
+    const float dtm = StudioDynamicPeak()[0];
+    m_analyzerReceipts.push_back({m_pendingIdentity, id, m_analyzerSeconds,
+                                 dtm > 0 ? dtm : -1.0f, target,
+                                 !m_hdr10 && !m_playerLed && m_effectiveMode != DVBRIDGE_MODE_SDR,pagePending});
+    if (m_analyzerReceipts.size() > 8)
+    {
+      const auto& lost = m_analyzerReceipts.front();
+      const auto& f = lost.presented;
+      if (!lost.pagePending)
+        VideoAnalyzer().Publish({f.generation,f.stream,f.selectionRevision,f.profileId,f.profileRevision},
+                              {f.picture,lost.seconds,-1,-1,lost.dtm}, {});
+      m_analyzerReceipts.erase(m_analyzerReceipts.begin());
+    }
+  }
+  m_analyzerPending = false;
+}
+
+void CDVBridgeGLES::ConfirmStudioAnalyzerPage()
+{
+  // The window retires the only in-flight atomic page before submitting another.
+  // Drain here, when the confirmation for the submitted renderer identity is final.
+  if (m_analyzerReceipts.empty())
+    return;
+  for (auto& sample : m_analyzerReceipts)
+    sample.pagePending = false;
+  CollectStudioAnalyzer();
+}
+
+void CDVBridgeGLES::CollectStudioAnalyzer()
+{
+  using namespace KODI::RENDERING::CAPTURE;
+  std::array<uint32_t, PL_CB1_SCOPE_WORDS> words;
+  dvbridge_identity id{};
+  while (std::none_of(m_analyzerReceipts.begin(), m_analyzerReceipts.end(),
+                     [](const auto& receipt) { return receipt.pagePending; }) &&
+         dvbridge_renderer_read_studio_analyzer(m_renderer, &id, words.data(), words.size()))
+  {
+    const auto found = std::find_if(m_analyzerReceipts.begin(), m_analyzerReceipts.end(),
+        [&id](const auto& receipt) { return dvbridge_identity_equal(&receipt.identity, &id); });
+    if (found == m_analyzerReceipts.end())
+      continue;
+    if (found->pagePending)
+    {
+      m_analyzerReceipts.erase(found);
+      continue;
+    }
+
+    const auto decode = [&words](unsigned offset) {
+      AnalyzerImage image{PL_CB1_SCOPE_WIDTH, PL_CB1_SCOPE_HEIGHT, {}};
+      image.luminance.reserve(PL_CB1_SCOPE_PIXELS);
+      for (unsigned i = 0; i < PL_CB1_SCOPE_PIXELS; ++i)
+        image.luminance.push_back(words[offset+i] ? std::bit_cast<float>(words[offset+i]-1u) : -1.0f);
+      return image;
+    };
+    const auto& f = found->presented;
+    const auto source = decode(768);
+    const auto output = found->tvLed ? AnalyzerImage{} : decode(768 + PL_CB1_SCOPE_PIXELS);
+    const auto in = AnalyzeStudioImage(source);
+    const auto out = AnalyzeStudioImage(output);
+    const AnalyzerKey key{f.generation,f.stream,f.selectionRevision,f.profileId,f.profileRevision};
+    for (auto skipped = m_analyzerReceipts.begin(); skipped != found; ++skipped)
+    {
+      if (skipped->pagePending)
+        continue;
+      const auto& previous = skipped->presented;
+      VideoAnalyzer().Publish({previous.generation,previous.stream,previous.selectionRevision,
+                               previous.profileId,previous.profileRevision},
+                              {previous.picture,skipped->seconds,-1,-1,skipped->dtm}, {});
+    }
+    AnalyzerScopes scopes;
+    if (in.peak >= 0)
+      scopes.input = in;
+    if (out.peak >= 0)
+      scopes.output = out;
+    const auto peak = [&words](unsigned bank) {
+      const auto begin = words.begin() + bank * 256;
+      const uint32_t encoded = *std::max_element(begin,begin+256);
+      return encoded ? std::bit_cast<float>(encoded-1u) : -1.0f;
+    };
+    VideoAnalyzer().Publish(key, {f.picture,found->seconds,peak(2),
+                                  found->tvLed ? -1.0f : peak(1),found->dtm}, scopes,
+                            StudioVideoAnalyzer::Clock::now(),
+                            CompareStudioImages(source,output,found->target));
+    m_analyzerReceipts.erase(m_analyzerReceipts.begin(), found + 1);
+  }
 }
 
 std::shared_ptr<KODI::RENDERING::CAPTURE::CaptureRequest> CDVBridgeGLES::StudioPeakAttempt() const
@@ -4755,6 +4864,8 @@ bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
       frame.transport, connector, frame.plan, frame.fel, frame.fel);
   CountPresentation(output.has_value(), id.stream, frame.decoded.picture);
   if (!output) return Failure("player-led-presentation");
+  if (dvbridge_identity_equal(&m_pendingIdentity,&id))
+    FinishStudioAnalyzer(true,static_cast<float>(frame.plan.policy.tv.peak_nits));
   m_hasCommitted = true;
   m_committedBinding = frame.decoded;
   m_committedMode = DVBRIDGE_MODE_PLAYER_LED;
@@ -4863,6 +4974,7 @@ bool CDVBridgeGLES::Presented(bool success)
 {
   if (m_live) return Presented(success,m_submission);
   const bool committed = success && m_prepared && m_packed && dvbridge_render_commit(m_renderer);
+  FinishStudioAnalyzer(committed);
   CountPresentation(committed);
   if (!committed && m_prepared) Failure("presentation");
   if (committed)
@@ -4896,7 +5008,7 @@ bool CDVBridgeGLES::Presented(bool success)
   return committed;
 }
 
-bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
+bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool pagePending)
 {
   if (!m_live) return Presented(success);
   // A delayed callback must not consume or cancel a newer resolve.
@@ -4945,6 +5057,7 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
               submission.target,submission.resolveSerial) :
           dvbridge_render_policy_commit(m_renderer,&submission.identity,submission.target)) :
           dvbridge_render_commit(m_renderer));
+  FinishStudioAnalyzer(committed, peak, pagePending);
   CountPresentation(committed);
   if (!committed)
   {

@@ -476,6 +476,12 @@ function startStudio() {
     if(!ok)throw Error('Copy unavailable. Select the text manually or download the log.');
   }
   const initialState={};let catalogue={profiles:[],assignments:{},circuits:[],descriptors:{}},state=initialState,page='profiles',tab='tone';
+  const analyzer=typeof connectVideoAnalyzer==='function' ?
+    connectVideoAnalyzer(api,()=>signedIn && (page==='editor' ||
+      $('video-analyzer').classList.contains('detached')),t,()=>({
+        frame:captureFrame, picture:videoFrame, bars:frameCrop?.crop || 0,
+        show:captureFresh && !videoFrame.hidden && videoFrame.src===captureFrame?.image
+      })):null;
   let row=null,draft=null,baseline=null,dirty=false,draftVersion=0,intentVersion=0,previewVersion=0,editCircuit='',dynamic=null;
   const pendingPresets={};
   let selectedSlot=0,references=[null,null],referenceEpoch=[0,0],referenceErrors=['',''];
@@ -2772,6 +2778,7 @@ function startStudio() {
     const c=fullFrame?0:frameCrop?.crop||0,active=h-2*c;
     picture.style.setProperty('--frame-ratio',String(w/active));
     picture.style.setProperty('--frame-top',(-100*c/active)+'%');
+    analyzer?.refreshMask();
   }
   function readFrameCrop(){
     if(!captureFrame||videoFrame.src!==captureFrame.image||videoFrame.hidden)return;
@@ -2805,6 +2812,7 @@ function startStudio() {
     status('capture-status',label);
     $('capture-status').title=reason;
     if(page==='editor'&&tab==='tone')renderGraph();
+    analyzer?.refreshMask();
   }
   function waitCapture(label,reason){
     if(!captureFrame||!equalId(captureSerial,state.player?.serial)){clearCapture(label,reason);return;}
@@ -2826,12 +2834,13 @@ function startStudio() {
       waitCapture('Updating','Waiting for the current playback picture');
   }
   async function capture(){
+    if(analyzer?.holdsPreview())return;
     if(captureBusy||document.hidden||page!=='editor'||circuitPending()||!state.player?.playing)return;
     const expected=expectedFrame();
     if(!expected||expected.state!=='presented'){waitCapture('Pending','Waiting for a presented picture');return;}
     captureBusy=true;
     const serial=state.player.serial,epoch=captureEpoch;
-    const current=()=>page==='editor'&&!document.hidden&&equalId(serial,state.player?.serial)&&epoch===captureEpoch;
+    const current=()=>page==='editor'&&!analyzer?.holdsPreview()&&!document.hidden&&equalId(serial,state.player?.serial)&&epoch===captureEpoch;
     try{
       const f=await api('capture',{framePeak:tab==='tone'});
       if(!current())return;
@@ -3484,6 +3493,7 @@ function startStudio() {
     if(signedIn)await refreshCatalogue();
   }
   async function signOut(){
+    analyzer?.close();
     guardEditorTransition();
     const button=$('sign-out');
     if(button.disabled)return;

@@ -9,6 +9,7 @@
 #include "utils/DVBridgeDiagnosticState.h"
 #include "utils/Geometry.h"
 #include "cores/VideoSettings.h"
+#include "rendering/capture/CaptureTypes.h"
 #include "cores/VideoProcessingInfo.h"
 #include <chrono>
 #include <optional>
@@ -283,7 +284,8 @@ public:
     m_hdr10plusVersion = supported;
   }
   bool AsyncPreparationActive() const { return m_live && m_hasCommitted && m_asyncEligible; }
-  bool Presented(bool success, const Submission& submission);
+  bool Presented(bool success, const Submission& submission, bool pagePending = false);
+  void ConfirmStudioAnalyzerPage();
 #ifdef CB1_HAS_HDR10_AI
   bool GeneratedCurvePresented(const Submission& submission);
   std::optional<DVBRIDGE::GeneratedCurveSelection> GeneratedPage(const Submission& submission) const;
@@ -456,7 +458,20 @@ private:
   dvbridge_identity m_pendingIdentity{};
   dvbridge_identity m_studioPeakIdentity{};
   std::weak_ptr<KODI::RENDERING::CAPTURE::CaptureRequest> m_studioPeakRequest;
-  void BeginStudioPeak(bool source = false);
+  void BeginStudioPeak(double pts, bool source = false);
+  void CollectStudioAnalyzer();
+  void FinishStudioAnalyzer(bool accepted, float target = 0, bool pagePending = false);
+  struct AnalyzerReceipt
+  {
+    dvbridge_identity identity;
+    KODI::RENDERING::CAPTURE::StudioFrameIdentity presented;
+    double seconds;
+    float dtm, target;
+    bool tvLed, pagePending;
+  };
+  std::vector<AnalyzerReceipt> m_analyzerReceipts;
+  double m_analyzerSeconds{};
+  bool m_analyzerPending{};
   dvbridge_identity m_failedIdentity{};
   DVBRIDGE::OutputPreferences m_requested;
   DVBRIDGE::CurveRecipe m_pendingRecipe{};

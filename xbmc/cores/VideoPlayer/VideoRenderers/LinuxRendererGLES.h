@@ -307,7 +307,7 @@ protected:
   bool NativeStudioPeakRequested() const;
   void SampleNativeStudioPeak(const NativeCurveDraw& draw, const CPictureBuffer& buffer,
                               const std::function<bool(const float*)>& replay = {},
-                              bool studio = true);
+                              bool studio = true, bool analyzer = false);
   void AbandonNativeCurveFrame();
   bool EnsureNativeCurveShader(int domain);
   std::unique_ptr<NativeToneCurve> m_nativeToneCurve, m_acceptedNativeToneCurve;

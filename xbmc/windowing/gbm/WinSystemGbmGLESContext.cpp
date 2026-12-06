@@ -975,6 +975,9 @@ bool CWinSystemGbmGLESContext::CompleteNativeCurveFrame(bool accepted)
     if (frame.circuit==CB1::ToneCurves::CurveCircuit::Hdr10PlusNative && !frame.pixelsChanged)
       frame.reason=HDR10PlusCurveBlocked(frame.generation,frame.selectionRevision) ? m_plusBlockedReason : m_plusUIReason.load();
   }
+  if (KODI::RENDERING::CAPTURE::VideoAnalyzer().Active())
+    m_nativeAnalyzer.Presented({frame.generation,frame.generation,frame.selectionRevision,
+                                frame.curveId,frame.profileRevision},frame.serial,accepted);
   const bool finished = FinishOutputCurveSwitch(frame.generation, frame.selectionRevision, accepted);
   if (accepted)
   {
@@ -1295,7 +1298,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
       else if (asynchronous || pascal)
         std::dynamic_pointer_cast<CDRMAtomic>(m_DRM)->FlipPageTransactional(nullptr);
     }
-    const bool confirmed = m_dvBridge && m_dvBridge->Presented(presented,submitted);
+    const bool confirmed = m_dvBridge && m_dvBridge->Presented(presented,submitted,m_cb1PageSource.Valid());
     if (submitted.requireHDR10Plus && confirmed) m_plusBlockedGeneration=0;
     if (submitted.requireHDR10Plus && !confirmed)
     {
@@ -1489,7 +1492,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
       }
       else if (asynchronous) drm->FlipPageTransactional(nullptr);
     }
-    const bool studioConfirmed = m_dvBridge && m_dvBridge->Presented(presented,submitted);
+    const bool studioConfirmed = m_dvBridge && m_dvBridge->Presented(presented,submitted,m_cb1PageSource.Valid());
     if (studioConfirmed)
     {
       if (m_studioCapturePending)
@@ -2088,6 +2091,8 @@ bool CWinSystemGbmGLESContext::CompleteDVBridgePage(int timeoutMs)
     m_dvModeSwitchDeferred = drm && drm->CanWaitForCB1Page();
     return false;
   }
+  if (m_dvBridge)
+    m_dvBridge->ConfirmStudioAnalyzerPage();
   if (m_cb1PageSource.Valid())
   {
     m_cb1DisplayedSource = m_cb1PageSource;
@@ -5260,6 +5265,13 @@ KODI::RENDERING::CAPTURE::StudioFrameIdentity KODI::WINDOWING::GBM::StudioScreen
   return gbm ? gbm->StudioScreenshotIdentity() : KODI::RENDERING::CAPTURE::StudioFrameIdentity{};
 }
 
+void CWinSystemGbmGLESContext::StageNativeAnalyzer(const KODI::RENDERING::CAPTURE::AnalyzerKey& key,
+    KODI::RENDERING::CAPTURE::AnalyzerPoint point, const int (&region)[4],
+    const CB1::ToneCurves::NativePeakSignal& signal, bool passthrough)
+{
+  m_nativeAnalyzer.Queue(key, point, region, signal, passthrough);
+}
+
 void CWinSystemGbmGLESContext::StageNativeStudioPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id,
     float inputNits, float outputNits, std::array<float, 3> dynamic)
 {
@@ -6361,6 +6373,9 @@ bool CWinSystemGbmGLESContext::DestroyWindowSystem()
     std::lock_guard lock(m_dvCapabilityMutex);
     m_dvOutputTimings.clear();
   }
+#ifdef HAVE_DVBRIDGE
+  m_nativeAnalyzer.Reset();
+#endif
   if (!CWinSystemGbmEGLContext::DestroyWindowSystem()) return false;
   std::lock_guard lock(m_dvCapabilityMutex);
   const auto generation = m_dvCapabilities.generation + 1;

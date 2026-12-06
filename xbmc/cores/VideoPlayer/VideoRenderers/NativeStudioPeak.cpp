@@ -124,6 +124,189 @@ float ReadNativeStudioPeak(const int (&region)[4], const NativePeakSignal& signa
   const bool clean = glGetError() == GL_NO_ERROR;
   return ok && clean ? DecodeNativeStudioPeak(pixels, signal) : -1.0f;
 }
+namespace
+{
+constexpr int SCOPE_WIDTH = 96;
+constexpr int SCOPE_HEIGHT = 54;
+constexpr size_t SCOPE_BYTES = SCOPE_WIDTH * SCOPE_HEIGHT * 4;
+}
+
+NativeVideoAnalyzer::~NativeVideoAnalyzer()
+{
+  Reset();
+}
+
+void NativeVideoAnalyzer::Reset()
+{
+  if (m_pending)
+    glDeleteSync(m_pending);
+  if (m_buffer)
+    glDeleteBuffers(1, &m_buffer);
+  if (m_fbo)
+    glDeleteFramebuffers(1, &m_fbo);
+  if (m_texture)
+    glDeleteTextures(1, &m_texture);
+  m_pending = nullptr;
+  m_buffer = m_fbo = m_texture = 0;
+  m_depth = 0;
+  m_point = {};
+  m_confirmed = false;
+}
+
+void NativeVideoAnalyzer::Collect()
+{
+  using namespace KODI::RENDERING::CAPTURE;
+  if (!m_pending)
+    return;
+
+  const GLenum status = glClientWaitSync(m_pending, 0, 0);
+  if (status == GL_TIMEOUT_EXPIRED)
+    return;
+
+  glDeleteSync(m_pending);
+  m_pending = nullptr;
+  if (status == GL_WAIT_FAILED || !m_confirmed || !VideoAnalyzer().Active())
+    return;
+
+  GLint previous = 0;
+  glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, m_buffer);
+  ReadbackBuffer pixels;
+  if (const auto* data = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, SCOPE_BYTES, GL_MAP_READ_BIT))
+  {
+    pixels.pixels = std::make_unique<uint8_t[]>(SCOPE_BYTES);
+    std::memcpy(pixels.pixels.get(), data, SCOPE_BYTES);
+    if (!glUnmapBuffer(GL_PIXEL_PACK_BUFFER))
+      pixels.pixels.reset();
+  }
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, previous);
+  pixels.width = SCOPE_WIDTH;
+  pixels.height = SCOPE_HEIGHT;
+  pixels.stride = SCOPE_WIDTH * 4;
+  pixels.format = m_depth > 8 ? AV_PIX_FMT_X2BGR10LE : AV_PIX_FMT_RGBA;
+
+  AnalyzerScopes scopes;
+  AnalyzerImage image;
+  if (DecodeNativeStudioPeak(pixels, m_signal, nullptr, 1.0f, &image) >= 0)
+  {
+    scopes.output = AnalyzeStudioImage(image);
+    m_point.outputPeak = scopes.output->peak;
+    if (m_identical)
+    {
+      scopes.input = scopes.output;
+      m_point.measuredPeak = m_point.outputPeak;
+    }
+  }
+  VideoAnalyzer().Publish(m_key, m_point, scopes);
+}
+
+void NativeVideoAnalyzer::Queue(const KODI::RENDERING::CAPTURE::AnalyzerKey& key,
+                                KODI::RENDERING::CAPTURE::AnalyzerPoint point,
+                                const int (&region)[4], const NativePeakSignal& signal,
+                                bool passthrough)
+{
+  Collect();
+  if (m_pending || (m_key == key && m_point.picture == point.picture) ||
+      region[2] <= 0 || region[3] <= 0)
+    return;
+
+  GLint depth{}, read{}, draw{}, texture{}, pack{}, packState[4]{};
+  const GLenum packFields[]{GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS};
+  glGetIntegerv(GL_RED_BITS, &depth);
+  if (depth < 8)
+    return;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+  glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack);
+  for (unsigned i = 0; i < 4; ++i)
+    glGetIntegerv(packFields[i], &packState[i]);
+  if (glGetError() != GL_NO_ERROR)
+    return;
+
+  if (m_depth != depth)
+  {
+    Reset();
+    glGenTextures(1, &m_texture);
+    glGenFramebuffers(1, &m_fbo);
+    glGenBuffers(1, &m_buffer);
+    if (m_texture && m_fbo && m_buffer)
+    {
+      glBindTexture(GL_TEXTURE_2D, m_texture);
+      glTexStorage2D(GL_TEXTURE_2D, 1, depth > 8 ? GL_RGB10_A2 : GL_RGBA8,
+                     SCOPE_WIDTH, SCOPE_HEIGHT);
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_fbo);
+      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_texture, 0);
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, m_buffer);
+      glBufferData(GL_PIXEL_PACK_BUFFER, SCOPE_BYTES, nullptr, GL_STREAM_READ);
+      if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+          glGetError() == GL_NO_ERROR)
+        m_depth = depth;
+    }
+  }
+
+  if (m_depth == depth)
+  {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, draw);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_fbo);
+    const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
+    if (scissor)
+      glDisable(GL_SCISSOR_TEST);
+    glBlitFramebuffer(region[0], region[1], region[0]+region[2], region[1]+region[3],
+                      0, 0, SCOPE_WIDTH, SCOPE_HEIGHT, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    if (scissor)
+      glEnable(GL_SCISSOR_TEST);
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, m_fbo);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, m_buffer);
+    for (unsigned i = 0; i < 4; ++i)
+      glPixelStorei(packFields[i], i == 0 ? 4 : 0);
+
+    GLint format = GL_RGBA;
+    GLint type = GL_UNSIGNED_BYTE;
+    if (depth > 8)
+    {
+      glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &format);
+      glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, &type);
+    }
+    if (format == GL_RGBA && type == (depth > 8 ? GL_UNSIGNED_INT_2_10_10_10_REV : GL_UNSIGNED_BYTE))
+    {
+      glReadPixels(0, 0, SCOPE_WIDTH, SCOPE_HEIGHT, GL_RGBA, type, nullptr);
+      if (glGetError() == GL_NO_ERROR)
+        m_pending = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    }
+  }
+
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+  glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
+  for (unsigned i = 0; i < 4; ++i)
+    glPixelStorei(packFields[i], packState[i]);
+  glGetError();
+
+  if (!m_pending)
+    return;
+  m_key = key;
+  m_point = point;
+  m_signal = signal;
+  m_identical = passthrough;
+  m_confirmed = false;
+}
+
+void NativeVideoAnalyzer::Presented(const KODI::RENDERING::CAPTURE::AnalyzerKey& key,
+                                    uint64_t picture, bool accepted)
+{
+  if (m_key == key && m_point.picture == picture)
+  {
+    m_confirmed = accepted;
+    if (accepted)
+      m_point.seconds = std::chrono::duration<double>(
+          KODI::RENDERING::CAPTURE::StudioVideoAnalyzer::Clock::now().time_since_epoch()).count();
+    Collect();
+  }
+}
+
 NativeDynamicPeak::~NativeDynamicPeak()
 {
   Reset();

@@ -22,6 +22,7 @@
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/DVBridgeGLES.h"
 #include "StudioManagedCapture.h"
+#include "cores/VideoPlayer/VideoRenderers/NativeStudioPeak.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSelection.h"
 #include "drm/DVBridgeState.h"
 #include "ModeChangeHold.h"
@@ -252,6 +253,9 @@ public:
   float StudioSourcePeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
   float StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
   std::array<float, 3> StudioDynamicPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const;
+  void StageNativeAnalyzer(const KODI::RENDERING::CAPTURE::AnalyzerKey& key,
+      KODI::RENDERING::CAPTURE::AnalyzerPoint point, const int (&region)[4],
+      const CB1::ToneCurves::NativePeakSignal& signal, bool passthrough);
   void StageNativeStudioPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id,
                             float inputNits, float outputNits, std::array<float, 3> dynamic);
   bool IsDVBridgeScreenshotSDR() const
@@ -420,6 +424,7 @@ private:
     std::array<float, 3> dynamic;
   };
   std::optional<NativeStudioPeaks> m_nativeStudioPeak;
+  CB1::ToneCurves::NativeVideoAnalyzer m_nativeAnalyzer;
   std::shared_ptr<CDVBridgeGLES::Context> m_dvContext;
   bool RetireDVContext();
   bool ComposeDVPQGUI();

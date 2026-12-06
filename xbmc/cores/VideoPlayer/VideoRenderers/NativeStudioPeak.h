@@ -3,6 +3,7 @@
 
 #include "VideoShaders/NativeCurveDomain.h"
 #include "rendering/capture/CaptureReadback.h"
+#include "rendering/capture/StudioVideoAnalyzer.h"
 
 #include <libplacebo/cb1_processing.h>
 #include <GLES3/gl3.h>
@@ -27,7 +28,8 @@ struct NativePeakSignal
 
 // Decode actual sampled RGB into the native curve's display-referred nits.
 inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuffer& pixels,
-                                    const NativePeakSignal& signal, pl_cb1_scene_peak* scene = nullptr, float adaptationSpeed = 1.0f)
+                                    const NativePeakSignal& signal, pl_cb1_scene_peak* scene = nullptr, float adaptationSpeed = 1.0f,
+                                    KODI::RENDERING::CAPTURE::AnalyzerImage* analyzer = nullptr)
 {
   using Shaders::GLES::NativeCurveDomain;
   if (!pixels.pixels || !pixels.width || !pixels.height || signal.span <= 0 ||
@@ -67,6 +69,12 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
   const float kr = signal.wide ? 0.2627f : 0.2126f;
   const float kb = signal.wide ? 0.0593f : 0.0722f;
   const float kg = 1.0f - kr - kb;
+  if (analyzer)
+  {
+    analyzer->width = pixels.width;
+    analyzer->height = pixels.height;
+    analyzer->luminance.resize(pixels.width * pixels.height);
+  }
   float peak = 0.0f;
   std::array<uint32_t, PL_CB1_DYNAMIC_BINS> bins{};
   for (unsigned y = 0; y < pixels.height; ++y)
@@ -94,13 +102,17 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
         g = p[1];
         b = p[2];
       }
-      const float y = kr * linear[r] + kg * linear[g] + kb * linear[b];
-      peak = std::max(peak, y);
-      if (scene)
+      const float luma = kr * linear[r] + kg * linear[g] + kb * linear[b];
+      peak = std::max(peak, luma);
+      if (scene || analyzer)
       {
-        const float nits = signal.domain == NativeCurveDomain::Pq2020 ? y * 10000.0f :
-            signal.domain == NativeCurveDomain::Hlg2020 ? 1000.0f * std::pow(y, 1.2f) :
-            y * 100.0f;
+        const float nits = signal.domain == NativeCurveDomain::Pq2020 ? luma * 10000.0f :
+            signal.domain == NativeCurveDomain::Hlg2020 ? 1000.0f * std::pow(luma, 1.2f) :
+            luma * 100.0f;
+        if (analyzer)
+          analyzer->luminance[(pixels.height-y-1)*pixels.width+x] = nits;
+        if (!scene)
+          continue;
         if (nits > .001f)
           ++bins[1 + static_cast<unsigned>(std::clamp(std::floor(8 * std::log2(nits)) +
               80.0f, 0.0f, float(PL_CB1_DYNAMIC_BINS - 2)))];
@@ -118,6 +130,28 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
   return peak * 100.0f;
 }
 
+class NativeVideoAnalyzer
+{
+public:
+  ~NativeVideoAnalyzer();
+  void Reset();
+  void Queue(const KODI::RENDERING::CAPTURE::AnalyzerKey& key,
+             KODI::RENDERING::CAPTURE::AnalyzerPoint point,
+             const int (&region)[4], const NativePeakSignal& signal, bool passthrough);
+  void Presented(const KODI::RENDERING::CAPTURE::AnalyzerKey& key, uint64_t picture,
+                 bool accepted);
+
+private:
+  void Collect();
+
+  GLuint m_texture{}, m_fbo{}, m_buffer{};
+  GLsync m_pending{};
+  GLint m_depth{};
+  KODI::RENDERING::CAPTURE::AnalyzerKey m_key;
+  KODI::RENDERING::CAPTURE::AnalyzerPoint m_point;
+  NativePeakSignal m_signal{};
+  bool m_identical{}, m_confirmed{};
+};
 class NativeDynamicPeak
 {
 public:

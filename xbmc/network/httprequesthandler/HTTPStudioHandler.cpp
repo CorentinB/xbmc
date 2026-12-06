@@ -24,6 +24,7 @@
 #include "cores/AudioEngine/Utils/AEUtil.h"
 #include "cores/VideoSourceSideData.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackInfo.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/DVStreamTelemetry.h"
 #include "windowing/WinSystem.h"
 #include "windowing/GraphicContext.h"
 #ifdef HAVE_GBM
@@ -44,6 +45,7 @@
 #include "cores/VideoPlayer/CB1ToneCurveChoices.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "rendering/capture/CaptureService.h"
+#include "rendering/capture/StudioVideoAnalyzer.h"
 #include "rendering/capture/CaptureConvert.h"
 #include "guilib/FFmpegImage.h"
 #include "guilib/TextureFormats.h"
@@ -78,7 +80,7 @@ bool IsStudioAsset(const std::string& path)
 {
   return path == "/cb1" || path == "/cb1/" || path == "/cb1/index.html" ||
       path == "/cb1/studio.js" || path == "/cb1/studio.css" ||
-      path == "/cb1/studio-language.js" || LocaleAsset(path);
+      path == "/cb1/studio-language.js" || path == "/cb1/studio-analyzer.js" || LocaleAsset(path);
 }
 Json Error(const char* reason) { return {{"version",1},{"ok",false},{"reason",reason}}; }
 #if defined(HAVE_DVBRIDGE)
@@ -502,6 +504,41 @@ Json Catalogue(const Json& request,std::string_view op)
   list["circuits"]=std::move(circuits);list["descriptors"]=std::move(descriptors);
   return list;
 }
+Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze)
+{
+  using namespace KODI::RENDERING::CAPTURE;
+  const auto stream = DVBRIDGE::StreamTelemetry::Read();
+  auto& cache = CServiceBroker::GetDataCacheCore();
+  const auto info = cache.GetVideoProcessingInfo();
+  const auto& f = info.output;
+  const AnalyzerKey key{cache.GetVideoProcessingGeneration(),
+                        f.stream,f.selectionRevision,f.toneCurveId,f.toneCurveRevision};
+  const auto page = VideoAnalyzer().Read(since, StudioVideoAnalyzer::Clock::now(), key, picture, freeze);
+  auto history = Json::array();
+  for (const auto& p : page.history)
+    history.push_back({{"picture",std::to_string(p.picture)},{"seconds",p.seconds},{"peak",p.measuredPeak},
+                       {"output",p.outputPeak},{"dtm",p.dtmPeak}});
+  Json result{{"version",1},{"ok",true},{"seq",page.sequence},{"generation",key.generation},
+              {"stream",key.stream},{"selectionRevision",key.selection},{"id",key.curve},
+              {"profileRevision",key.revision},{"history",std::move(history)},
+              {"dropped",stream.dropped},{"skipped",stream.skipped}};
+  const auto scope = [](const AnalyzerScope& s) {
+    return Json{{"peak",s.peak},{"mean",s.mean},{"histogram",s.histogram},{"waveform",s.waveform}};
+  };
+  if (page.scope && page.scope->input)
+    result["input"] = scope(*page.scope->input);
+  if (page.scope && page.scope->output)
+    result["output"] = scope(*page.scope->output);
+  if (page.clipping)
+  {
+    const auto& mask = *page.clipping;
+    result["clipping"] = {{"picture",picture},{"width",mask.width},{"height",mask.height},
+                          {"valid",mask.valid},{"highlights",mask.highlights},{"shadows",mask.shadows},
+                          {"cells",mask.cells}};
+  }
+  return result;
+}
+
 Json Dispatch(const Json& request)
 {
   const auto op=request.value("op",std::string{});
@@ -540,6 +577,8 @@ Json Dispatch(const Json& request)
   }
   if(op=="settingsRead" || op=="settingsApply")
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioSettingsRequest(request);});
+  if(op=="videoAnalyzer")return ReadVideoAnalyzer(request["seq"].get<uint64_t>(),
+      request.value("picture",uint64_t{}),request.value("freeze",false));
   if(op=="capture")return Capture(request.contains("framePeak") && request["framePeak"].is_boolean() && request["framePeak"].get<bool>());
   if(op=="logRead" || op=="logDownload" || op=="sharePrepare" || op=="shareCreate")return CB1::Studio::HandleStudioLogRequest(request);
   if(op=="playback")return OnNativeOwner([request]{return PlaybackCommand(request);});
@@ -583,7 +622,10 @@ void CHTTPStudioHandler::SetOwnerAccess(bool allowed)
 {
 #if defined(HAVE_DVBRIDGE)
   if (!allowed)
+  {
     studioAccessEpoch.fetch_add(1, std::memory_order_relaxed);
+    KODI::RENDERING::CAPTURE::VideoAnalyzer().Reset();
+  }
   studioOwnerQueue.SetAccess(allowed);
 #endif
 }
@@ -721,6 +763,7 @@ MHD_RESULT CHTTPStudioHandler::HandleRequest()
   if(path=="/cb1" || path=="/cb1/" || path=="/cb1/index.html"){asset="index.html";type="text/html; charset=utf-8";}
   else if(path=="/cb1/studio.js"){asset="studio.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio.css"){asset="studio.css";type="text/css; charset=utf-8";}
+  else if(path=="/cb1/studio-analyzer.js"){asset="studio-analyzer.js";type="text/javascript; charset=utf-8";}
   else if(path=="/cb1/studio-language.js"){asset="studio-language.js";type="text/javascript; charset=utf-8";}
   else if(LocaleAsset(path)){asset=path.substr(LOCALE_PREFIX.size(),path.size()-LOCALE_PREFIX.size()-3);type="text/plain; charset=utf-8";}
   else return Reply("Not found","text/plain",MHD_HTTP_NOT_FOUND);

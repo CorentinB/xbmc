@@ -2464,7 +2464,7 @@ bool CLinuxRendererGLES::NativeStudioPeakRequested() const
 void CLinuxRendererGLES::SampleNativeStudioPeak(const NativeCurveDraw& draw,
                                                const CPictureBuffer& buffer,
                                                const std::function<bool(const float*)>& replay,
-                                               bool studio)
+                                               bool studio, bool analyzer)
 {
   using namespace CB1::ToneCurves;
   using KODI::UTILS::Eotf;
@@ -2522,6 +2522,20 @@ void CLinuxRendererGLES::SampleNativeStudioPeak(const NativeCurveDraw& draw,
   const auto [span, black] = KODI::WINDOWING::GBM::SDROutputRange(
       !m_fullRange, sdrGamutConversion ? window->GetOutputBitDepth() : 10);
   const NativePeakSignal signal{domain, wide, black, span};
+  if (analyzer)
+  {
+    const bool sameTransfer = !draw.pixelsChanged && !m_toneMap &&
+        ((domain == NativeCurveDomain::Pq2020 && buffer.m_srcColTransfer == AVCOL_TRC_SMPTE2084) ||
+         (domain == NativeCurveDomain::Hlg2020 && buffer.m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67) ||
+         (domain == NativeCurveDomain::Sdr709 && buffer.curveSource == StreamHdrType::HDR_TYPE_NONE &&
+          !sdrGamutConversion));
+    window->StageNativeAnalyzer({buffer.informationGeneration,buffer.informationGeneration,
+                                 draw.selectionRevision,draw.curveId,draw.profileRevision},
+                                {buffer.sourceSerial,buffer.hdr10PlusCurvePts / DVD_TIME_BASE,
+                                 -1,-1,draw.dynamicPeak[0] > 0 ? draw.dynamicPeak[0] : -1},
+                                region,signal,sameTransfer);
+    return;
+  }
   const float input = ReadNativeStudioPeak(region, signal, replay,
       m_nativeDynamicPeak.get(), studio);
   if (!studio)
@@ -2545,6 +2559,8 @@ void CLinuxRendererGLES::StageNativeCurve(const NativeCurveDraw& draw, const CPi
     window->StageNativeToneCurve(buffer.informationGeneration, buffer.sourceSerial,
         draw.selectionRevision, draw.curveId, draw.profileRevision, draw.name, draw.circuit,
         draw.pixelsChanged, draw.available, draw.resourceRevision);
+    if (sample && KODI::RENDERING::CAPTURE::VideoAnalyzer().Active())
+      SampleNativeStudioPeak(draw, buffer, {}, false, true);
     if (sample && !draw.pixelsChanged && NativeStudioPeakRequested())
       SampleNativeStudioPeak(draw, buffer);
   }
