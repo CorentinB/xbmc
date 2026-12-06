@@ -97,6 +97,7 @@ inline AnalyzerScope AnalyzeStudioImage(const AnalyzerImage& image)
 struct AnalyzerScopes
 {
   std::optional<AnalyzerScope> input, output;
+  float outputLimit{-1};
 };
 
 struct AnalyzerClipping

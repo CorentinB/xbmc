@@ -229,23 +229,58 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     });
     const peak = Number(histogramScale.value);
     // Bin 0 is signal black. The 63 positive bins cover 0.001 to 10,000 nits in log space.
-    const position = value => value === 0 ? 0 : 1 + 63 * (Math.log10(value) + 3) / 7;
+    const position = value => value === 0 ? 0 : 1 + 63 * (Math.log10(Math.max(.001,value)) + 3) / 7;
     const limit = position(peak);
     const toX = value => left + width * value / limit;
     const binsVisible = Math.ceil(limit - .5) + 1;
     const visible = traces.flatMap(bins => bins.slice(0,binsVisible));
     const maximum = Math.max(10,Math.ceil(Math.max(...visible)/10)*10);
+    const outputLimit=last.output?.limit,limitColour='#ff9a97';
+    const limitX=outputLimit>0 && outputLimit<peak ? toX(position(outputLimit)) : right;
+    if(limitX<right){
+      ctx.fillStyle='#ff777514';
+      ctx.fillRect(limitX,top,right-limitX,height);
+    }
     for (const level of [0,maximum/2,maximum]) grid(plot,level+'%',bottom-height*level/maximum);
     ctx.save();
     ctx.beginPath(); ctx.rect(left,top-1,width,height+2); ctx.clip();
     for (const [index,bins] of traces.entries()) {
-      ctx.strokeStyle = index === 0 ? colours.source : colours.output;
-      ctx.beginPath();
-      bins.slice(0,binsVisible).forEach((value,i) =>
-        ctx.lineTo(toX(i === 0 ? 0 : i + .5),bottom-height*value/maximum));
-      ctx.stroke();
+      const curve=new Path2D();
+      ctx.strokeStyle=index===0?colours.source:colours.output;
+      bins.slice(0,binsVisible).forEach((value,i)=>
+        curve.lineTo(toX(i===0?0:i+.5),bottom-height*value/maximum));
+      ctx.stroke(curve);
+      if(index===1 && limitX<right && last.output.peak>outputLimit){
+        ctx.save();
+        ctx.beginPath();ctx.rect(limitX,top,right-limitX,height+1);ctx.clip();
+        ctx.strokeStyle=limitColour;
+        ctx.stroke(curve);
+        ctx.restore();
+      }
     }
+    const marks=[
+      ['Input peak',last.input?.peak,colours.source],
+      ['Output peak',last.output?.peak,colours.output],
+      ['Output limit',outputLimit,limitColour]
+    ];
+    marks.forEach(([,value,colour])=>{
+      if(!Number.isFinite(value)||value<0)return;
+      const x=Math.min(right-.5,Math.max(left+.5,toX(position(value))));
+      ctx.strokeStyle=colour;ctx.globalAlpha=.72;ctx.setLineDash([3,3]);
+      ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+    });
     ctx.restore();
+    for(const [index,[name,value,colour]] of marks.entries()){
+      if(!Number.isFinite(value)||value<0)continue;
+      const label=translate(name)+' '+nits(value)+' nits'+(value>peak?' ›':'');
+      const width=ctx.measureText(label).width+8;
+      const x=Math.max(left+2,Math.min(right-width-2,toX(position(value))+4));
+      const y=top+13+index*14;
+      ctx.fillStyle='#151a1e';
+      ctx.fillRect(x,y-10,width,13);
+      ctx.fillStyle=colour;ctx.textAlign='left';
+      ctx.fillText(label,x+4,y);
+    }
     ctx.fillStyle = colours.text;
     const ticks = [0,.01,1,100].filter(value => value < peak);
     for (const value of [...ticks,peak]) {

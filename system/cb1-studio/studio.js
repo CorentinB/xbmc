@@ -2794,7 +2794,7 @@ function startStudio() {
     const w=videoFrame.naturalWidth,h=videoFrame.naturalHeight;
     if(!w||!h)return;
     const c=fullFrame?0:frameCrop?.crop||0,active=h-2*c;
-    picture.style.setProperty('--frame-ratio',String(w/active));
+    picture.parentElement.style.setProperty('--frame-ratio',String(w/active));
     picture.style.setProperty('--frame-top',(-100*c/active)+'%');
     analyzer?.refreshMask();
   }

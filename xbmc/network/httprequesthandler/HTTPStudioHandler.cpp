@@ -543,7 +543,12 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, std::strin
   if (page.scope && page.scope->input)
     result["input"] = scope(*page.scope->input,"input");
   if (page.scope && page.scope->output)
+  {
     result["output"] = scope(*page.scope->output,"output");
+    const float limit = page.scope->outputLimit;
+    if (std::isfinite(limit) && limit > 0)
+      result["output"]["limit"] = limit;
+  }
   if (page.clipping)
   {
     const auto& mask = *page.clipping;

@@ -3914,7 +3914,10 @@ void CDVBridgeGLES::CollectStudioAnalyzer()
     if (in.peak >= 0)
       scopes.input = in;
     if (out.peak >= 0)
+    {
       scopes.output = out;
+      scopes.outputLimit = found->target;
+    }
     const auto peak = [&words](unsigned bank) {
       const auto begin = words.begin() + bank * 256;
       const uint32_t encoded = *std::max_element(begin,begin+256);
