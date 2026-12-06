@@ -19,13 +19,16 @@
 #include "application/ApplicationPlayer.h"
 #include "cores/VideoPlayer/Interface/StreamInfo.h"
 #include "cores/DataCacheCore.h"
+#include "cores/AudioEngine/Interfaces/AE.h"
+#include "cores/AudioEngine/Utils/AEAudioSourceInfo.h"
+#include "cores/AudioEngine/Utils/AEUtil.h"
 #include "cores/VideoSourceSideData.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackInfo.h"
 #include "windowing/WinSystem.h"
 #include "windowing/GraphicContext.h"
 #ifdef HAVE_GBM
 #include "windowing/gbm/WinSystemGbm.h"
-#include "windowing/gbm/drm/DRMUtils.h"
+#include "windowing/gbm/drm/DRMAtomic.h"
 #include "utils/StringUtils.h"
 #endif
 #include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
@@ -363,7 +366,16 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
   }
 #ifdef HAVE_GBM
   if (const auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(CServiceBroker::GetWinSystem()))
+  {
     signal["connector"] = window->GetStudioConnectorType();
+    const auto drm = std::dynamic_pointer_cast<KODI::WINDOWING::GBM::CDRMAtomic>(window->GetDrm());
+    if (drm)
+    {
+      const auto refresh = drm->GetCommittedRefreshRate();
+      if (refresh > 0)
+        signal["committedHz"] = refresh;
+    }
+  }
 #endif
   if (output.lldv)
   {
@@ -384,6 +396,37 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
   return {{"input", std::move(input)}, {"output", std::move(signal)}};
 }
 
+Json StudioAudioOutput(const Json& playback)
+{
+  if (!playback.value("playing", false))
+    return nullptr;
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (!player || !player->HasAudio())
+    return nullptr;
+
+  const auto serial = playback.value("serial", uint64_t{});
+  const int track = player->GetAudioStream();
+  if (track < 0)
+    return nullptr;
+
+  AE::SinkInfo sink;
+  auto* engine = CServiceBroker::GetActiveAE();
+  if (!engine || !engine->GetCurrentSinkInfo(sink))
+    return nullptr;
+  const bool passthrough = player->IsPassthrough();
+  if (passthrough != (sink.mode == AE::SinkMode::Passthrough) ||
+      player->PlaybackOpenSerial() != serial || player->GetAudioStream() != track)
+    return nullptr;
+
+  const auto& format = sink.format;
+  if (sink.mode == AE::SinkMode::PCM)
+    return {{"mode","PCM"}, {"channels",AE::FormatChannels(
+        CAEUtil::GetAVChannelLayout(format.m_channelLayout),format.m_channelLayout.Count())}};
+
+  return {{"mode",passthrough ? "Passthrough" : "Transcoded"},
+          {"codec",AE::SinkCodec(format)}};
+}
+
 Json StudioState()
 {
   using namespace CB1::ToneCurves;
@@ -402,7 +445,7 @@ Json StudioState()
   const auto observation=ObservationState(playback,player);
   return {{"version",1},{"ok",true},{"enabled",DVBRIDGE::ProcessingTweaksEnabled()},{"defaults",defaults},
           {"playback",playback},{"observation",observation},{"videoInfo",StudioVideoInfo(player,observation)},
-          {"player",player},{"display",CDVPlaybackModes::StudioDisplayState()},
+          {"player",player},{"audioOutput",StudioAudioOutput(player)},{"display",CDVPlaybackModes::StudioDisplayState()},
           {"target",CDVPlaybackModes::StudioTargetState()}};
 }
 Json Catalogue(const Json& request,std::string_view op)

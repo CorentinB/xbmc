@@ -150,7 +150,25 @@ function studioFramePeakPoint(points,frame,receipt,inputMax,outputMax,sourceDoma
   return point&&point[1]>=0&&point[1]<=outputMax?point:null;
 }
 function playbackSettingLabel(item) {
-  return item.id==='dvbridge.hybridsource'?'Files with both Dolby Vision and HDR10+':String(item.label||'').trim().replace(/^-\s*/,'');
+  if(item.id==='dvbridge.hybridsource')return 'Files with both Dolby Vision and HDR10+';
+  if(item.id==='videoscreen.screenmode')return 'GUI refresh rate';
+  if(item.id==='videoplayer.adjustrefreshrate')return 'Adjust refresh rate to video';
+  if(item.id==='audiooutput.channels')return 'PCM channels';
+  return String(item.label||'').trim().replace(/^-\s*/,'');
+}
+
+function studioOutputSummary(state,t,locale) {
+  if(!state.player?.playing)return {video:'',audio:''};
+  const rate=(value,unit)=>Number.isFinite(value)&&value>0
+    ? value.toLocaleString(locale,{maximumFractionDigits:3})+' '+unit : '';
+  const input=rate(state.videoInfo?.input?.fps,t('fps'));
+  const signal=state.videoInfo?.output;
+  const output=rate(signal?.committedHz,t('Hz'));
+  const video=output?[signal.format&&t(signal.format),input?input+' → '+output:output].filter(Boolean).join(' · '):'';
+  const sound=state.audioOutput;
+  const audio=sound?.mode==='PCM'?['PCM',sound.channels].filter(Boolean).join(' '):
+    ['Passthrough','Transcoded'].includes(sound?.mode)?[sound.codec,t(sound.mode)].filter(Boolean).join(' · '):'';
+  return {video,audio};
 }
 function playbackDefaultLabel(item) {
   if(item.default==null)return '';
@@ -338,7 +356,7 @@ function releaseNotesHtml(notes, buildId) {
   return html;
 }
 
-if(typeof module==='object')module.exports={releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -2951,7 +2969,8 @@ function startStudio() {
   function renderPlaybackSettings(){
     if(!playbackSettings||page!=='playback-settings')return;
     closeSettingInfo();
-    const root=$('settings-groups'),open=new Set([...root.querySelectorAll('details[open]')].map(d=>d.dataset.group));
+    const root=$('settings-groups'),open=new Set([...root.querySelectorAll('details[data-group][open]')].map(d=>d.dataset.group));
+    const formatsOpen=Boolean(root.querySelector('#passthrough-formats[open]'));
     const first=!root.children.length;
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     function control(item){
@@ -2967,21 +2986,64 @@ function startStudio() {
     }
     function settingRow(item){
       const defaultLabel=playbackDefaultLabel(item),label=t(playbackSettingLabel(item));
+      const note=item.id==='videoplayer.adjustrefreshrate'?t('Applies to the next video'):
+        item.id==='audiooutput.channels'?t('For decoded audio'):'';
       const selected=item.options?.find(o=>same(o.value,item.displayValue??item.value)),key=selected&&Object.hasOwn(selected,'circuit')?selected.circuit:(item.family&&state.defaults?.[item.family]);
       const profileName=assignedProfileLabel(catalogue,key);
       const assignment=item.family?'<div class="profile-assignment"><span>'+esc(profileName==='Not supported'?t(profileName):t('Default')+': '+profileName)+'</span></div>':'';
       const reason=selected?.enabled===false&&selected.reason||(!['live-edit-active','playback-switch-pending'].includes(item.reason)?item.reason:'');
       const info='<button type="button" class="setting-info-trigger'+(reason?' is-unavailable':'')+'" data-setting-info="'+esc(item.id)+'" aria-label="Information about '+esc(label)+(reason?'. Unavailable: '+esc(playbackSettingsError(reason)):'')+'"'+(reason?' title="'+esc(playbackSettingsError(reason))+'"':'')+' aria-haspopup="dialog" aria-controls="setting-info-popover" aria-expanded="false"><span aria-hidden="true">i</span></button>';
-      return '<div class="setting-row"'+(item.family?' data-family="'+esc(item.family)+'"':'')+'><div><div class="setting-title"><label for="setting-'+esc(item.id)+'"><strong>'+esc(label)+'</strong></label>'+info+'</div>'+(defaultLabel&&!item.family?'<small class="setting-scope">'+esc(t('Default'))+': '+esc(t(defaultLabel))+'</small>':'')+'</div><div class="setting-control'+(reason?' is-unavailable':'')+'">'+control(item)+'</div>'+assignment+'</div>';
+      return '<div class="setting-row"'+(item.family?' data-family="'+esc(item.family)+'"':'')+'><div><div class="setting-title"><label for="setting-'+esc(item.id)+'"><strong>'+esc(label)+'</strong></label>'+info+'</div>'+(note?'<small>'+esc(note)+'</small>':defaultLabel&&!item.family?'<small class="setting-scope">'+esc(t('Default'))+': '+esc(t(defaultLabel))+'</small>':'')+'</div><div class="setting-control'+(reason?' is-unavailable':'')+'">'+control(item)+'</div>'+assignment+'</div>';
+    }
+    function outputs(items) {
+      const codecIds=new Set(['audiooutput.ac3passthrough','audiooutput.eac3passthrough',
+        'audiooutput.dtspassthrough','audiooutput.truehdpassthrough','audiooutput.dtshdpassthrough']);
+      const video=items.filter(item=>!item.id.startsWith('audiooutput.'));
+      const audio=items.filter(item=>item.id.startsWith('audiooutput.')&&!codecIds.has(item.id));
+      const codecs=items.filter(item=>codecIds.has(item.id));
+      const allow=items.find(item=>item.id==='audiooutput.passthrough');
+      const heading=label=>'<h3 class="output-settings-heading">'+esc(t(label))+'</h3>';
+      const configured=codecs.filter(item=>item.value===true).length;
+      return '<div class="output-settings">'+(video.length?heading('Video')+video.map(settingRow).join(''):'')+
+        (audio.length?heading('Audio')+audio.map(settingRow).join(''):'')+
+        (allow?.value&&codecs.length?'<details id="passthrough-formats"'+(formatsOpen?' open':'')+'><summary><span>'+
+          esc(t('Passthrough formats'))+'</span><span class="muted">'+esc(t('{count} enabled').replace('{count}',num(configured)))+
+          '</span></summary>'+codecs.map(settingRow).join('')+'</details>':'')+
+        '<section id="current-output" class="current-output" hidden><h3>'+esc(t('Current output'))+'</h3>'+
+          '<div><span>'+esc(t('Video'))+'</span><strong id="current-output-video"></strong></div>'+
+          '<div><span>'+esc(t('Audio'))+'</span><strong id="current-output-audio"></strong></div></section></div>';
     }
     const columns=[[],[]];
-    for(const [index,g] of (playbackSettings.groups||[]).entries()){
+    const groups=playbackSettings.groups||[];
+    for(const key of ['defaults','dolby','targets','upscaling','outputs','video','general']){
+      const g=groups.find(group=>group.key===key);
+      if(!g)continue;
       const items=(g.items||[]).filter(i=>i.visible!==false).map(localizedSetting);
       if(!items.length)continue;
-      columns[index%2].push('<details class="panel settings-group" data-group="'+esc(g.key)+'"'+((first?['dolby','defaults','upscaling'].includes(g.key):open.has(g.key))?' open':'')+'><summary>'+esc(t(g.label))+'</summary>'+(g.key==='defaults'?'<p class="muted settings-group-note">'+esc(t('Default circuits apply to the next playback. Assign profiles in Circuit Profiles.'))+'</p><div class="setting-columns">'+['Source','Default circuit','Processing profile'].map(label=>'<span>'+esc(t(label))+'</span>').join('')+'</div>':'')+items.map(settingRow).join('')+'</details>');
+      const column=['outputs','video','general'].includes(key)?1:0;
+      const expanded=first?['dolby','defaults','outputs'].includes(key):open.has(key);
+      const content=key==='outputs'?outputs(items):items.map(settingRow).join('');
+      columns[column].push('<details class="panel settings-group" data-group="'+esc(key)+'"'+(expanded?' open':'')+
+        '><summary>'+esc(t(g.label))+'</summary>'+(key==='defaults'?'<p class="muted settings-group-note">'+
+        esc(t('Default circuits apply to the next playback. Assign profiles in Circuit Profiles.'))+
+        '</p><div class="setting-columns">'+['Source','Default circuit','Processing profile'].map(label=>'<span>'+
+        esc(t(label))+'</span>').join('')+'</div>':'')+content+'</details>');
     }
     const stacks=columns.filter(column=>column.length).map(column=>'<div class="settings-stack">'+column.join('')+'</div>');
     root.innerHTML=stacks.join('')||'<div class="panel"><p class="muted">No playback settings are available.</p></div>';
+    renderCurrentOutput();
+  }
+  function renderCurrentOutput(){
+    const root=$('current-output');
+    if(!root)return;
+    const values=studioOutputSummary(state,t,languageTag);
+    root.hidden=!state.player?.playing;
+    for(const key of ['video','audio']){
+      const node=$('current-output-'+key);
+      const value=values[key]||t('Unavailable');
+      if(node.textContent!==value)node.textContent=value;
+      node.classList.toggle('muted',!values[key]);
+    }
   }
   async function loadPlaybackSettings(force=false){
     if(page!=='playback-settings'||settingsReading||settingsWriting||document.hidden||(!force&&($('settings-groups').contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;
@@ -3307,6 +3369,7 @@ function startStudio() {
       if(page!=='editor')renderCircuits();
       refreshCircuits();
       if(page==='display'&&JSON.stringify(previous.display)!==JSON.stringify(state.display))renderDisplay();
+      if(page==='playback-settings')renderCurrentOutput();
       if(!previous.ok&&!catalogue.circuits.length&&previous!==initialState)refreshCatalogue().catch(e=>notice(e.message,true));
     }catch(e){
       if(ownerBusy(e))return;
@@ -3316,6 +3379,7 @@ function startStudio() {
       }
       status('connection','Disconnected');$('enabled').disabled=true;
       state={};clearCapture('Unavailable','Connection lost');renderCircuits();
+      if(page==='playback-settings')renderCurrentOutput();
       if(page==='display')renderDisplay();
       if(page==='editor'){circuitChoices=null;circuitReconciling=false;for(let i=0;i<2;i++)invalidateReference(i,'Connection lost.');updatePlayer();renderLive();}
     }finally{stateBusy=false;}

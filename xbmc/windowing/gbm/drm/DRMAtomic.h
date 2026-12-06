@@ -64,6 +64,10 @@ public:
   bool HDR10PlusActive() const { return m_hdr10plusActive; }
   bool TestFramebuffer(struct gbm_bo* bo);
   bool IsSelectedModeCommitted() const;
+  float GetCommittedRefreshRate() const
+  {
+    return m_active && m_committedMode.clock ? ModeRefreshRate(m_committedMode) : 0.0f;
+  }
   bool SetVideoMode(const RESOLUTION_INFO& res, struct gbm_bo* bo) override;
   bool SetActive(bool active) override;
   bool IsActive() const { return m_active; }

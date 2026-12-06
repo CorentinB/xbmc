@@ -120,6 +120,8 @@ protected:
   CDRMPlane* m_gui_plane{nullptr};
   drmModeModeInfo* m_mode = nullptr;
 
+  static float ModeRefreshRate(const drmModeModeInfo& mode);
+
   int m_width = 0;
   int m_height = 0;
 
