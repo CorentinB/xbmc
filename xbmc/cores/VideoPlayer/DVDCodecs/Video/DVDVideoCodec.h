@@ -13,6 +13,7 @@
 #include "cores/VideoPlayer/Buffers/VideoBuffer.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "cores/VideoPlayer/Process/ProcessInfo.h"
+#include "utils/Geometry.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -113,6 +114,7 @@ public:
   unsigned int iHeight;
   unsigned int iDisplayWidth;           //< width of the picture without black bars
   unsigned int iDisplayHeight;          //< height of the picture without black bars
+  CRectInt containerCrop;
 
 private:
   VideoPicture(VideoPicture const&) = default;

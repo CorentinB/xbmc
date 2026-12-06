@@ -264,7 +264,10 @@ bool CRenderManager::Configure()
 
   CreateRenderer();
   if (m_pRenderer)
+  {
     m_pRenderer->SetVideoSettings(m_playerPort->GetVideoSettings());
+    m_pRenderer->SetContainerCrop(m_pConfigPicture->containerCrop);
+  }
   bool result;
 #if defined(CB1_HAS_HDR10_AI) && defined(HAVE_LIBVA) && defined(HAVE_GBM) && defined(HAS_GLES)
   if (retained == DVHandoff::Native || retained == DVHandoff::HDR10)

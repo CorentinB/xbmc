@@ -149,6 +149,7 @@ public:
   \param view is the entire target rendering area for the video (including black bars)
   */
   void GetVideoRect(CRect& source, CRect& dest, CRect& view) const;
+  void SetContainerCrop(const CRectInt& crop) { m_containerCrop = crop; }
   float GetAspectRatio() const;
   unsigned int GetOrientation() const { return m_renderOrientation; }
 
@@ -231,6 +232,8 @@ protected:
 
   CRect m_destRect;
   CRect m_sourceRect;
+  virtual bool SupportsContainerCrop() const { return false; }
+  CRectInt m_containerCrop;
   CRect m_viewRect;
   CRect m_activeArea;
 

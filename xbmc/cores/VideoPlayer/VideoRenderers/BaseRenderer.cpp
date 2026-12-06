@@ -284,6 +284,16 @@ void CBaseRenderer::CalculateFrameAspectRatio(unsigned int desired_width, unsign
 {
   m_sourceFrameRatio = (float)desired_width / desired_height;
 
+  if (!m_containerCrop.IsEmpty())
+  {
+    if (SupportsContainerCrop())
+      return;
+
+    // Surface renderers that display the whole buffer still need its original ratio.
+    m_sourceFrameRatio *= static_cast<float>(m_sourceWidth) / m_sourceHeight *
+                          m_containerCrop.Height() / m_containerCrop.Width();
+  }
+
   // Check whether mplayer has decided that the size of the video file should be changed
   // This indicates either a scaling has taken place (which we didn't ask for) or it has
   // found an aspect ratio parameter from the file, and is changing the frame size based
@@ -381,6 +391,14 @@ void CBaseRenderer::ManageRenderArea()
       break;
   }
 
+  if (SupportsContainerCrop() && !m_containerCrop.IsEmpty())
+  {
+    CRect visible(m_sourceRect);
+    visible.Intersect(CRect(m_containerCrop));
+    if (!visible.IsEmpty())
+      m_sourceRect = visible;
+  }
+
   // Only a cropped eye needs the per-eye aspect; a full frame keeps its own.
   const bool eyeCropped =
       (stereo_view == RenderStereoView::LEFT || stereo_view == RenderStereoView::RIGHT);
@@ -399,8 +417,7 @@ void CBaseRenderer::ManageRenderArea()
 
 void CBaseRenderer::FitActiveArea(float& aspectRatio)
 {
-  const CRect frame(0.0f, 0.0f, static_cast<float>(m_sourceWidth),
-                    static_cast<float>(m_sourceHeight));
+  const CRect frame(m_sourceRect);
   CRect area(m_activeArea);
   area.Intersect(frame);
   if (area.IsEmpty() || area == frame)
