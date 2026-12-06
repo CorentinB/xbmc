@@ -29174,3 +29174,23 @@ msgstr ""
 msgctxt "#43865"
 msgid "Dolby Vision TV-Led"
 msgstr ""
+
+msgctxt "#43866"
+msgid "SDR HDMI format"
+msgstr ""
+
+msgctxt "#43867"
+msgid "Choose the RGB link depth for SDR playback and conversions. Kodi uses Auto if the HDMI mode cannot carry the selection."
+msgstr ""
+
+msgctxt "#43868"
+msgid "RGB 4:4:4 · 8-bit"
+msgstr ""
+
+msgctxt "#43869"
+msgid "RGB 4:4:4 · 10-bit"
+msgstr ""
+
+msgctxt "#43870"
+msgid "This HDMI output cannot verify the selected SDR link depth."
+msgstr ""

@@ -24,6 +24,7 @@
 
 #include "platform/linux/input/LibInputHandler.h"
 
+#include <tuple>
 #include <atomic>
 #include <optional>
 #include <string_view>
@@ -124,6 +125,7 @@ public:
 #ifdef HAVE_DVBRIDGE
   enum class SDRBT2020Support { Available, Display, Driver };
   SDRBT2020Support GetSDRBT2020Support(bool nativeFormat = false) const;
+  bool SupportsSDRHDMIDepth(unsigned depth) const;
   DVBRIDGE::LldvConnectorStatus GetLldvConnectorStatus(bool snapshot = false) const;
   std::string GetStudioConnectorType() const;
   std::string GetStudioDisplayModel(uint32_t connector, uint64_t generation) const;
@@ -195,6 +197,10 @@ protected:
   //! The "max bpc" in effect: the choice, or what the connector has. 0 if unknown
   uint64_t GetEffectiveMaxBpc(std::optional<uint64_t> restored = {}) const;
   bool SDRBT2020DeepColorSupported() const;
+  unsigned SDRHDMIOutputDepth() const;
+  int SDRScanoutDepth(bool wide) const;
+  bool RejectSDRHDMIDepth(unsigned depth);
+  std::optional<std::tuple<uint64_t, std::string, unsigned>> m_sdrHDMIRejected;
   std::optional<uint64_t> SDRBT2020MaxBpc() const;
   bool WantsNativeSDRBT2020(const VideoPicture* picture) const;
   std::optional<uint64_t> NativeSDRBT2020Colorspace() const;
@@ -320,6 +326,8 @@ private:
 #ifdef HAVE_DVBRIDGE
   std::pair<uint64_t, std::string> m_nativeSDRBT2020OutputKey;
 #endif
+  unsigned m_nativeSDRDepth{}, m_nativeSDRDepthSubmitted{};
+  std::optional<uint64_t> m_nativeSDRColorFormatBefore;
 
   //! Whether the "Colorspace" tag was last set for a YCbCr output
   bool m_scanoutYuv{false};

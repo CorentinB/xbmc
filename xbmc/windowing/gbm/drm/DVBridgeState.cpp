@@ -232,9 +232,10 @@ bool CDVBridgeState::Stage(CDRMAtomic& drm,
                           bool restore,
                           std::optional<uint64_t> broadcastRange,
                           std::optional<uint64_t> colorFormat,
-                          std::optional<uint64_t> wideSDRMaxBpc)
+                          std::optional<uint64_t> sdrMaxBpc,
+                          uint64_t sdrGuard)
 {
-  return StageTransport(drm, restore, 0, broadcastRange, 8, colorFormat, wideSDRMaxBpc);
+  return StageTransport(drm, restore, 0, broadcastRange, 8, colorFormat, sdrMaxBpc, sdrGuard);
 }
 
 bool CDVBridgeState::StagePlayerLed(CDRMAtomic& drm, uint64_t format, uint64_t bpc)
@@ -247,11 +248,12 @@ bool CDVBridgeState::StageTransport(CDRMAtomic& drm, bool restore, uint64_t play
                                    std::optional<uint64_t> broadcastRange,
                                    uint64_t playerLedBpc,
                                    std::optional<uint64_t> colorFormat,
-                                   std::optional<uint64_t> wideSDRMaxBpc)
+                                   std::optional<uint64_t> sdrMaxBpc,
+                                   uint64_t sdrGuard)
 {
   if (!Captured() || m_owner != &drm || m_changes.front().object != drm.GetConnector())
     return false;
-  if (!restore && wideSDRMaxBpc &&
+  if (!restore && sdrMaxBpc &&
       (!Before("max bpc") || !Before(SDR_BT2020_DEEP_COLOR)))
     return false;
   bool valid = true;
@@ -268,12 +270,12 @@ bool CDVBridgeState::StageTransport(CDRMAtomic& drm, bool restore, uint64_t play
       value = *broadcastRange;
     if (!restore && colorFormat && change.name == "color format")
       value = *colorFormat;
-    if (!restore && wideSDRMaxBpc)
+    if (!restore && sdrMaxBpc)
     {
       if (change.name == "max bpc")
-        value = *wideSDRMaxBpc;
+        value = *sdrMaxBpc;
       else if (change.name == SDR_BT2020_DEEP_COLOR)
-        value = 1;
+        value = sdrGuard;
     }
     if (playerLedFormat && change.name == "CB1_LLDV_FORMAT")
       value = playerLedFormat;

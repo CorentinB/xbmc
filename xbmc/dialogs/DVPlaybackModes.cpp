@@ -2673,6 +2673,7 @@ struct StudioSetting
 constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"output-formats","dvbridge.outputtransport","next"},
     {"output-formats","dvbridge.hdr10reference42212","transport"},
+    {"output-formats","dvbridge.sdrhdmidepth","transport"},
     {"output-formats","dvbridge.masteroutput","live"},
     {"dolby","dvbridge.disablel2","live"}, {"dolby","dvbridge.cmv40","live"},
     {"dolby","dvbridge.cmv40trigger","live"}, {"dolby","dvbridge.cmv40headroom","live"},
@@ -3075,7 +3076,8 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
       if (std::string_view(entry.group)==key)
       {
         const bool displaySetting = std::string_view(entry.scope)=="display" ||
-            std::string_view(entry.id)=="dvbridge.hdr10reference42212";
+            std::string_view(entry.id)=="dvbridge.hdr10reference42212" ||
+            std::string_view(entry.id)=="dvbridge.sdrhdmidepth";
         auto row=NativeItem(settings,entry,playing && displaySetting ? "stop-playback-to-change-display" : blocked);
         if (!row.is_null() && playing)
         {
@@ -3097,10 +3099,29 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
       {
         const auto id=row["id"].get<std::string>();
         const int label=id=="dvbridge.outputtransport" ? 43855 :
-            id=="dvbridge.hdr10reference42212" ? 43856 : 43857;
+            id=="dvbridge.hdr10reference42212" ? 43856 :
+            id=="dvbridge.sdrhdmidepth" ? 43866 : 43857;
         row["labelId"]=label;
         row["label"]=StudioStrings().Get(label);
-        if (id=="dvbridge.hdr10reference42212")
+        if (id=="dvbridge.sdrhdmidepth")
+        {
+          for (auto& option : row["options"])
+          {
+            const unsigned depth=option["value"].get<unsigned>();
+            if (!depth)
+              continue;
+            bool available=false;
+#ifdef HAVE_GBM
+            if (const auto* window=dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(
+                    CServiceBroker::GetWinSystem()))
+              available=window->SupportsSDRHDMIDepth(depth);
+#endif
+            option["enabled"]=available;
+            if (!available)
+              option["reason"]=StudioStrings().Get(43870);
+          }
+        }
+        else if (id=="dvbridge.hdr10reference42212")
         {
           bool supported=false;
 #ifdef HAVE_GBM
@@ -3242,7 +3263,7 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   const auto freshDisplay=ReadLldvConnector();
   if (SettingsContext(profile,freshDisplay)!=context) return StudioSettingError("stale-display");
   if (const auto blocked=SettingsBlocked();!blocked.empty()) return StudioSettingError(blocked);
-  if (item["scope"]=="display" || id=="dvbridge.hdr10reference42212")
+  if (item["scope"]=="display" || id=="dvbridge.hdr10reference42212" || id=="dvbridge.sdrhdmidepth")
   {
     const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
     if (player && player->IsPlayingVideo())

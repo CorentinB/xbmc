@@ -29,6 +29,7 @@
 #include "windowing/GraphicContext.h"
 #ifdef HAVE_GBM
 #include "windowing/gbm/WinSystemGbm.h"
+#include "windowing/gbm/SDROutputGamut.h"
 #include "windowing/gbm/drm/DRMAtomic.h"
 #include "utils/StringUtils.h"
 #endif
@@ -383,6 +384,17 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
       if (refresh > 0)
         signal["committedHz"] = refresh;
       const auto* connector=drm->GetConnector();
+      if (*info.outputType==VideoOutputType::SDR && connector)
+      {
+        const auto mode=connector->ReadPropertyValue(
+            KODI::WINDOWING::GBM::SDR_BT2020_DEEP_COLOR).value_or(0);
+        const auto depth=KODI::WINDOWING::GBM::SDRHDMIDepthForGuard(mode);
+        if (depth)
+        {
+          signal["linkFormat"] = "RGB 4:4:4";
+          signal["linkBits"] = depth;
+        }
+      }
       // This AMD property is committed only after an exact SDR-free HDR10
       // 4:2:2 12-bit timing passes the atomic check.
       if (*info.outputType==VideoOutputType::HDR10 && connector &&

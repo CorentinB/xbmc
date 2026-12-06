@@ -28,6 +28,18 @@ constexpr bool WantsSDRBT2020(SDROutputGamut preference, bool nativeBT2020)
          (preference == SDROutputGamut::Auto && nativeBT2020);
 }
 inline constexpr const char* SDR_BT2020_DEEP_COLOR = "CB1_SDR_BT2020_DEEP_COLOR";
+inline constexpr uint64_t SDR_HDMI_RGB8 = 2;
+inline constexpr uint64_t SDR_HDMI_RGB10 = 3;
+
+constexpr uint64_t SDRHDMIGuard(unsigned depth)
+{
+  return depth == 8 ? SDR_HDMI_RGB8 : depth == 10 ? SDR_HDMI_RGB10 : 0;
+}
+
+constexpr unsigned SDRHDMIDepthForGuard(uint64_t guard)
+{
+  return guard == SDR_HDMI_RGB8 ? 8 : guard == SDR_HDMI_RGB10 ? 10 : 0;
+}
 
 // Auto can raise a low ceiling only when the driver can validate the actual
 // HDMI stream. Legacy drivers keep their existing explicit-depth behavior.
