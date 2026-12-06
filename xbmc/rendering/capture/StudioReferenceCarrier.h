@@ -4,6 +4,8 @@
 #include "CaptureTypes.h"
 #include "cores/VideoPlayer/VideoRenderers/DVBridgeScreenshot.h"
 
+#include <future>
+
 namespace KODI::RENDERING::CAPTURE
 {
 // Operate exclusively on owned CPU pixels and copied matrices. No renderer,
@@ -21,9 +23,31 @@ inline bool DecodeStudioReferenceCarrier(CaptureResult& result)
   const auto raw = result.pixels;
   CScopedCapturePixels source(*raw);
   auto rgb = std::make_unique<uint8_t[]>(static_cast<size_t>(result.width) * result.height * 8);
-  if (!DVBRIDGE::DecodeReferenceScreenshot(source.data(), result.width, result.height,
-          result.referenceCarrier.decode.data(), result.referenceCarrier.linear.data(),
-          reinterpret_cast<uint16_t*>(rgb.get())))
+  const auto* carrier = source.data();
+  auto* pixels = reinterpret_cast<uint16_t*>(rgb.get());
+  const unsigned rows = result.height / 2;
+  const size_t split = static_cast<size_t>(result.width) * rows * 4;
+  const auto decode = [&](const uint8_t* input, unsigned height, uint16_t* output) {
+    return DVBRIDGE::DecodeReferenceScreenshot(input, result.width, height,
+        result.referenceCarrier.decode.data(), result.referenceCarrier.linear.data(), output);
+  };
+  std::future<bool> lower;
+  if (rows)
+  {
+    try
+    {
+      lower = std::async(std::launch::async, [&] {
+        return decode(carrier + split, result.height - rows, pixels + split);
+      });
+    }
+    catch (const std::system_error&)
+    {
+      // Keep the preview available if the second worker cannot start.
+    }
+  }
+  if (!decode(carrier, lower.valid() ? rows : result.height, pixels))
+    return false;
+  if (lower.valid() && !lower.get())
     return false;
   result.pixels = std::make_shared<CHeapCapturePixels>(std::move(rgb));
   result.stride = -static_cast<int>(result.width * 8);

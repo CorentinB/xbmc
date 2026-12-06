@@ -211,6 +211,9 @@ bool ConvertColorManaged(const CaptureResult& result,
           colorMetadataReady = false;
       }
 
+      // The serialized Studio worker owns and reuses this context.
+      if (context && !*context)
+        sws->threads = 2;
       sws->flags = SWS_BILINEAR;
       // stated explicitly: the default intent is relative colorimetric, which clips
       sws->intent = SWS_INTENT_PERCEPTUAL;
