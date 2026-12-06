@@ -200,7 +200,7 @@
               </div>
             </div>
             <div class="picture" id="picture"><div id="video-viewport" hidden><img id="video-frame" alt="Current Kodi video frame, SDR browser view" hidden><canvas id="analyzer-overlay" hidden aria-hidden="true"></canvas></div><div id="capture-placeholder">No capture available</div></div>
-            <div id="analyzer-sidebar" hidden><details id="analyzer-compare" open><summary>Compare</summary></details></div>
+            <div id="analyzer-sidebar" hidden></div>
           </div>
           <div class="onscreen-transport">
             <div class="time-row"><strong id="elapsed">—</strong><span id="duration" class="muted">—</span></div><input type="range" id="timeline" min="0" max="1" step="1" value="0" aria-label="Seek playback" disabled>
@@ -208,10 +208,20 @@
           </div>
           <div class="onscreen-comparison">
             <div class="compare"><span class="control-label">View</span><div class="segmented view-segments" role="group" aria-label="View"><button id="original" aria-pressed="false" disabled>Original</button><button id="adjusted" aria-pressed="false" disabled>Adjusted</button></div><span class="muted view-format">SDR browser view</span></div>
-            <div class="comparison-switch"><span class="control-label">Compare</span><div class="segmented profile-segments" role="group" aria-label="Adjusted profile"><button id="compare-view-editable" aria-pressed="true">Editable</button><button id="compare-view-1" aria-pressed="false" disabled>Ref 1</button><button id="compare-view-2" aria-pressed="false" disabled>Ref 2</button></div><div class="comparison-slots" aria-label="Saved comparison profiles">
-              <label class="compare-slot"><span>Ref 1</span><select id="compare-ref-1" aria-label="Reference 1"><option value="">None</option></select><small id="compare-ref-status-1" role="status"></small></label>
-              <label class="compare-slot"><span>Ref 2</span><select id="compare-ref-2" aria-label="Reference 2"><option value="">None</option></select><small id="compare-ref-status-2" role="status"></small></label>
-            </div></div>
+            <div class="comparison-switch">
+              <span class="control-label">Compare</span>
+              <div class="comparison-controls">
+                <div class="segmented profile-segments" role="group" aria-label="Adjusted profile"><button id="compare-view-editable" aria-pressed="true">Editable</button><button id="compare-view-1" aria-pressed="false" disabled>Ref 1</button><button id="compare-view-2" aria-pressed="false" disabled>Ref 2</button></div>
+                <button id="compare-reference-trigger" type="button" aria-controls="compare-reference-menu" aria-expanded="false" aria-label="Change comparison references" title="Change comparison references" hidden><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.8l.6-2.7L8.7 1l2.2 2.2-6.1 6.1L2 9.8Zm5.3-7.4 2.2 2.2"/></svg></button>
+              </div>
+              <div class="comparison-slots" aria-label="Saved comparison profiles">
+                <label class="compare-slot"><span>Ref 1</span><select id="compare-ref-1" aria-label="Reference 1"><option value="">None</option></select><small id="compare-ref-status-1" role="status"></small></label>
+                <label class="compare-slot"><span>Ref 2</span><select id="compare-ref-2" aria-label="Reference 2"><option value="">None</option></select><small id="compare-ref-status-2" role="status"></small></label>
+              </div>
+            </div>
+          </div>
+          <div id="compare-reference-menu" popover="auto" role="dialog" aria-labelledby="compare-reference-title">
+            <h3 id="compare-reference-title">Compare references</h3>
           </div>
           <section id="video-analyzer" class="video-analyzer" aria-labelledby="analyzer-title" hidden>
             <header class="analyzer-heading">

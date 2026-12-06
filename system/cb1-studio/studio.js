@@ -113,11 +113,14 @@ function stableLetterbox(previous,key,detected) {
     return {key,crop:Math.min(old.pending,detected),pending:null};
   return {...old,pending:detected};
 }
-function captureMatches(f,r) {
-  return r?.state==='presented' && f.stream && String(f.stream)!=='0' && f.picture && String(f.picture)!=='0' &&
+function presentedContextMatches(f,r) {
+  return r?.state==='presented' && f?.stream && String(f.stream)!=='0' &&
     equalId(f.generation,r.generation) && equalId(f.selectionRevision,r.revision) &&
     equalId(f.id,r.effectiveId??r.profileId) && equalId(f.profileRevision,r.effectiveProfileRevision??r.profileRevision) &&
     (r.stream==null||equalId(f.stream,r.stream));
+}
+function captureMatches(f,r) {
+  return Boolean(f?.picture && String(f.picture)!=='0' && presentedContextMatches(f,r));
 }
 function framePeakMarker(frame,receipt,max,field='frameInputPeakNits') {
   const peak=frame?.[field];
@@ -481,7 +484,7 @@ function startStudio() {
       $('video-analyzer').classList.contains('detached')),t,()=>({
         frame:captureFrame, picture:videoFrame, bars:frameCrop?.crop || 0, signals:state.videoInfo,
         show:captureFresh && !videoFrame.hidden && videoFrame.src===captureFrame?.image
-      })):null;
+      }),analyzerSelection):null;
   let row=null,draft=null,baseline=null,dirty=false,draftVersion=0,intentVersion=0,previewVersion=0,editCircuit='',dynamic=null;
   const pendingPresets={};
   let selectedSlot=0,references=[null,null],referenceEpoch=[0,0],referenceErrors=['',''];
@@ -841,14 +844,17 @@ function startStudio() {
     }
     renderComparisons();
   }
+  const compareReferenceTrigger=$('compare-reference-trigger'),compareReferenceMenu=$('compare-reference-menu');
   function renderComparisons(){
     if(!draft)return;
     const locked=saveBusy||openingEditor||live?.receipt.restoring||presetPending()||toneBusy||circuitSwitching;
     $('compare-view-editable').setAttribute('aria-pressed',String(selectedSlot===0));
     $('compare-view-editable').disabled=Boolean(locked);
+    const referenceLocked=Boolean(locked||!draft.advanced||draft.curveEnabled);
+    compareReferenceTrigger.disabled=referenceLocked;
     for(let i=0;i<2;i++){
       const r=references[i],slot=i+1,button=$('compare-view-'+slot);
-      $('compare-ref-'+slot).disabled=Boolean(locked||!draft.advanced||draft.curveEnabled);
+      $('compare-ref-'+slot).disabled=referenceLocked;
       button.disabled=Boolean(locked||!referenceReady(i));
       button.setAttribute('aria-pressed',String(selectedSlot===slot));
       button.title=r?.profile?.name||'No saved reference';
@@ -903,6 +909,16 @@ function startStudio() {
       }
     }
   }
+  bind('compare-reference-trigger',()=>{
+    if(compareReferenceMenu.matches(':popover-open')){compareReferenceMenu.hidePopover();return;}
+    openCurvePopover(compareReferenceTrigger,compareReferenceMenu,true);
+    compareReferenceMenu.querySelector('select:not(:disabled)')?.focus({preventScroll:true});
+  });
+  compareReferenceMenu.addEventListener('toggle',()=>
+    compareReferenceTrigger.setAttribute('aria-expanded',String(compareReferenceMenu.matches(':popover-open'))));
+  window.addEventListener('resize',()=>{
+    if(compareReferenceMenu.matches(':popover-open'))compareReferenceMenu.hidePopover();
+  });
   bind('compare-ref-1',e=>loadReference(0,e.target.value),'change');
   bind('compare-ref-2',e=>loadReference(1,e.target.value),'change');
   bind('compare-view-editable',()=>chooseView(0));
@@ -1461,11 +1477,12 @@ function startStudio() {
     return filter;
   }
   const studioZoom=()=>Number(getComputedStyle(document.documentElement).zoom)||1;
-  function openCurvePopover(toggle,menu){
+  function openCurvePopover(toggle,menu,alignEnd=false){
     const rect=toggle.getBoundingClientRect(),zoom=studioZoom();
     menu.style.maxHeight='';
     menu.showPopover({source:toggle});
-    menu.style.left=Math.max(8,Math.min(rect.left/zoom,document.documentElement.clientWidth/zoom-menu.offsetWidth-8))+'px';
+    const left=alignEnd?rect.right/zoom-menu.offsetWidth:rect.left/zoom;
+    menu.style.left=Math.max(8,Math.min(left,document.documentElement.clientWidth/zoom-menu.offsetWidth-8))+'px';
     const above=rect.top/zoom-8,below=(window.innerHeight-rect.bottom)/zoom-8;
     const up=below<menu.offsetHeight&&above>below;
     menu.style.maxHeight=Math.max(up?above:below,32)+'px';
@@ -2631,6 +2648,7 @@ function startStudio() {
     $('export-json').disabled=Boolean(selectedSlot||pending);
     $('remove-profile').disabled=Boolean(selectedSlot||live||liveBusy||saveBusy||openingEditor||pending);
     renderComparisons();
+    analyzer?.syncSelection();
   }
   function setReceipt(r){
     if(!live)return;
@@ -2826,6 +2844,23 @@ function startStudio() {
     if(circuitPending())return null;
     if(live)return livePresented()?live.receipt:null;
     return state.observation??state.playback;
+  }
+  function analyzerSelection(){
+    const receipt=expectedFrame();
+    const profile=selectedSlot?references[selectedSlot-1]:row;
+    const matchesSaved=equalId(profile?.id,receipt?.effectiveId??receipt?.profileId) &&
+      equalId(profile?.revision,receipt?.effectiveProfileRevision??receipt?.profileRevision) &&
+      (selectedSlot!==0||!dirty);
+    const matches=state.player?.playing && receipt?.state==='presented' && (live||matchesSaved)
+      ? result=>presentedContextMatches(result,receipt) : null;
+    const reason=!state.player?.playing?'Nothing playing':
+      receipt?.state!=='presented'?'Waiting for a presented picture':
+      !matches?(selectedSlot?'Return to Editable to start Live Edit.':'Start live edit'):
+      live&&!receipt.adjusted?'Original on TV':'';
+    const key=[state.player?.serial,intentVersion,receipt?.generation,receipt?.stream,receipt?.revision,
+      receipt?.effectiveId??receipt?.profileId,receipt?.effectiveProfileRevision??receipt?.profileRevision,
+      receipt?.adjusted,Boolean(matches),reason].join(':');
+    return {key,matches,reason};
   }
   function verifyFrame(){
     if(captureFrame&&!equalId(captureSerial,state.player?.serial))

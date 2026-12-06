@@ -212,3 +212,24 @@ for (const [locales, labels] of [
   const keys=['CB1 Custom Expansion','CB1 Custom Compression','Highlight Expansion'];
   for(const locale of locales)keys.forEach((key,i)=>{(studioTranslations[locale]??={})[key]=labels[i];});
 }
+
+for(const [locale, title, action] of [
+  ['de_de','Vergleichsreferenzen','Vergleichsreferenzen ändern'],
+  ['es_es','Referencias de comparación','Cambiar referencias de comparación'],
+  ['fr_fr','Références de comparaison','Modifier les références de comparaison'],
+  ['fr_ca','Références de comparaison','Modifier les références de comparaison'],
+  ['hu_hu','Összehasonlítási referenciák','Összehasonlítási referenciák módosítása'],
+  ['it_it','Riferimenti di confronto','Modifica i riferimenti di confronto'],
+  ['ja_jp','比較用リファレンス','比較用リファレンスを変更'],
+  ['ko_kr','비교 참조 프로필','비교 참조 프로필 변경'],
+  ['nl_nl','Vergelijkingsreferenties','Vergelijkingsreferenties wijzigen'],
+  ['pl_pl','Profile porównawcze','Zmień profile porównawcze'],
+  ['pt_br','Referências de comparação','Alterar referências de comparação'],
+  ['pt_pt','Referências de comparação','Alterar referências de comparação'],
+  ['ru_ru','Профили для сравнения','Изменить профили для сравнения'],
+  ['tr_tr','Karşılaştırma referansları','Karşılaştırma referanslarını değiştir'],
+  ['zh_cn','对比参考配置','更改对比参考配置'],
+  ['zh_tw','比較參考設定檔','變更比較參考設定檔'],
+]){
+  Object.assign(studioTranslations[locale],{'Compare references':title,'Change comparison references':action});
+}

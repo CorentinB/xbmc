@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 'use strict';
 
-function connectVideoAnalyzer(api, visible, translate, preview) {
+function connectVideoAnalyzer(api, visible, translate, preview, selection) {
   const byId = id => document.getElementById(id);
   const panel = byId('video-analyzer');
   if (!panel) return;
@@ -26,12 +26,14 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
   density.width = 64;
   const densityContext = density.getContext('2d');
   const sidebar = byId('analyzer-sidebar');
-  const details = byId('analyzer-compare');
   const stage = dock.querySelector('.onscreen-stage');
   const comparison = dock.querySelector('.onscreen-comparison');
   const signalInfo = byId('onscreen-info');
   const viewButtons = comparison.querySelector('.compare');
   const referenceButtons = comparison.querySelector('.comparison-switch');
+  const referenceSlots = referenceButtons.querySelector('.comparison-slots');
+  const referenceTrigger = byId('compare-reference-trigger');
+  const referenceMenu = byId('compare-reference-menu');
   const timeline = byId('analyzer-history');
   const overlay = byId('analyzer-overlay');
   const maskButtons = [byId('analyzer-highlight-mask'),byId('analyzer-shadow-mask')];
@@ -45,7 +47,7 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
 
   let running = false, frozen = false, detached = false, pending = false;
   let mode = 'waveform', domain = 'output', last = {};
-  let sequence = '0', context = '', points = [], queue = [];
+  let sequence = '0', context = '', selectionKey = '', points = [], queue = [];
   let timer = 0, animation = 0, epoch = 0, nextDraw = 0;
   const colours = {source:'#a9d7f3', output:'#79e3a0', grid:'#364044', text:'#b1bec5'};
   const nits = value => value >= 0 ? new Intl.NumberFormat(undefined,{maximumFractionDigits:value<1?2:0}).format(value) : '—';
@@ -349,11 +351,35 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
   }
 
   function reset() {
-    sequence='0'; context=''; points=[]; queue=[]; last={}; clipping=null;maskTime=0;
+    sequence='0'; context=''; points=[]; queue=[]; last={}; clipping=null;maskTime=0;nextDraw=0;
+  }
+
+  function resume() {
+    if(!frozen)return;
+    frozen=false;
+    live.setAttribute('aria-pressed','true');
+    freeze.setAttribute('aria-pressed','false');
+    animation=requestAnimationFrame(animate);
+  }
+
+  function syncSelection() {
+    if(!running)return null;
+    const choice=selection();
+    if(choice.key===selectionKey)return choice;
+    selectionKey=choice.key;
+    ++epoch;
+    reset();
+    resume();
+    freeze.disabled=!choice.matches;
+    setStatus(choice.reason || 'Waiting for signal measurements');
+    draw();
+    return choice;
   }
 
   async function poll() {
-    if (!running || frozen || document.hidden || !visible() || pending) return;
+    if (!running || document.hidden || !visible()) return;
+    const choice=syncSelection();
+    if (!choice.matches || frozen || pending) return;
     pending=true;
     const token=epoch;
     try {
@@ -365,7 +391,7 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       const result=await api('videoAnalyzer',{seq:sequence,
         ...(requestMask ? {picture:frame.picture} : {}),
         ...(rgb ? {rgb} : {})});
-      if(token!==epoch || !running || frozen) return;
+      if(token!==epoch || !running || frozen || !choice.matches(result)) return;
       const key=[result.generation,result.stream,result.selectionRevision,result.id,result.profileRevision].join(':');
       if(key!==context){reset();context=key;}
       sequence=result.seq;
@@ -377,7 +403,7 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       }
       if(result.input || result.output || result.history.length) last={input:result.input,output:result.output};
       setStatus(last[domain] ? (rgb === domain && !last[domain].rgbSamples
-        ? 'Waiting for RGB measurements' : '') : 'Waiting for signal measurements');
+        ? 'Waiting for RGB measurements' : choice.reason) : 'Waiting for signal measurements');
       draw();
     } catch (error) {
       if(token===epoch) setStatus('Analysis unavailable');
@@ -388,9 +414,13 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
     dock.classList.toggle('analyzer-docked',value);
     sidebar.hidden=!value;
     if(value){
-      sidebar.prepend(signalInfo,viewButtons);
-      details.append(referenceButtons);
+      sidebar.append(signalInfo,viewButtons,referenceButtons);
+      referenceMenu.append(referenceSlots);
+      referenceTrigger.hidden=false;
     } else {
+      if(referenceMenu.matches(':popover-open'))referenceMenu.hidePopover();
+      referenceTrigger.hidden=true;
+      referenceButtons.append(referenceSlots);
       stage.prepend(signalInfo);
       comparison.append(viewButtons,referenceButtons);
     }
@@ -412,6 +442,7 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       return;
     }
     reset();
+    selectionKey='';
     setStatus('');
     frozen=false;
     live.setAttribute('aria-pressed','true');
@@ -434,10 +465,11 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
     draw();
   };
   freeze.onclick=async ()=>{
-    if(frozen) return;
+    const choice=syncSelection();
+    const {frame,show}=preview();
+    if(frozen || !show || !choice?.matches?.(frame))return;
     const token=++epoch;
     frozen=true;
-    const {frame,show}=preview();
     if(queue.length) points.push(...queue.splice(0));
     if(show && frame?.picture)
       points=points.filter(p=>BigInt(p.picture)<=BigInt(frame.picture));
@@ -445,12 +477,11 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
     live.setAttribute('aria-pressed','false'); freeze.setAttribute('aria-pressed','true');
     setStatus('Frozen');
     last={};
-    if(!show || !frame?.picture) {draw();return;}
     clipping=null;
     draw();
     try {
       const match=await api('videoAnalyzer',{seq:sequence,picture:frame.picture,freeze:true});
-      if(token!==epoch) return;
+      if(token!==epoch || !choice.matches(match)) return;
       const key=[match.generation,match.stream,match.selectionRevision,match.id,match.profileRevision].join(':');
       if(key!==[frame.generation,frame.stream,frame.selectionRevision,frame.id,frame.profileRevision].join(':'))return;
       last={input:match.input,output:match.output};
@@ -462,9 +493,7 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
   };
   live.onclick=()=>{
     if(!frozen) return;
-    ++epoch; frozen=false; reset();
-    live.setAttribute('aria-pressed','true'); freeze.setAttribute('aria-pressed','false');
-    poll();animation=requestAnimationFrame(animate);
+    ++epoch;reset();resume();poll();
   };
   function updateScope() {
     waveformLegend.querySelector('.luma-key').hidden=mode!=='waveform' || waveformView.value!=='luma';
@@ -495,6 +524,6 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
     button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
     drawMask();
   };
-  return {close:()=>open(false),holdsPreview:()=>running&&frozen&&visible(),
+  return {close:()=>open(false),syncSelection,holdsPreview:()=>running&&frozen&&visible(),
           refreshMask:()=>{if(running)drawMask();}};
 }

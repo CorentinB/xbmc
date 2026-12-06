@@ -1037,10 +1037,10 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #analyzer-toggle[aria-pressed=true] { color:var(--green); background:var(--active); }
 #onscreen.analyzer-docked { overflow:auto; container-type:inline-size; }
 .analyzer-docked .onscreen-stage {
-  display:grid; grid-template-columns:minmax(0,1fr) minmax(160px,24%); gap:12px; flex:none;
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(166px,29%); gap:12px; flex:none;
 }
 #editor .analyzer-docked #picture {
-  height:clamp(150px,23vh,272px); min-height:0; aspect-ratio:auto; flex:none;
+  height:clamp(150px,23vh,272px); min-height:0; aspect-ratio:auto; flex:none; justify-items:start;
 }
 #analyzer-sidebar { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:7px; min-width:0; }
 #analyzer-sidebar .onscreen-info { grid-template-columns:max-content minmax(0,1fr); gap:8px 6px; padding:3px 0 0; }
@@ -1052,12 +1052,44 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #analyzer-sidebar .onscreen-info-side strong { margin:0; }
 #analyzer-sidebar .compare { margin:0; padding:0; border:0; justify-content:flex-start; flex-wrap:wrap; gap:4px; }
 #analyzer-sidebar .view-segments { width:100%; max-width:187px; }
-#analyzer-sidebar .view-format, #analyzer-compare .control-label { display:none; }
-#editor #analyzer-compare:not([open]) > .comparison-switch { display:none; }
-#analyzer-compare { font-size:.81rem; }
-#analyzer-compare summary { width:max-content; cursor:pointer; padding:4px 7px; color:var(--text); }
-#editor #analyzer-compare .comparison-switch, #editor #analyzer-compare .comparison-slots {
-  grid-template-columns:minmax(0,1fr); border:0; padding:0;
+#analyzer-sidebar .view-format { display:none; }
+.comparison-controls { display:contents; }
+#editor #analyzer-sidebar .comparison-switch {
+  grid-template-columns:minmax(0,1fr); gap:5px; margin:0; padding:0; border:0;
+}
+#analyzer-sidebar .comparison-controls {
+  display:flex; gap:3px; align-items:center; min-width:0; padding:3px;
+  border:1px solid var(--line); border-radius:7px; background:var(--bar);
+}
+#editor #analyzer-sidebar .profile-segments {
+  flex:1; height:26px; padding:0; border:0; border-radius:4px;
+}
+#editor #analyzer-sidebar .profile-segments button { padding:3px 4px; min-height:0; }
+#analyzer-sidebar .profile-segments::before { inset:0 auto 0 0; width:calc(100% / var(--count)); }
+#editor #compare-reference-trigger {
+  flex:0 0 26px; height:26px; min-height:0; padding:4px;
+  display:grid; place-items:center; border-radius:4px; color:var(--muted);
+}
+#compare-reference-trigger svg { width:13px; height:13px; }
+#editor #compare-reference-trigger[aria-expanded=true] { color:var(--green); background:var(--active); }
+#compare-reference-menu {
+  position:fixed; inset:auto; margin:0; width:min(246px,calc(100vw - 24px));
+  overflow:auto; padding:9px 12px; color:var(--text); background:var(--panel);
+  border:1px solid var(--line); border-radius:7px; box-shadow:0 12px 24px -8px #000b;
+}
+#compare-reference-menu h3 { font-size:.86rem; font-weight:650; margin:2px 0 7px; }
+#editor #compare-reference-menu .comparison-slots { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; padding:0; border:0; }
+#editor #compare-reference-menu .compare-slot { grid-template-columns:37px minmax(0,1fr); gap:2px 8px; }
+#compare-reference-menu .compare-slot > span { color:#83c5cc; font-weight:650; font-size:.79rem; }
+#compare-reference-menu .compare-slot + .compare-slot > span { color:#d5b379; }
+#editor #compare-reference-menu select {
+  min-height:30px; background:var(--active); color:var(--text); border-color:transparent;
+  border-radius:5px; font-size:.81rem; font-weight:550;
+}
+@media (pointer:coarse) {
+  #editor #analyzer-sidebar .profile-segments, #editor #compare-reference-trigger { height:38px; }
+  #editor #compare-reference-trigger { flex-basis:38px; }
+  #editor #compare-reference-menu select { min-height:44px; }
 }
 .analyzer-docked .onscreen-transport {
   display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-block:3px; flex:none;
