@@ -479,7 +479,7 @@ function startStudio() {
   const analyzer=typeof connectVideoAnalyzer==='function' ?
     connectVideoAnalyzer(api,()=>signedIn && (page==='editor' ||
       $('video-analyzer').classList.contains('detached')),t,()=>({
-        frame:captureFrame, picture:videoFrame, bars:frameCrop?.crop || 0,
+        frame:captureFrame, picture:videoFrame, bars:frameCrop?.crop || 0, signals:state.videoInfo,
         show:captureFresh && !videoFrame.hidden && videoFrame.src===captureFrame?.image
       })):null;
   let row=null,draft=null,baseline=null,dirty=false,draftVersion=0,intentVersion=0,previewVersion=0,editCircuit='',dynamic=null;

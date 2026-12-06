@@ -13,8 +13,15 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
   const scopeDomain = byId('analyzer-domain');
   const waveformView = byId('waveform-view');
   const waveformLegend = byId('analyzer-waveform-legend');
+  const scopeUnit = byId('analyzer-scope-unit');
   const scopePeaks = {waveform:1000, histogram:1000};
-  const traceColours = [[255,103,109],[114,224,153],[103,153,255]];
+  const traceColours = ['#ff564a','#5af386','#6999ff'];
+  const sdrLevels = Float32Array.from({length:1024},(_,code)=>{
+    // Reproject measured luminance to the 100-nit BT.1886 reference signal.
+    const p=(code/1023)**(32/2523);
+    const linear=(Math.max(0,p-3424/4096)/(2413/128-2392/128*p))**(16384/2610);
+    return Math.min(1,(100*linear)**(1/2.4));
+  });
   const density = document.createElement('canvas');
   density.width = 64;
   const densityContext = density.getContext('2d');
@@ -91,42 +98,108 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
                       left,plot.top,width,plot.bottom-plot.top);
   }
 
-  function drawWaveform(plot) {
+  function signal() {
+    return preview().signals?.[domain];
+  }
+
+  function drawRgbTrace(plot, raster, columns, channel, start, width, limit, sdr, lumaWeights) {
+    const {ctx,top,bottom} = plot;
+    const px=window.devicePixelRatio || 1;
+    const rows=Math.max(2,Math.round((bottom-top)*px));
+    const hits=new Uint16Array(columns*rows);
+    for(let i=0;i<raster.byteLength/4;++i){
+      const packed=raster.getUint32(i*4,true);
+      if(!packed)continue;
+      const code=packed-1;
+      const level=channel<0 ? lumaWeights[0]*sdrLevels[code&1023]+
+        lumaWeights[1]*sdrLevels[(code>>10)&1023]+lumaWeights[2]*sdrLevels[code>>20] :
+        sdr ? sdrLevels[(code>>(10*channel))&1023] : ((code>>(10*channel))&1023)/1023;
+      if(level>limit)continue;
+      const row=Math.min(rows-1,Math.round((1-level/limit)*(rows-1)));
+      ++hits[row*columns+i%columns];
+    }
+    const step=width/columns;
+    const pointWidth=Math.max(1/px,step);
+    const alpha=ctx.globalAlpha;
+    ctx.fillStyle=channel<0?'#d4e5e9':traceColours[channel];
+    for(let i=0;i<hits.length;++i){
+      if(!hits[i])continue;
+      ctx.globalAlpha=alpha*Math.min(.96,.54+.19*Math.log2(hits[i]));
+      const x=Math.round((start+i%columns*step+(step-pointWidth)/2)*px)/px;
+      ctx.fillRect(x,top+Math.floor(i/columns)/px,pointWidth,1/px);
+    }
+    ctx.globalAlpha=alpha;
+  }
+
+  function drawWaveform(plot, sdr, gamut) {
     const {ctx,left,right,top,bottom} = plot;
-    const peak = Number(histogramScale.value);
-    const limit = pqSignal(peak);
-    const y = value => bottom - (bottom-top)*pqSignal(value)/limit;
-    grid(plot,nits(peak),top);
-    let lastY = top;
-    for (const tick of [10000,4000,2000,1000,400,200,100,20,1,.1,0]) {
-      if (tick >= peak || y(tick)-lastY<15 || (tick && bottom-y(tick)<15)) continue;
-      lastY=y(tick);
-      grid(plot,nits(tick),lastY);
-    }
-    const scope = last[domain];
-    const width = right-left;
-    ctx.fillStyle = colours.text;
-    if (waveformView.value === 'luma') {
-      if (scope?.waveform) drawDensity(plot,scope.waveform,width,left,limit,[212,229,233]);
-    } else if (scope?.rgbWaveform) {
-      if (waveformView.value === 'parade') {
-        const channelWidth = (width-12)/3;
-        for (const [channel,bins] of scope.rgbWaveform.entries()) {
-          const start = left + channel * (channelWidth+6);
-          drawDensity(plot,bins,channelWidth,start,limit,traceColours[channel]);
-          ctx.textAlign='center';
-          ctx.fillText(['R','G','B'][channel],start+channelWidth/2,bottom+13);
-        }
-        return;
+    const width=right-left;
+    const peak=Number(histogramScale.value);
+    const limit=sdr?1:Math.round(pqSignal(peak)*1023)/1023;
+    ctx.fillStyle='#101517';
+    ctx.fillRect(left,top,width,bottom-top);
+    if(sdr){
+      for(const level of [0,25,50,75,100])grid(plot,String(level),bottom-(bottom-top)*level/100);
+    }else{
+      const y=value=>bottom-(bottom-top)*pqSignal(value)/pqSignal(peak);
+      grid(plot,nits(peak),top);
+      let lastY=top;
+      for(const tick of [10000,4000,2000,1000,400,200,100,20,1,.1,0]){
+        if(tick>=peak || y(tick)-lastY<15 || (tick && bottom-y(tick)<15))continue;
+        lastY=y(tick);
+        grid(plot,nits(tick),lastY);
       }
-      ctx.globalCompositeOperation='lighter';
-      ctx.globalAlpha=.72;
-      scope.rgbWaveform.forEach((bins,channel)=>drawDensity(plot,bins,width,left,limit,traceColours[channel]));
-      ctx.globalCompositeOperation='source-over';
-      ctx.globalAlpha=1;
     }
-    ctx.textAlign='left'; ctx.fillText('0%',left,bottom+13);
-    ctx.textAlign='right'; ctx.fillText('100%',right,bottom+13);
+    const scope=last[domain];
+    const view=waveformView.value;
+    const raster=scope?.rgbSamples ? new DataView(Uint8Array.from(
+      atob(scope.rgbSamples),char=>char.charCodeAt(0)).buffer) : null;
+    const columns=scope?.rgbWidth;
+    const usable=raster && columns>0 && raster.byteLength%(4*columns)===0;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left,top,width,bottom-top+1);
+    ctx.clip();
+    if(view==='luma'){
+      if(sdr && usable){
+        const weights=gamut==='BT.2020'?[.2627,.678,.0593]:[.2126,.7152,.0722];
+        drawRgbTrace(plot,raster,columns,-1,left,width,limit,sdr,weights);
+      }else if(!sdr && scope?.waveform){
+        drawDensity(plot,scope.waveform,width,left,limit,[212,229,233]);
+      }
+    }else if(view==='parade'){
+      const gap=8,channelWidth=(width-2*gap)/3;
+      for(let channel=0;channel<3;++channel){
+        const start=left+channel*(channelWidth+gap);
+        if(usable)drawRgbTrace(plot,raster,columns,channel,start,channelWidth,limit,sdr);
+        if(channel){
+          ctx.strokeStyle='#4b595e';
+          ctx.beginPath();
+          ctx.moveTo(start-gap/2,top);
+          ctx.lineTo(start-gap/2,bottom);
+          ctx.stroke();
+        }
+      }
+    }else if(usable){
+      ctx.globalCompositeOperation='lighter';
+      ctx.globalAlpha=.6;
+      for(let channel=0;channel<3;++channel)
+        drawRgbTrace(plot,raster,columns,channel,left,width,limit,sdr);
+    }
+    ctx.restore();
+
+    if(view==='parade'){
+      const gap=8,channelWidth=(width-2*gap)/3;
+      ctx.textAlign='center';
+      for(const [channel,letter] of ['R','G','B'].entries()){
+        ctx.fillStyle=traceColours[channel];
+        ctx.fillText(letter,left+channel*(channelWidth+gap)+channelWidth/2,bottom+13);
+      }
+    }else{
+      ctx.fillStyle=colours.text;
+      ctx.textAlign='left';ctx.fillText('0%',left,bottom+13);
+      ctx.textAlign='right';ctx.fillText('100%',right,bottom+13);
+    }
   }
 
   function drawScope() {
@@ -135,10 +208,18 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
     const {ctx,left,right,top,bottom} = plot;
     const width = right-left, height = bottom-top;
     if (mode === 'waveform') {
-      drawWaveform(plot);
+      const current=signal();
+      const sdr=current?.format==='SDR';
+      scopeUnit.textContent=sdr?'IRE':'nits';
+      scopeUnit.title=sdr?translate('SDR reference · 100 IRE at 100 nits (BT.1886)'):'';
+      histogramScale.hidden=sdr;
+      drawWaveform(plot,sdr,current?.gamut);
       return;
     }
 
+    scopeUnit.textContent='nits / %';
+    scopeUnit.title=translate('Luminance in nits · percentage of sampled pixels');
+    histogramScale.hidden=false;
     const traces = [last.input?.histogram,last.output?.histogram].map(bins=>{
       if(!bins) return [];
       const sum = bins.reduce((a,b)=>a+Number(b),0);
@@ -279,7 +360,8 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       const {frame,show}=preview();
       const requestMask=show && frame?.picture && performance.now()-maskTime>260;
       if(requestMask) maskTime=performance.now();
-      const rgb = mode==='waveform' && waveformView.value!=='luma' ? domain : null;
+      const rgb = mode==='waveform' &&
+        (waveformView.value!=='luma' || signal()?.format==='SDR') ? domain : null;
       const result=await api('videoAnalyzer',{seq:sequence,
         ...(requestMask ? {picture:frame.picture} : {}),
         ...(rgb ? {rgb} : {})});
@@ -294,7 +376,7 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
         while(points.length>360) points.shift();
       }
       if(result.input || result.output || result.history.length) last={input:result.input,output:result.output};
-      setStatus(last[domain] ? (rgb === domain && !last[domain].rgbWaveform
+      setStatus(last[domain] ? (rgb === domain && !last[domain].rgbSamples
         ? 'Waiting for RGB measurements' : '') : 'Waiting for signal measurements');
       draw();
     } catch (error) {
@@ -309,7 +391,6 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       sidebar.prepend(signalInfo,viewButtons);
       details.append(referenceButtons);
     } else {
-      details.open=false;
       stage.prepend(signalInfo);
       comparison.append(viewButtons,referenceButtons);
     }

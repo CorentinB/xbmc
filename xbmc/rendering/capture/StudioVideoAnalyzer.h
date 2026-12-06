@@ -49,7 +49,8 @@ struct AnalyzerScope
   static constexpr unsigned Levels = 80;
   std::array<unsigned, Bins> histogram{};
   std::array<uint16_t, Columns * Levels> waveform{};
-  std::optional<std::array<std::array<uint16_t, Columns * Levels>, 3>> rgbWaveform;
+  unsigned rgbWidth{};
+  std::vector<uint32_t> pqRgb;
   float peak{-1}, mean{-1};
 };
 
@@ -76,17 +77,16 @@ inline AnalyzerScope AnalyzeStudioImage(const AnalyzerImage& image)
     const unsigned bin = nits == 0 ? 0 : 1 + std::min(62u, unsigned(normalized * 63));
     ++scope.histogram[bin];
     const unsigned column = (i % image.width) * AnalyzerScope::Columns / image.width;
-    const auto cell = [column](unsigned pq) {
-      return (pq * AnalyzerScope::Levels / 1024) * AnalyzerScope::Columns + column;
-    };
-    ++scope.waveform[cell(EncodeStudioPq(nits))];
+    const unsigned level = EncodeStudioPq(nits) * AnalyzerScope::Levels / 1024;
+    ++scope.waveform[level * AnalyzerScope::Columns + column];
     if (rgbAvailable && image.pqRgb[i])
     {
-      if (!scope.rgbWaveform)
-        scope.rgbWaveform.emplace();
-      const uint32_t rgb = image.pqRgb[i] - 1u;
-      for (unsigned channel = 0; channel < 3; ++channel)
-        ++(*scope.rgbWaveform)[channel][cell((rgb >> (channel * 10)) & 1023u)];
+      if (scope.pqRgb.empty())
+      {
+        scope.rgbWidth = image.width;
+        scope.pqRgb.resize(image.pqRgb.size());
+      }
+      scope.pqRgb[i] = image.pqRgb[i];
     }
   }
   if (count)
