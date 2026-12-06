@@ -3883,16 +3883,21 @@ void CDVBridgeGLES::CollectStudioAnalyzer()
       continue;
     }
 
-    const auto decode = [&words](unsigned offset) {
+    const auto decode = [&words](unsigned bank) {
       AnalyzerImage image{PL_CB1_SCOPE_WIDTH, PL_CB1_SCOPE_HEIGHT, {}};
       image.luminance.reserve(PL_CB1_SCOPE_PIXELS);
       for (unsigned i = 0; i < PL_CB1_SCOPE_PIXELS; ++i)
-        image.luminance.push_back(words[offset+i] ? std::bit_cast<float>(words[offset+i]-1u) : -1.0f);
+      {
+        const auto encoded = words[768 + bank + i];
+        image.luminance.push_back(encoded ? std::bit_cast<float>(encoded - 1u) : -1.0f);
+      }
+      const auto rgb = words.begin() + PL_CB1_SCOPE_RGB_START + bank;
+      image.pqRgb.assign(rgb, rgb + PL_CB1_SCOPE_PIXELS);
       return image;
     };
     const auto& f = found->presented;
-    const auto source = decode(768);
-    const auto output = found->tvLed ? AnalyzerImage{} : decode(768 + PL_CB1_SCOPE_PIXELS);
+    const auto source = decode(0);
+    const auto output = found->tvLed ? AnalyzerImage{} : decode(PL_CB1_SCOPE_PIXELS);
     const auto in = AnalyzeStudioImage(source);
     const auto out = AnalyzeStudioImage(output);
     const AnalyzerKey key{f.generation,f.stream,f.selectionRevision,f.profileId,f.profileRevision};

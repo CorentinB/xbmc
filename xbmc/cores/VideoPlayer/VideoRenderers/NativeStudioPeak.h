@@ -32,6 +32,7 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
                                     KODI::RENDERING::CAPTURE::AnalyzerImage* analyzer = nullptr)
 {
   using Shaders::GLES::NativeCurveDomain;
+  using namespace KODI::RENDERING::CAPTURE;
   if (!pixels.pixels || !pixels.width || !pixels.height || signal.span <= 0 ||
       signal.domain == NativeCurveDomain::None)
     return -1.0f;
@@ -48,7 +49,11 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
     return -1.0f;
   const float black = std::round(signal.black * maxCode);
   const float white = std::round((signal.black + signal.span) * maxCode);
+  if (white <= black)
+    return -1.0f;
   std::vector<float> linear(maxCode + 1);
+  const bool hlg = signal.domain == NativeCurveDomain::Hlg2020;
+  std::vector<unsigned> pq(analyzer && !hlg ? maxCode + 1 : 0);
   for (unsigned i = 0; i <= maxCode; ++i)
   {
     const float code = std::clamp((i - black) / (white - black), 0.0f, 1.0f);
@@ -65,6 +70,9 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
     }
     else
       linear[i] = std::pow(code, 2.4f);
+    if (!pq.empty())
+      pq[i] = signal.domain == NativeCurveDomain::Pq2020 ?
+          static_cast<unsigned>(std::lround(code * 1023.0f)) : EncodeStudioPq(linear[i] * 100.0f);
   }
   const float kr = signal.wide ? 0.2627f : 0.2126f;
   const float kb = signal.wide ? 0.0593f : 0.0722f;
@@ -74,6 +82,7 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
     analyzer->width = pixels.width;
     analyzer->height = pixels.height;
     analyzer->luminance.resize(pixels.width * pixels.height);
+    analyzer->pqRgb.resize(pixels.width * pixels.height);
   }
   float peak = 0.0f;
   std::array<uint32_t, PL_CB1_DYNAMIC_BINS> bins{};
@@ -110,7 +119,18 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
             signal.domain == NativeCurveDomain::Hlg2020 ? 1000.0f * std::pow(luma, 1.2f) :
             luma * 100.0f;
         if (analyzer)
-          analyzer->luminance[(pixels.height-y-1)*pixels.width+x] = nits;
+        {
+          const size_t index = size_t(pixels.height - y - 1) * pixels.width + x;
+          analyzer->luminance[index] = nits;
+          if (hlg)
+          {
+            const float units = luma > 0.0f ? nits / luma : 0.0f;
+            analyzer->pqRgb[index] = PackStudioRgb(EncodeStudioPq(linear[r] * units),
+                EncodeStudioPq(linear[g] * units), EncodeStudioPq(linear[b] * units));
+          }
+          else
+            analyzer->pqRgb[index] = PackStudioRgb(pq[r], pq[g], pq[b]);
+        }
         if (!scene)
           continue;
         if (nits > .001f)

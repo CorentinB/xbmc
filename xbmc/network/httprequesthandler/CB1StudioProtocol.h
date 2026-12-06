@@ -76,12 +76,16 @@ inline bool DecodeRequestIdentifiers(Json& request)
   {
     if (!request.contains("seq") || !DecodeIdentifier(request["seq"]))
       return false;
-    if (request.size()==3)
-      return true;
-    if (!request.contains("picture") || !DecodeIdentifier(request["picture"]))
+    const bool rgb = request.contains("rgb");
+    const bool picture = request.contains("picture");
+    const bool freeze = request.contains("freeze");
+    if (rgb && (!request["rgb"].is_string() ||
+                (request["rgb"] != "input" && request["rgb"] != "output")))
       return false;
-    return request.size()==4 || (request.size()==5 && request.contains("freeze") &&
-                                request["freeze"].is_boolean());
+    if (picture && !DecodeIdentifier(request["picture"]))
+      return false;
+    return (!freeze || (picture && request["freeze"].is_boolean())) &&
+           request.size() == 3u + rgb + picture + freeze;
   }
   if (op=="settingsApply")
     return request.size()==6 && request.contains("id") && request["id"].is_string() &&

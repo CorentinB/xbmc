@@ -506,7 +506,7 @@ Json Catalogue(const Json& request,std::string_view op)
   list["circuits"]=std::move(circuits);list["descriptors"]=std::move(descriptors);
   return list;
 }
-Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze)
+Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, std::string_view rgb)
 {
   using namespace KODI::RENDERING::CAPTURE;
   const auto stream = DVBRIDGE::StreamTelemetry::Read();
@@ -515,7 +515,8 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze)
   const auto& f = info.output;
   const AnalyzerKey key{cache.GetVideoProcessingGeneration(),
                         f.stream,f.selectionRevision,f.toneCurveId,f.toneCurveRevision};
-  const auto page = VideoAnalyzer().Read(since, StudioVideoAnalyzer::Clock::now(), key, picture, freeze);
+  const auto page = VideoAnalyzer().Read(since, StudioVideoAnalyzer::Clock::now(), key, picture,
+                                          freeze, !rgb.empty());
   auto history = Json::array();
   for (const auto& p : page.history)
     history.push_back({{"picture",std::to_string(p.picture)},{"seconds",p.seconds},{"peak",p.measuredPeak},
@@ -524,13 +525,16 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze)
               {"stream",key.stream},{"selectionRevision",key.selection},{"id",key.curve},
               {"profileRevision",key.revision},{"history",std::move(history)},
               {"dropped",stream.dropped},{"skipped",stream.skipped}};
-  const auto scope = [](const AnalyzerScope& s) {
-    return Json{{"peak",s.peak},{"mean",s.mean},{"histogram",s.histogram},{"waveform",s.waveform}};
+  const auto scope = [&](const AnalyzerScope& s, std::string_view signal) {
+    Json data{{"peak",s.peak},{"mean",s.mean},{"histogram",s.histogram},{"waveform",s.waveform}};
+    if (s.rgbWaveform && (freeze || rgb == signal))
+      data["rgbWaveform"] = *s.rgbWaveform;
+    return data;
   };
   if (page.scope && page.scope->input)
-    result["input"] = scope(*page.scope->input);
+    result["input"] = scope(*page.scope->input,"input");
   if (page.scope && page.scope->output)
-    result["output"] = scope(*page.scope->output);
+    result["output"] = scope(*page.scope->output,"output");
   if (page.clipping)
   {
     const auto& mask = *page.clipping;
@@ -580,7 +584,7 @@ Json Dispatch(const Json& request)
   if(op=="settingsRead" || op=="settingsApply")
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioSettingsRequest(request);});
   if(op=="videoAnalyzer")return ReadVideoAnalyzer(request["seq"].get<uint64_t>(),
-      request.value("picture",uint64_t{}),request.value("freeze",false));
+      request.value("picture",uint64_t{}),request.value("freeze",false),request.value("rgb",std::string{}));
   if (op == "capture")
     return Capture(request.contains("framePeak") && request["framePeak"].is_boolean() &&
                        request["framePeak"].get<bool>(),

@@ -11,6 +11,20 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
   const graph = byId('analyzer-scope');
   const histogramScale = byId('analyzer-histogram-scale');
   const scopeDomain = byId('analyzer-domain');
+  const waveformView = byId('waveform-view');
+  const waveformLegend = byId('analyzer-waveform-legend');
+  const scopePeaks = {waveform:1000, histogram:1000};
+  const traceColours = [[255,103,109],[114,224,153],[103,153,255]];
+  const density = document.createElement('canvas');
+  density.width = 64;
+  const densityContext = density.getContext('2d');
+  const sidebar = byId('analyzer-sidebar');
+  const details = byId('analyzer-compare');
+  const stage = dock.querySelector('.onscreen-stage');
+  const comparison = dock.querySelector('.onscreen-comparison');
+  const signalInfo = byId('onscreen-info');
+  const viewButtons = comparison.querySelector('.compare');
+  const referenceButtons = comparison.querySelector('.comparison-switch');
   const timeline = byId('analyzer-history');
   const overlay = byId('analyzer-overlay');
   const maskButtons = [byId('analyzer-highlight-mask'),byId('analyzer-shadow-mask')];
@@ -25,7 +39,6 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
   let running = false, frozen = false, detached = false, pending = false;
   let mode = 'waveform', domain = 'output', last = {};
   let sequence = '0', context = '', points = [], queue = [];
-  let previousDrops = null, previousSkips = null, drops = 0, skips = 0;
   let timer = 0, animation = 0, epoch = 0, nextDraw = 0;
   const colours = {source:'#a9d7f3', output:'#79e3a0', grid:'#364044', text:'#b1bec5'};
   const nits = value => value >= 0 ? new Intl.NumberFormat(undefined,{maximumFractionDigits:value<1?2:0}).format(value) : '—';
@@ -52,28 +65,77 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
     ctx.fillStyle = colours.text; ctx.textAlign = 'right'; ctx.fillText(label,left-5,y+3);
   }
 
+  function setStatus(message) {
+    status.textContent = message ? translate(message) : '';
+    status.hidden = !message;
+  }
+
+  function pqSignal(nits) {
+    const p = (nits / 10000) ** (2610 / 16384);
+    return ((3424 / 4096 + 2413 / 128 * p) / (1 + 2392 / 128 * p)) ** (2523 / 32);
+  }
+
+  function drawDensity(plot, bins, width, left, limit, colour) {
+    const rows = bins.length / density.width;
+    if (!rows) return;
+    if (density.height !== rows) density.height = rows;
+    const image = densityContext.createImageData(density.width,rows);
+    for (let i=0; i<bins.length; ++i) {
+      if (!bins[i]) continue;
+      const j = ((rows-1-Math.floor(i/density.width))*density.width + i%density.width)*4;
+      image.data.set(colour,j);
+      image.data[j+3] = Math.min(236,Math.round(46*Math.sqrt(bins[i])));
+    }
+    densityContext.putImageData(image,0,0);
+    plot.ctx.drawImage(density,0,rows*(1-limit),density.width,rows*limit,
+                      left,plot.top,width,plot.bottom-plot.top);
+  }
+
+  function drawWaveform(plot) {
+    const {ctx,left,right,top,bottom} = plot;
+    const peak = Number(histogramScale.value);
+    const limit = pqSignal(peak);
+    const y = value => bottom - (bottom-top)*pqSignal(value)/limit;
+    grid(plot,nits(peak),top);
+    let lastY = top;
+    for (const tick of [10000,4000,2000,1000,400,200,100,20,1,.1,0]) {
+      if (tick >= peak || y(tick)-lastY<15 || (tick && bottom-y(tick)<15)) continue;
+      lastY=y(tick);
+      grid(plot,nits(tick),lastY);
+    }
+    const scope = last[domain];
+    const width = right-left;
+    ctx.fillStyle = colours.text;
+    if (waveformView.value === 'luma') {
+      if (scope?.waveform) drawDensity(plot,scope.waveform,width,left,limit,[212,229,233]);
+    } else if (scope?.rgbWaveform) {
+      if (waveformView.value === 'parade') {
+        const channelWidth = (width-12)/3;
+        for (const [channel,bins] of scope.rgbWaveform.entries()) {
+          const start = left + channel * (channelWidth+6);
+          drawDensity(plot,bins,channelWidth,start,limit,traceColours[channel]);
+          ctx.textAlign='center';
+          ctx.fillText(['R','G','B'][channel],start+channelWidth/2,bottom+13);
+        }
+        return;
+      }
+      ctx.globalCompositeOperation='lighter';
+      ctx.globalAlpha=.72;
+      scope.rgbWaveform.forEach((bins,channel)=>drawDensity(plot,bins,width,left,limit,traceColours[channel]));
+      ctx.globalCompositeOperation='source-over';
+      ctx.globalAlpha=1;
+    }
+    ctx.textAlign='left'; ctx.fillText('0%',left,bottom+13);
+    ctx.textAlign='right'; ctx.fillText('100%',right,bottom+13);
+  }
+
   function drawScope() {
     const plot = viewport(graph);
     if (!plot) return;
     const {ctx,left,right,top,bottom} = plot;
     const width = right-left, height = bottom-top;
     if (mode === 'waveform') {
-      const scope = last[domain];
-      if (!scope?.waveform) return;
-      const rowWidth = width/64, rowHeight = height/40;
-      for (const [label,unit] of [['0',0],['0.1',2/7],['10',4/7],['1,000',6/7]]) {
-        grid(plot,label,bottom-height*unit);
-      }
-      ctx.fillStyle = domain==='input' ? colours.source : colours.output;
-      for (let i=0;i<scope.waveform.length;++i) {
-        const count = scope.waveform[i];
-        if (!count) continue;
-        ctx.globalAlpha=Math.min(.94,Math.sqrt(count)*.18);
-        ctx.fillRect(left+(i%64)*rowWidth,bottom-(Math.floor(i/64)+1)*rowHeight,rowWidth+.5,rowHeight+.5);
-      }
-      ctx.globalAlpha=1;
-      ctx.fillStyle=colours.text; ctx.textAlign='left'; ctx.fillText('0%',left,bottom+13);
-      ctx.textAlign='right'; ctx.fillText('100%',right,bottom+13);
+      drawWaveform(plot);
       return;
     }
 
@@ -188,8 +250,6 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       byId('analyzer-'+key+'-peak').textContent=nits(last[key]?.peak);
       byId('analyzer-'+key+'-mean').textContent=nits(last[key]?.mean);
     }
-    byId('analyzer-drops').textContent=String(drops);
-    byId('analyzer-skips').textContent=String(skips);
     drawMask();
   }
 
@@ -209,7 +269,6 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
 
   function reset() {
     sequence='0'; context=''; points=[]; queue=[]; last={}; clipping=null;maskTime=0;
-    previousDrops=previousSkips=null; drops=skips=0;
   }
 
   async function poll() {
@@ -220,32 +279,47 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       const {frame,show}=preview();
       const requestMask=show && frame?.picture && performance.now()-maskTime>260;
       if(requestMask) maskTime=performance.now();
-      const result=await api('videoAnalyzer',requestMask ? {seq:sequence,picture:frame.picture} : {seq:sequence});
+      const rgb = mode==='waveform' && waveformView.value!=='luma' ? domain : null;
+      const result=await api('videoAnalyzer',{seq:sequence,
+        ...(requestMask ? {picture:frame.picture} : {}),
+        ...(rgb ? {rgb} : {})});
       if(token!==epoch || !running || frozen) return;
       const key=[result.generation,result.stream,result.selectionRevision,result.id,result.profileRevision].join(':');
       if(key!==context){reset();context=key;}
       sequence=result.seq;
       if(result.clipping)clipping={...result.clipping,key};
-      if(previousDrops!==null && result.dropped>=previousDrops) drops+=result.dropped-previousDrops;
-      if(previousSkips!==null && result.skipped>=previousSkips) skips+=result.skipped-previousSkips;
-      previousDrops=result.dropped;previousSkips=result.skipped;
       if(result.history.length){
         queue.push(...result.history);
         if(queue.length>24) points.push(...queue.splice(0,queue.length-6));
         while(points.length>360) points.shift();
-        last={input:result.input,output:result.output};
       }
-      status.textContent=translate(last[domain]?'Sampled picture':'Waiting for signal measurements');
+      if(result.input || result.output || result.history.length) last={input:result.input,output:result.output};
+      setStatus(last[domain] ? (rgb === domain && !last[domain].rgbWaveform
+        ? 'Waiting for RGB measurements' : '') : 'Waiting for signal measurements');
       draw();
     } catch (error) {
-      if(token===epoch) status.textContent=translate('Analysis unavailable');
+      if(token===epoch) setStatus('Analysis unavailable');
     } finally {pending=false;}
+  }
+
+  function setDocked(value) {
+    dock.classList.toggle('analyzer-docked',value);
+    sidebar.hidden=!value;
+    if(value){
+      sidebar.prepend(signalInfo,viewButtons);
+      details.append(referenceButtons);
+    } else {
+      details.open=false;
+      stage.prepend(signalInfo);
+      comparison.append(viewButtons,referenceButtons);
+    }
   }
 
   function open(value) {
     ++epoch;
     running=value;
     panel.hidden=!value;
+    setDocked(value);
     toggle.setAttribute('aria-pressed',String(value));
     clearInterval(timer);cancelAnimationFrame(animation);
     if(!value) {
@@ -253,9 +327,11 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       panel.classList.remove('detached');
       if(detached) dock.append(panel);
       detached=false;
+      byId('analyzer-detach').setAttribute('aria-pressed','false');
       return;
     }
     reset();
+    setStatus('');
     frozen=false;
     live.setAttribute('aria-pressed','true');
     freeze.setAttribute('aria-pressed','false');
@@ -271,6 +347,7 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
     detached=!detached;
     (detached?document.body:dock).append(panel);
     panel.classList.toggle('detached',detached);
+    setDocked(!detached);
     byId('analyzer-detach').setAttribute('aria-pressed',String(detached));
     byId('analyzer-detach').focus();
     draw();
@@ -285,7 +362,7 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       points=points.filter(p=>BigInt(p.picture)<=BigInt(frame.picture));
     cancelAnimationFrame(animation);
     live.setAttribute('aria-pressed','false'); freeze.setAttribute('aria-pressed','true');
-    status.textContent=translate('Frozen');
+    setStatus('Frozen');
     last={};
     if(!show || !frame?.picture) {draw();return;}
     clipping=null;
@@ -299,7 +376,7 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
       if(match.clipping)clipping={...match.clipping,key};
       draw();
     } catch (error) {
-      if(token===epoch)status.textContent=translate('Frozen · no matching measurement');
+      if(token===epoch)setStatus('Frozen · no matching measurement');
     }
   };
   live.onclick=()=>{
@@ -308,17 +385,29 @@ function connectVideoAnalyzer(api, visible, translate, preview) {
     live.setAttribute('aria-pressed','true'); freeze.setAttribute('aria-pressed','false');
     poll();animation=requestAnimationFrame(animate);
   };
-  scopeDomain.onchange=event=>{domain=event.target.value;draw();};
-  histogramScale.onchange=draw;
+  function updateScope() {
+    waveformLegend.querySelector('.luma-key').hidden=mode!=='waveform' || waveformView.value!=='luma';
+    for(const key of waveformLegend.querySelectorAll('.red-key,.green-key,.blue-key'))
+      key.hidden=mode!=='waveform' || waveformView.value==='luma';
+    for(const key of waveformLegend.querySelectorAll('.source-key,.dynamic-key'))
+      key.hidden=mode!=='histogram';
+    draw();
+    poll();
+  }
+
+  scopeDomain.onchange=event=>{domain=event.target.value;updateScope();};
+  waveformView.onchange=updateScope;
+  histogramScale.onchange=event=>{scopePeaks[mode]=event.target.value;draw();};
   byId('analyzer-scale').onchange=draw;
   for(const name of ['waveform','histogram']) {
     byId('analyzer-'+name).onclick=()=>{
       mode=name;
       scopeDomain.hidden = mode === 'histogram';
-      histogramScale.hidden = mode !== 'histogram';
+      waveformView.hidden = mode === 'histogram';
+      histogramScale.value = scopePeaks[mode];
       for(const other of ['waveform','histogram'])
         byId('analyzer-'+other).setAttribute('aria-pressed',String(other===mode));
-      draw();
+      updateScope();
     };
   }
   for(const button of maskButtons)button.onclick=()=>{

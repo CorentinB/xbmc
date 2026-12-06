@@ -26,15 +26,30 @@ struct AnalyzerImage
   // Raster order, normalized to the active picture. Negative samples are missing.
   unsigned width{}, height{};
   std::vector<float> luminance;
+  // One PQ RGB triplet per raster sample. Zero marks an absent sample.
+  std::vector<uint32_t> pqRgb{};
 };
+
+inline unsigned EncodeStudioPq(float nits)
+{
+  const float v = std::pow(std::clamp(nits, 0.0f, 10000.0f) / 10000.0f, 0.1593017578125f);
+  return static_cast<unsigned>(std::lround(1023.0f * std::pow(
+      (0.8359375f + 18.8515625f * v) / (1.0f + 18.6875f * v), 78.84375f)));
+}
+
+inline uint32_t PackStudioRgb(unsigned red, unsigned green, unsigned blue)
+{
+  return 1u + (red | (green << 10) | (blue << 20));
+}
 
 struct AnalyzerScope
 {
   static constexpr unsigned Bins = 64;
   static constexpr unsigned Columns = 64;
-  static constexpr unsigned Levels = 40;
+  static constexpr unsigned Levels = 80;
   std::array<unsigned, Bins> histogram{};
-  std::array<unsigned, Columns * Levels> waveform{};
+  std::array<uint16_t, Columns * Levels> waveform{};
+  std::optional<std::array<std::array<uint16_t, Columns * Levels>, 3>> rgbWaveform;
   float peak{-1}, mean{-1};
 };
 
@@ -46,6 +61,7 @@ inline AnalyzerScope AnalyzeStudioImage(const AnalyzerImage& image)
 
   double sum = 0;
   unsigned count = 0;
+  const bool rgbAvailable = image.pqRgb.size() == image.luminance.size();
   for (unsigned i = 0; i < image.luminance.size(); ++i)
   {
     const float nits = image.luminance[i];
@@ -60,9 +76,18 @@ inline AnalyzerScope AnalyzeStudioImage(const AnalyzerImage& image)
     const unsigned bin = nits == 0 ? 0 : 1 + std::min(62u, unsigned(normalized * 63));
     ++scope.histogram[bin];
     const unsigned column = (i % image.width) * AnalyzerScope::Columns / image.width;
-    const unsigned level = std::min(AnalyzerScope::Levels - 1,
-                                    unsigned(normalized * AnalyzerScope::Levels));
-    ++scope.waveform[level * AnalyzerScope::Columns + column];
+    const auto cell = [column](unsigned pq) {
+      return (pq * AnalyzerScope::Levels / 1024) * AnalyzerScope::Columns + column;
+    };
+    ++scope.waveform[cell(EncodeStudioPq(nits))];
+    if (rgbAvailable && image.pqRgb[i])
+    {
+      if (!scope.rgbWaveform)
+        scope.rgbWaveform.emplace();
+      const uint32_t rgb = image.pqRgb[i] - 1u;
+      for (unsigned channel = 0; channel < 3; ++channel)
+        ++(*scope.rgbWaveform)[channel][cell((rgb >> (channel * 10)) & 1023u)];
+    }
   }
   if (count)
     scope.mean = static_cast<float>(sum / count);
@@ -156,7 +181,7 @@ public:
   }
 
   Page Read(uint64_t since, Clock::time_point now, const AnalyzerKey& current,
-            uint64_t picture = 0, bool freeze = false)
+            uint64_t picture = 0, bool freeze = false, bool latestScope = false)
   {
     std::unique_lock lock(m_mutex);
     m_until.store((now + std::chrono::milliseconds(750)).time_since_epoch().count(),
@@ -184,7 +209,7 @@ public:
           break;
         }
     }
-    else if (!page.history.empty())
+    else if (latestScope || !page.history.empty())
       page.scope = m_scope;
     if (picture)
       for (const auto& [serial, mask] : m_masks)
