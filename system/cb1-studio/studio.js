@@ -2865,7 +2865,7 @@ function startStudio() {
         queuePreview();
         if((previousDynamic?.[0]<0)!==(latestDynamic?.[0]<0))renderOutput();
       }
-    }catch(e){if(current())waitCapture('Updating',e.message);}
+    }catch(e){if(current() && e.message!=='capture-busy')waitCapture('Updating',e.message);}
     finally{captureBusy=false;}
   }
   function clock(value){
@@ -3544,6 +3544,8 @@ function startStudio() {
   setInterval(()=>{if(signedIn&&canRefreshCatalogue())refreshCatalogue(true).catch(()=>{});},5000);
   setInterval(()=>{if(signedIn)refreshState();},1250);
   setInterval(()=>{if(signedIn)heartbeat();},1250);
-  setInterval(()=>{if(signedIn)capture();},800);
+  const testOnscreenFps = new URLSearchParams(location.search).get('onscreenFps');
+  const captureInterval = ['1', '10', '24'].includes(testOnscreenFps) ? 1000 / Number(testOnscreenFps) : 800;
+  setInterval(()=>{if(signedIn)capture();},captureInterval);
   setInterval(()=>{if(signedIn&&page==='logs')loadLog();else if(signedIn&&page==='playback-settings')loadPlaybackSettings();},2000);
 }

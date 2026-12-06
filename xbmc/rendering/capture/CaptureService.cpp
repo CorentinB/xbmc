@@ -68,7 +68,7 @@ StudioCaptureStatus CCaptureService::CaptureStudio(CaptureResult& sdr, bool fram
   if (!lock || std::chrono::steady_clock::now() < m_studioNext)
     return StudioCaptureStatus::BUSY;
 
-  m_studioNext = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+  m_studioNext = std::chrono::steady_clock::now() + std::chrono::milliseconds(41);
   CaptureSpec spec{CaptureContent::COMPOSITE, CaptureCadence::ONESHOT, StudioCaptureWidth, StudioCaptureHeight,
                    CaptureFormat::NATIVE, true, framePeak};
   auto handle = Submit(spec);
