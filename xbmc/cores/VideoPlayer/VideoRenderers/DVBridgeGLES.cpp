@@ -4597,10 +4597,12 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
       auto& cpu = *m_playerLedCpu;
       if (const auto slot = cpu.Reserve())
       {
+        const auto* gui = m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr;
         if (dvbridge_render_player_led_host_curve(m_renderer, &policy, &source, metadata.Data(),
               metadata.Size(), pts, elPts, cpu.scratch, cpu.slots[*slot].host,
-              &m_playerLedPlan, cpu.slots[*slot].activeRows, curve) == CB1_MASTER_READY)
+              &m_playerLedPlan, cpu.slots[*slot].activeRows, gui, curve) == CB1_MASTER_READY)
         {
+          m_guiComposed = gui != nullptr;
           cpu.prepared = slot;
           return true;
         }

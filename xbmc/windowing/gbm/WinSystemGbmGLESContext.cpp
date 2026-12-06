@@ -5544,10 +5544,14 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
                 (guiAvailable && GetGUIElementCount() > m_dvSubtitleDraws)
           : overlayVisible;
   m_dvBridge->SetOverlayVisibility(overlayVisible, requiresFullRaster);
+  // A subtitle-only draw can stay in the packed carrier across cue changes.
+  const bool playerLedSubtitles = m_dvBridge->PlayerLed() && enhancement && subtitlesOnly &&
+      !m_dvOverlayRequiresFullRaster;
   // Prime the subtitle shader once; empty frames retain the lean native shader.
   // Captures and PQ subtitles still use the separate composition pass.
-  const bool playerLedGui = m_dvBridge->PlayerLed() && !capturing && fullGUI &&
-      !m_dvOverlays && !m_dvPQSubtitleDraws && GetOutputBitDepth() == 8 &&
+  const bool playerLedGui = m_dvBridge->PlayerLed() && !capturing &&
+      (playerLedSubtitles || (fullGUI && !m_dvOverlays && !m_dvPQSubtitleDraws)) &&
+      GetOutputBitDepth() == 8 &&
       GetGfxContext().GetStereoMode() == RenderStereoMode::OFF &&
       (!capture || capture->TakeActive(KODI::RENDERING::CAPTURE::CaptureContent::VIDEO).empty());
   const bool nativeOverlay = !m_hdrConversion &&
@@ -5558,8 +5562,8 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
       nativeOverlay ? (pqSubtitles ? m_dvPQSubtitleFbo.Texture() : m_guiFbo.Texture()) : 0,
       nativeOverlay ? m_compositeShader->GetDegammaTexture() : 0,
       nativeOverlay ? m_compositeShader->GetTransferTexture() : 0,
-      fullGUI && !enhancedSubtitles ? CRect(0,0,m_nWidth,m_nHeight) : m_dvSubtitleBounds,
-      fullGUI && !enhancedSubtitles ? m_dvGUIContentGeneration : m_dvSubtitleContent,
+      fullGUI && !enhancedSubtitles && !playerLedSubtitles ? CRect(0,0,m_nWidth,m_nHeight) : m_dvSubtitleBounds,
+      fullGUI && !enhancedSubtitles && !playerLedSubtitles ? m_dvGUIContentGeneration : m_dvSubtitleContent,
       pqSubtitles, true);
   if (std::getenv("CB1_PRESENTATION_AUDIT"))
   {
@@ -5745,7 +5749,7 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   }
   const bool allowAsync = CB1AsyncAvailable() && !capturing;
   m_dvBridge->EnablePlayerLedCpu(m_dvBridge->PlayerLed() && GetOutputBitDepth() == 8 &&
-      allowAsync && overlayFree &&
+      allowAsync && (overlayFree || (playerLedSubtitles && nativeSubtitles)) &&
       enhancement && player && player->GetPlaySpeed() == 1 && m_GBM ?
       m_GBM->GetDevice().Get() : nullptr, studioCapture && !capturing);
 #ifdef CB1_HAS_HDR10_AI
