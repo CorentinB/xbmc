@@ -56,6 +56,7 @@ inline OutputSelection SelectPlayerLedOutput(const OutputPreferences& preference
     result.policy.expert_black_nits = display.black;
     result.policy.lldv_edid_generation = caps.lldvEdidGeneration;
     result.policy.lldv_edid_version = display.sink.version;
+    result.policy.lldv_trim_gamut = dvbridge_lldv_trim_gamut(display.reported.data());
     std::copy(display.primaries.begin(), display.primaries.end(), result.policy.lldv_primaries);
     result.lldvEdidGeneration = caps.lldvEdidGeneration;
     result.lldvRgbScanoutBits = caps.lldvRgbScanoutBits;
