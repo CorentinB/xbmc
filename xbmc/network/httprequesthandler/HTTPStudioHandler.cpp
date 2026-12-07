@@ -57,6 +57,7 @@
 #endif
 namespace
 {
+using CB1::Studio::AnalyzerRgb;
 using CB1::Studio::Json;
 std::atomic<uint64_t> studioAccessEpoch{1};
 bool ValidLocale(std::string_view locale)
@@ -533,7 +534,7 @@ Json Catalogue(const Json& request,std::string_view op)
   list["circuits"]=std::move(circuits);list["descriptors"]=std::move(descriptors);
   return list;
 }
-Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, std::string_view rgb)
+Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, AnalyzerRgb rgb)
 {
   using namespace KODI::RENDERING::CAPTURE;
   const auto stream = DVBRIDGE::StreamTelemetry::Read();
@@ -543,7 +544,7 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, std::strin
   const AnalyzerKey key{cache.GetVideoProcessingGeneration(),
                         f.stream,f.selectionRevision,f.toneCurveId,f.toneCurveRevision};
   const auto page = VideoAnalyzer().Read(since, StudioVideoAnalyzer::Clock::now(), key, picture,
-                                          freeze, !rgb.empty());
+                                          freeze, rgb != AnalyzerRgb::None);
   auto history = Json::array();
   for (const auto& p : page.history)
     history.push_back({{"picture",std::to_string(p.picture)},{"seconds",p.seconds},{"peak",p.measuredPeak},
@@ -552,9 +553,9 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, std::strin
               {"stream",key.stream},{"selectionRevision",key.selection},{"id",key.curve},
               {"profileRevision",key.revision},{"history",std::move(history)},
               {"dropped",stream.dropped},{"skipped",stream.skipped}};
-  const auto scope = [&](const AnalyzerScope& s, std::string_view signal) {
+  const auto scope = [&](const AnalyzerScope& s, AnalyzerRgb signal) {
     Json data{{"peak",s.peak},{"mean",s.mean},{"histogram",s.histogram},{"waveform",s.waveform}};
-    if (!s.pqRgb.empty() && (freeze || rgb == "both" || rgb == signal))
+    if (!s.pqRgb.empty() && (freeze || rgb == AnalyzerRgb::Both || rgb == signal))
     {
       // Packed PQ triplets in raster order as little-endian uint32 values.
       std::string bytes(s.pqRgb.size() * sizeof(uint32_t), '\0');
@@ -572,10 +573,10 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, std::strin
     return data;
   };
   if (page.scope && page.scope->input)
-    result["input"] = scope(*page.scope->input,"input");
+    result["input"] = scope(*page.scope->input,AnalyzerRgb::Input);
   if (page.scope && page.scope->output)
   {
-    result["output"] = scope(*page.scope->output,"output");
+    result["output"] = scope(*page.scope->output,AnalyzerRgb::Output);
     const float limit = page.scope->outputLimit;
     if (std::isfinite(limit) && limit > 0)
       result["output"]["limit"] = limit;
@@ -629,7 +630,7 @@ Json Dispatch(const Json& request)
   if(op=="settingsRead" || op=="settingsApply")
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioSettingsRequest(request);});
   if(op=="videoAnalyzer")return ReadVideoAnalyzer(request["seq"].get<uint64_t>(),
-      request.value("picture",uint64_t{}),request.value("freeze",false),request.value("rgb",std::string{}));
+      request.value("picture",uint64_t{}),request.value("freeze",false),CB1::Studio::RequestedAnalyzerRgb(request));
   if (op == "capture")
     return Capture(request.contains("framePeak") && request["framePeak"].is_boolean() &&
                        request["framePeak"].get<bool>(),

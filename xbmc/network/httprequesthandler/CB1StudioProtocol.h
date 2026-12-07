@@ -66,6 +66,22 @@ inline bool DecodeIdentifiers(Json& object)
   }
   return true;
 }
+enum class AnalyzerRgb { None, Input, Output, Both, Invalid };
+
+inline AnalyzerRgb RequestedAnalyzerRgb(const Json& request)
+{
+  const auto bank = request.find("rgb");
+  if (bank == request.end())
+    return AnalyzerRgb::None;
+  if (*bank == "input")
+    return AnalyzerRgb::Input;
+  if (*bank == "output")
+    return AnalyzerRgb::Output;
+  if (*bank == "both")
+    return AnalyzerRgb::Both;
+  return AnalyzerRgb::Invalid;
+}
+
 inline bool DecodeRequestIdentifiers(Json& request)
 {
   // These operations use a bounded symbolic setting identifier, never a
@@ -79,8 +95,7 @@ inline bool DecodeRequestIdentifiers(Json& request)
     const bool rgb = request.contains("rgb");
     const bool picture = request.contains("picture");
     const bool freeze = request.contains("freeze");
-    if (rgb && (!request["rgb"].is_string() ||
-                (request["rgb"] != "input" && request["rgb"] != "output")))
+    if (RequestedAnalyzerRgb(request) == AnalyzerRgb::Invalid)
       return false;
     if (picture && !DecodeIdentifier(request["picture"]))
       return false;
