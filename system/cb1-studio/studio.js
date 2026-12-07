@@ -119,6 +119,10 @@ function presentedContextMatches(f,r) {
     equalId(f.id,r.effectiveId??r.profileId) && equalId(f.profileRevision,r.effectiveProfileRevision??r.profileRevision) &&
     (r.stream==null||equalId(f.stream,r.stream));
 }
+function onscreenCaptureInterval(testFps,gpuPreview){
+  if(['1','10','12','24'].includes(testFps))return 1000/Number(testFps);
+  return gpuPreview ? 500 : 800;
+}
 function captureMatches(f,r) {
   return Boolean(f?.picture && String(f.picture)!=='0' && presentedContextMatches(f,r));
 }
@@ -359,7 +363,7 @@ function releaseNotesHtml(notes, buildId) {
   return html;
 }
 
-if(typeof module==='object')module.exports={releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -3617,7 +3621,11 @@ function startStudio() {
   const testOptions = new URLSearchParams(location.search);
   const testOnscreenFps = testOptions.get('onscreenFps');
   const testPreviewPipeline = testOptions.get('previewPipeline')==='1';
-  const captureInterval = ['1', '10', '12', '24'].includes(testOnscreenFps) ? 1000 / Number(testOnscreenFps) : 800;
-  setInterval(()=>{if(signedIn)capture();},captureInterval);
+  function pollOnscreen(){
+    if(signedIn)capture();
+    const gpuPreview=captureFrame?.gpuPreview&&captureMatches(captureFrame,expectedFrame());
+    setTimeout(pollOnscreen,onscreenCaptureInterval(testOnscreenFps,gpuPreview));
+  }
+  setTimeout(pollOnscreen,onscreenCaptureInterval(testOnscreenFps));
   setInterval(()=>{if(signedIn&&page==='logs')loadLog();else if(signedIn&&settingsPage())loadPlaybackSettings();},2000);
 }
