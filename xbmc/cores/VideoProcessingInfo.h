@@ -66,7 +66,7 @@ struct VideoProcessingInfo
   } transaction;
   struct PlayerLed
   {
-    enum TrimGroup : unsigned { SOP = 1, Colour = 2, Mid = 4, Clip = 8 };
+    enum TrimGroup : unsigned { SOP = 1, Colour = 2, Mid = 4, Clip = 8, Detail = 16 };
     std::array<unsigned, 2> scenePQ{}; // effective max/avg after L3
     unsigned trimGroups{};
     bool cm4Appended{};

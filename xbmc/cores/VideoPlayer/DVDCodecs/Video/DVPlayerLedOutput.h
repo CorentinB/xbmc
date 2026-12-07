@@ -42,6 +42,9 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
   unsigned groups = 0;
   if (family == l8)
   {
+    constexpr unsigned toneDetail = 1u << 5;
+    if (plan.l8_coverage.applied & toneDetail)
+      groups |= Trims::Detail;
     dvbridge_cm4_coefficients cm4{};
     if (dvbridge_creative_cm4_coefficients(&cm4, &plan))
     {

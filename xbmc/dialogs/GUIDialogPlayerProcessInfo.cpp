@@ -39,6 +39,7 @@
 #include "windowing/WinSystem.h"
 #include "windowing/GraphicContext.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <iterator>
 #include <vector>
@@ -281,6 +282,12 @@ std::string LldvTrimText(unsigned levels, unsigned groups)
   if (groups & Trims::Colour) text += " · " + Text(41617);
   if (groups & Trims::Mid) text += " · " + Text(41682);
   if (groups & Trims::Clip) text += " · " + Text(41615);
+  if (groups & Trims::Detail)
+  {
+    text += " · Tone Detail";
+    if (!InfoValueFits(text))
+      return "L8 · Tone Detail +" + std::to_string(std::popcount(groups & ~Trims::Detail));
+  }
   return text;
 }
 
