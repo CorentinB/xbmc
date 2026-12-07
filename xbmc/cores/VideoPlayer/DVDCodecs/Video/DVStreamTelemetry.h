@@ -65,7 +65,7 @@ struct StreamSnapshot
     uint32_t sampleCount{};
     OutputReason reason{OutputReason::None};
     unsigned minimumLinkBits{};
-    bool creativeKnown{};
+    bool creativeKnown{}, creativeL2BypassedByProfile{};
     uint32_t creativeApplied{}, creativeEdited{};
     int creativeStatus{}, creativeReason{};
     bool iptTransport{};

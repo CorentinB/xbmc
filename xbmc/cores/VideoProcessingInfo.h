@@ -97,7 +97,7 @@ struct VideoProcessingInfo
     bool fallback{}, authoredLegacy{};
     VideoProcessingReason reason{VideoProcessingReason::None};
     unsigned minimumLinkBits{};
-    bool creativeKnown{};
+    bool creativeKnown{}, creativeL2BypassedByProfile{};
     uint32_t creativeApplied{}, creativeEdited{};
     int creativeStatus{}, creativeReason{};
     bool iptTransport{};

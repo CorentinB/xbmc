@@ -29101,3 +29101,8 @@ msgstr ""
 msgctxt "#43848"
 msgid "HLG to Dolby Vision LLDV"
 msgstr ""
+
+#. CB1 player information display value
+msgctxt "#43849"
+msgid "L2 skipped by profile"
+msgstr ""

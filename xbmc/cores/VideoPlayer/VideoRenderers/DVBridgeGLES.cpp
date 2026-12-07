@@ -5228,6 +5228,7 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission)
     {
       output.creativeKnown=true; output.creativeApplied=snapshot.creative.applied_levels;
       output.creativeStatus=snapshot.creative.status; output.creativeReason=snapshot.creative.reason;
+      output.creativeL2BypassedByProfile=snapshot.l2_bypassed_by_profile;
     }
   }
   DVBRIDGE::StreamTelemetry::NativePresented(m_pendingSourceInfo,m_pendingMetadata,output);

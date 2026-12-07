@@ -634,7 +634,7 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
          data.output.creativeStatus==static_cast<int>(VideoCreativeStatus::Neutral) ?
             Text(41735) :
          hdr10 ? (data.output.creativeApplied & ((1u<<2)|(1u<<8)) ?
-            Text(41736) : Text(41737)) :
+            Text(41736) : data.output.creativeL2BypassedByProfile ? Text(43849) : Text(41737)) :
           data.output.creativeApplied ? Text(41738) :
           data.output.creativeEdited ? Text(41739) : Text(41740)) :
         data.output.authoredLegacy || hdr10 ? Text(41741) : Text(41742)) : "");

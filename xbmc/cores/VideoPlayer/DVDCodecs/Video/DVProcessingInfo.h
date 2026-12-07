@@ -30,6 +30,7 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   accepted.creativeKnown=output.creativeKnown; accepted.creativeApplied=output.creativeApplied;
   accepted.creativeEdited=output.creativeEdited; accepted.creativeStatus=output.creativeStatus;
   accepted.creativeReason=output.creativeReason;
+  accepted.creativeL2BypassedByProfile=output.creativeL2BypassedByProfile;
   accepted.iptTransport=output.iptTransport;
   accepted.felUpscaling=output.felUpscaling;
   accepted.lldv=output.lldv;
