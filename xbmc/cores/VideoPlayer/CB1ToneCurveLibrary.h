@@ -354,7 +354,6 @@ inline pl_cb1_hdr_mapping StandardConversionBase(const Curve& curve)
   switch (curve.advanced->baseCurve)
   {
     case BaseCurve::Bt2408: return {0, 203, 0, {}, PL_CB1_BASE_BT2408};
-    case BaseCurve::Bt2446A: return {0, 100, 0, {}, PL_CB1_BASE_BT2446A};
     case BaseCurve::Bt2446AInverse: return {0, 1000, 0, {}, PL_CB1_BASE_BT2446A_INVERSE};
     default: return {};
   }
@@ -386,7 +385,7 @@ inline bool HasPeakExpansion(const Curve& curve)
 
 inline bool HasHdrPeakCompressor(const Curve& curve)
 {
-  return (curve.route == Route::HdrToHdr10 || curve.route == Route::SdrToSdr) && HasConversionPreset(curve) &&
+  return HasConversionPreset(curve) && curve.route != Route::SdrToHdr10 &&
       curve.advanced->baseCurve == BaseCurve::HdrCompressor;
 }
 
@@ -413,7 +412,7 @@ inline bool SupportsSt2094Base(CurveCircuit circuit)
 
 inline bool UsesNativeBaseMapping(const Curve& curve)
 {
-  return HasPeakExpansion(curve) || HasHdrPeakCompressor(curve) ||
+  return HasPeakExpansion(curve) || (HasHdrPeakCompressor(curve) && curve.route != Route::HdrToSdr) ||
       ((HasDynamicCompression(curve) || HasSt2094Base(curve)) && curve.route != Route::HdrToSdr);
 }
 
@@ -438,6 +437,20 @@ inline pl_cb1_hdr_mapping HdrBase(const Curve& curve, float target, float source
   if (HasSt2094Base(curve))
     return {curve.route == Route::SdrToSdr ? 100.0f : source > 0 ? source : 1000.0f,
             target, 0, {}, PL_CB1_BASE_ST2094_10};
+  if (curve.route == Route::HdrToSdr && HasConversionPreset(curve))
+  {
+    switch (curve.advanced->baseCurve)
+    {
+      case BaseCurve::Bt2446A:
+        return {source > 0 ? source : 1000.0f, target, 0, {}, PL_CB1_BASE_BT2446A};
+      case BaseCurve::SdrReference:
+      case BaseCurve::SdrBrightRoom:
+      case BaseCurve::HdrToSdr:
+        return {source > 0 ? source : 1000.0f, target, 0, {}, PL_CB1_BASE_SDR_REFERENCE};
+      default:
+        break;
+    }
+  }
   if (HasDynamicCompression(curve))
   {
     const auto& a = *curve.advanced;
@@ -457,7 +470,8 @@ inline pl_cb1_hdr_mapping HdrBase(const Curve& curve, float target, float source
     return {source, target, curve.advanced->expansionStartNits, {}, PL_CB1_BASE_HDR};
   }
   if (HasHdrPeakCompressor(curve))
-    return {0, target, 0, curve.advanced->compressor, PL_CB1_BASE_HDR};
+    return {curve.route == Route::SdrToSdr ? 0 : source > 0 ? source : 1000.0f, target, 0,
+            curve.advanced->compressor, PL_CB1_BASE_HDR};
   return {};
 }
 
@@ -465,8 +479,9 @@ inline float ConversionOutputPeak(const Curve& curve, float circuitPeak)
 {
   if (!HasConversionPreset(curve) || UsesNativeBaseMapping(curve))
     return circuitPeak;
-  if (const float fixed = FixedBasePeak(curve.advanced->baseCurve))
-    return fixed;
+  if (curve.route == Route::SdrToHdr10)
+    if (const float fixed = FixedBasePeak(curve.advanced->baseCurve))
+      return fixed;
   return curve.advanced->autoPeak ? circuitPeak : curve.targetNits;
 }
 
@@ -592,8 +607,9 @@ inline bool ValidAdvanced(const Curve& curve)
          bounded(a.dynamicStrength, 0, 1)) ||
         (a.baseCurve == BaseCurve::ConversionIdentity && a.conversionPreset && !a.autoPeak &&
          (curve.route == Route::SdrToHdr10 || curve.route == Route::HdrToSdr)) ||
-        (fixed && a.conversionPreset && !a.autoPeak && curve.targetNits == fixed &&
-         (sdrFixed ? curve.route == Route::HdrToSdr : curve.route == Route::SdrToHdr10)) ||
+        (fixed && a.conversionPreset && !a.autoPeak &&
+         (sdrFixed ? curve.route == Route::HdrToSdr :
+                     curve.route == Route::SdrToHdr10 && curve.targetNits == fixed)) ||
         (a.baseCurve == BaseCurve::HdrToSdr && curve.route == Route::HdrToSdr) ||
         (a.baseCurve == BaseCurve::SdrToHdr && curve.route == Route::SdrToHdr10) ||
         (a.baseCurve == BaseCurve::HdrCompressor && a.conversionPreset &&

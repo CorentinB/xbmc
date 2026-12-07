@@ -2629,7 +2629,9 @@ nlohmann::json CDVPlaybackModes::StudioTargetState()
   auto& cache = CServiceBroker::GetDataCacheCore();
   const auto video = cache.GetVideoProcessingInfo();
   const auto generation = cache.GetVideoProcessingGeneration();
-  const auto circuit = VisibleCurve(ActiveCurveCircuit(SourceType(),*prefs));
+  const auto sourceType = SourceType();
+  const bool hlg = sourceType == StreamHdrType::HDR_TYPE_HLG;
+  const auto circuit = VisibleCurve(ActiveCurveCircuit(sourceType,*prefs));
   if (!circuit || !generation || video.informationGeneration != generation ||
       !video.output.stream || !video.output.picture || !video.output.revision ||
       video.output.selectionRevision != prefs->revision || !CircuitPresented(*circuit,video))
@@ -2652,8 +2654,8 @@ nlohmann::json CDVPlaybackModes::StudioTargetState()
       {"sourcePeak",mastering ? Json(video.sourceMax) : light ? Json(video.sourceCLL) : Json()},
       {"sourcePeakKind",mastering ? "mastering" : light ? "content-light" : "unknown"},
       {"fixedSourcePeak",route == Route::SdrToSdr ? 100.0f :
-          *circuit == CurveCircuit::HlgToSdr ? 1000.0f : prefs->fixedTonePeak.nits},
-      {"fixedSourcePeakKind",route == Route::SdrToSdr ? "sdr" : *circuit == CurveCircuit::HlgToSdr ? "hlg" :
+          hlg ? 1000.0f : prefs->fixedTonePeak.nits},
+      {"fixedSourcePeakKind",route == Route::SdrToSdr ? "sdr" : hlg ? "hlg" :
           prefs->fixedTonePeak.source == DVBRIDGE::FixedTonePeak::Source::ContentLight ? "content-light" :
           prefs->fixedTonePeak.source == DVBRIDGE::FixedTonePeak::Source::Mastering ? "mastering" : "fallback"},
       {"lldvTarget",token[0] ? Json(token) : Json()}};

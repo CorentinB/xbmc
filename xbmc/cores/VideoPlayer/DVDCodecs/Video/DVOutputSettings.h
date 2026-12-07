@@ -68,17 +68,17 @@ using CurveChoices = std::array<uint64_t, CURVE_CIRCUIT_COUNT>;
 struct FixedTonePeak
 {
   enum class Source { Fallback, ContentLight, Mastering };
-  float nits{1000};
+  float nits{10000};
   Source source{Source::Fallback};
   bool operator==(const FixedTonePeak&) const = default;
 };
 
 inline FixedTonePeak ResolveFixedTonePeak(double maxCLL, double mastering)
 {
-  if (maxCLL > 0 && maxCLL <= 10000)
-    return {static_cast<float>(maxCLL), FixedTonePeak::Source::ContentLight};
   if (mastering >= 1 && mastering <= 10000)
     return {static_cast<float>(mastering), FixedTonePeak::Source::Mastering};
+  if (maxCLL > 0 && maxCLL <= 10000)
+    return {static_cast<float>(maxCLL), FixedTonePeak::Source::ContentLight};
   return {};
 }
 
@@ -285,7 +285,6 @@ struct OutputSelectors
   bool authoredAdaptive{}, generatedAdaptive{};
   bool& AdaptiveFor(bool authored) { return authored ? authoredAdaptive : generatedAdaptive; }
   CurveChoices curveChoices{};
-  FixedTonePeak fixedTonePeak{};
   OutputMode output{OutputMode::Standard};
   OutputTransport transport{OutputTransport::Auto};
   int requestedTransport{};
@@ -307,12 +306,14 @@ struct OutputSelectors
     preferences.hlgSource=hlgSource;
     preferences.sdrSource=sdrSource;
     preferences.curveChoices=curveChoices;
-    preferences.fixedTonePeak=fixedTonePeak;
     preferences.lldvFormat=lldvFormat;
   }
 };
 inline std::optional<OutputSelectors> activeOutputSelectors;
-inline std::atomic_bool fixedTonePeakPending{false};
+// File metadata survives rollback of trial output selections.
+inline FixedTonePeak playbackTonePeak{};
+inline std::atomic_uint fixedTonePeakFrames{0};
+inline FixedTonePeak provisionalTonePeak{};
 // Latest frame preference revision, protected with its selectors.
 inline uint64_t frameOutputRevision{};
 inline uint64_t generatedCurvePresentedRevision{};
@@ -1054,6 +1055,7 @@ inline OutputPreferences FrameOutputSettings(bool hdr10Plus = false, bool hlg = 
   auto next = ReadOutputTuning();
   // Only selectors belong to the file. Calibration and tuning stay live.
   (activeOutputSelectors ? *activeOutputSelectors : ReadDefaultOutputSelectors()).Apply(next);
+  if (activeOutputSelectors) next.fixedTonePeak = playbackTonePeak;
   next.processingTweaks=ProcessingTweaksEnabled();
   if (!next.processingTweaks) next.curveChoices.fill(0);
   next.revision = previous.revision;
@@ -1158,10 +1160,13 @@ inline void SelectOutputSettings(bool nativeDV = true,
     if (retryStartup && activeOutputSelectors)
     {
       defaults.requestedTransport = activeOutputSelectors->requestedTransport;
-      defaults.fixedTonePeak = activeOutputSelectors->fixedTonePeak;
     }
     else
-      fixedTonePeakPending.store(true, std::memory_order_relaxed);
+    {
+      playbackTonePeak = provisionalTonePeak = {};
+      // Allow the decoder to expose static metadata after the first queued picture.
+      fixedTonePeakFrames.store(16, std::memory_order_relaxed);
+    }
     ResolveStartupTransport(defaults, edid);
     // Snapshot transport availability for the file before opening the decoder.
     switch (defaults.output)
@@ -1195,8 +1200,22 @@ inline void SelectOutputSettings(bool nativeDV = true,
 inline void CaptureFixedTonePeak(double maxCLL, double mastering)
 {
   std::lock_guard lock(OutputSettingsMutex());
-  if (activeOutputSelectors && fixedTonePeakPending.exchange(false, std::memory_order_relaxed))
-    activeOutputSelectors->fixedTonePeak = ResolveFixedTonePeak(maxCLL, mastering);
+  const unsigned remaining = fixedTonePeakFrames.load(std::memory_order_relaxed);
+  if (!activeOutputSelectors || !remaining)
+    return;
+  const auto peak = ResolveFixedTonePeak(maxCLL, mastering);
+  if (peak.source == FixedTonePeak::Source::Mastering)
+  {
+    playbackTonePeak = peak;
+    fixedTonePeakFrames.store(0, std::memory_order_relaxed);
+    return;
+  }
+  if (peak.source == FixedTonePeak::Source::ContentLight &&
+      provisionalTonePeak.source == FixedTonePeak::Source::Fallback)
+    provisionalTonePeak = peak;
+  if (remaining == 1)
+    playbackTonePeak = provisionalTonePeak;
+  fixedTonePeakFrames.store(remaining - 1, std::memory_order_relaxed);
 }
 
 // Only initial stream admission may seed rules; manual selections use the normal transaction.

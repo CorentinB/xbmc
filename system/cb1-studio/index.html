@@ -98,8 +98,13 @@
           </div>
           <svg id="curve-graph" viewBox="0 0 620 360" role="img" aria-label="Input and output luminance in nits"></svg>
           <div class="graph-controls graph-zoom">
-            <label class="compact">Input zoom <select id="graph-input-zoom" aria-label="Input zoom"></select></label>
-            <label class="compact">Output zoom <select id="graph-output-zoom" aria-label="Output zoom"></select></label>
+            <label class="input-peak-name" for="graph-input-zoom">Input peak</label>
+            <div class="segmented input-peak-mode" role="group" aria-label="Input peak mode">
+              <button id="input-peak-auto" type="button" aria-pressed="true">Auto</button>
+              <button id="input-peak-manual" type="button" aria-pressed="false">Manual</button>
+            </div>
+            <select id="graph-input-zoom" aria-label="Input peak in nits" aria-describedby="input-peak-metadata" disabled></select>
+            <span id="input-peak-metadata" class="input-peak-metadata"></span>
             <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
           </div>
         </section>
@@ -119,8 +124,8 @@
                 <button id="base-fields-toggle" type="button" aria-controls="base-fields" aria-expanded="false" aria-label="Adjust base mapping" hidden>Adjust</button>
                 <div class="recipe-fields" id="base-fields">
                   <div class="output-peak-fields">
-                    <label class="compact" for="output-peak-nits">Target peak</label>
-                    <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Target peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
+                    <label class="compact" for="output-peak-nits">Output peak</label>
+                    <div class="recipe-adjust"><span class="recipe-value"><input type="number" id="output-peak-nits" min="20" max="10000" step="any" aria-label="Output peak in nits" aria-describedby="output-peak-source output-peak-status"><span>nits</span></span></div>
                     <span id="output-peak-source" class="muted"></span>
                   </div>
                   <div id="compressor-controls" class="compressor-fields" hidden></div>

@@ -18,7 +18,7 @@ const profileBases = [
   [['bt2408','BT.2408 Direct Mapping',203],['sdr-soft-expansion','CB1 Soft Expansion',600],
     ['bt2446-a-inverse','BT.2446 A Inverse',1000],['sdr-extended-expansion','CB1 Extended Expansion',1000],
     ['sdr-to-hdr','CB1 Custom Expansion'],[conversionIdentity,'None']],
-  [['bt2446-a','BT.2446 A',100,2.4],['sdr-reference','CB1 SDR Reference',100,2.4],
+  [['bt2446-a','BT.2446 A (Adapted)',100,2.4],['sdr-reference','CB1 SDR Reference',100,2.4],
     ['sdr-bright-room','CB1 SDR Bright Room',200,2.2],['hdr-to-sdr','CB1 Custom SDR'],
     [conversionIdentity,'None'],fixedCompression,...dynamicBases],
   [none,[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases]
@@ -41,6 +41,7 @@ const filtersUseSource = p => p?.advanced?.baseCurve===conversionIdentity&&p.adv
 const sdrExpansionSourcePeak = 122.976959;
 const sourceFilterDomain = (route,peak) => route===1?Math.max(sdrExpansionSourcePeak,peak):10000;
 const expansionStartDefault = 250;
+const simulatedSourcePeak = 1000;
 function canAttachLive(start,current) {
   return current.page==='editor' && !current.hidden && equalId(start.id,current.id) && start.circuit===current.circuit;
 }
@@ -494,7 +495,8 @@ function startStudio() {
   let row=null,draft=null,baseline=null,dirty=false,draftVersion=0,intentVersion=0,previewVersion=0,editCircuit='',dynamic=null;
   const pendingPresets={};
   let selectedSlot=0,references=[null,null],referenceEpoch=[0,0],referenceErrors=['',''];
-  let toneBusy=false,toneFeedback='',expansionFeedback='',baseOptions=[],fitProfileGraph=false;
+  let toneBusy=false,toneFeedback='',expansionFeedback='',baseOptions=[];
+  let manualInputPeak=simulatedSourcePeak,inputPeakManual=false;
   let previewRetryAt=0,previewRetried=false,previewContext=null;
   let live=null,liveBusy=false,receiptWait=null,liveTimer=0,previewTimer=0,previewBusy=false,previewAgain=false,previewPoints=[],previewMarkers={};
   let circuitChoices=null,circuitReading=false,circuitSwitching=false,circuitReconciling=false,circuitFeedback='';
@@ -746,9 +748,8 @@ function startStudio() {
     const active=state.player?.playing?circuit(state.playback?.circuit):null;
     editCircuit=active?.route===draft.route?active.key:'';
     dynamic=null;tab='tone';setFrameFit(true);previewPoints=[];previewMarkers={};previewContext=null;
-    baseOptions=[];toneFeedback='';expansionFeedback='';fitProfileGraph=hasTonal();
-    graphToggles.fill(true);nearBlackPrevious=null;graphView='source';graphZoom={};
-    setGraphZoom(graphDefaultZoom(null,'source'));
+    baseOptions=[];toneFeedback='';expansionFeedback='';
+    graphToggles.fill(true);nearBlack=false;graphView='source';
     transitionUnits.shadow=draft.advanced?.shadowRelative?'percent':'nits';
     transitionUnits.highlight=draft.advanced?.highlightRelative?'percent':'nits';showPage('editor');
     renderComparisonOptions();renderEditor();await updateCaps();queuePreview();updatePlayer();refreshCircuits();
@@ -768,7 +769,7 @@ function startStudio() {
     $('profile-name').textContent=draft.name;
     all('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));
     $('graph-panel').hidden=tab!=='tone';$('tone-controls').hidden=tab!=='tone';$('tweak-panel').hidden=tab==='tone';
-    renderOutput();renderQuick();renderTweaks();renderLive();renderGraph();
+    renderInputPeak();renderOutput();renderQuick();renderTweaks();renderLive();renderGraph();
   }
   document.querySelector('.tabs').addEventListener('click',e=>{
     const next=e.target.closest('[data-tab]')?.dataset.tab;
@@ -785,6 +786,24 @@ function startStudio() {
     if(usesNativeBase(profile)||filtersUseSource(profile))return circuit(key)?.route===profile.route;
     return profile.route===1?['sdr-hdr10','sdr-expanded-dv'].includes(key):
       ['hdr10-sdr','hdr10plus-sdr','hlg-sdr','dv-sdr'].includes(key);
+  }
+  function inputPeakFor(profile){
+    const hdr=profile.route>=2,playing=Boolean(state.player?.playing||live);
+    const locked=state.player?.playing!==false||playing||!hdr;
+    if(!hdr)return {locked,peak:100,kind:'SDR reference'};
+    if(!playing)return {locked,peak:!locked&&inputPeakManual?manualInputPeak:simulatedSourcePeak,kind:'Simulation'};
+    const active=state.playback?.circuit,target=state.target;
+    const detached=Boolean(!circuitSwitching&&active&&(active!==editCircuit||!presetFitsCircuit(profile,editCircuit)));
+    const route=target?.route??circuit(active)?.route;
+    if(detached&&Number.isInteger(route)&&route<2)
+      return {locked,peak:simulatedSourcePeak,kind:'Simulation',detached};
+    const peak=target?.fixedSourcePeak;
+    if(circuitSwitching||!active||target?.circuit!==active||!target.available||!Number.isFinite(peak)||peak<=0||peak>10000){
+      if(detached)return {locked,peak:simulatedSourcePeak,kind:'Simulation',detached};
+      return {locked,kind:'Waiting for playback metadata'};
+    }
+    const kind=({mastering:'Mastering peak','content-light':'MaxCLL',fallback:'Fallback',hlg:'HLG reference'})[target.fixedSourcePeakKind];
+    return {locked,peak,kind:kind??'Video metadata',detached};
   }
   function currentRef(profile=draft){
     const target=state.target;
@@ -807,8 +826,8 @@ function startStudio() {
     const dynamicPeak=profile===draft&&isDynamicBase(a?.baseCurve)&&native&&captureFresh&&
       captureMatches(captureFrame,expectedFrame())&&Array.isArray(captureFrame.dynamicPeakNits)?
         captureFrame.dynamicPeakNits:undefined;
-    const source=fixedST?(native?.fixedSourcePeak??(profile.route===0?100:1000)):native?.sourcePeak;
-    return {black,white,peak,domain,source,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak};
+    const input=inputPeakFor(profile);
+    return {black,white,peak,domain,source:input.peak,input,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak};
   }
   const compressionThresholdLimit=peak=>Math.max(0,Math.floor(nextNits(peak,-1)*100)/100);
   function nextNits(value,direction){
@@ -1028,7 +1047,7 @@ function startStudio() {
     const ref=currentRef(),peak=resolvedTonePeak(ref),hdr=draft.route===1||draft.route===3;
     if(number!==document.activeElement)number.value=ref.displayTarget??(inherited?peak:draft.targetNits);
     number.min=hdr?50:20;number.max=hdr?10000:500;
-    number.disabled=Boolean(!a||toneLocked()||clf||fixed||ref.displayTarget!==null);
+    number.disabled=Boolean(!a||toneLocked()||clf||fixed&&draft.route===1||ref.displayTarget!==null);
     syncBaseSteps(number);
     const gamma=$('sdr-output-gamma'),showGamma=draft.route===2&&hasTonal()&&Boolean(a?.conversionPreset);
     $('sdr-output-gamma-control').hidden=!showGamma;
@@ -1127,10 +1146,7 @@ function startStudio() {
     baseFieldsToggle.disabled=toneBusy||circuitSwitching;
     status('base-curve-status',hasTonal()?(nativeClf?t('Base locked by CLF.'):
       baseOptions.find(b=>b?.key===key&&b.reason)?.reason||
-      (isDynamicBase(key)&&ref.dynamicPeak?.[0]<0?t('Fixed compression active.'):
-        key===st2094?t('Source peak')+' · '+nits(ref.source)+' · '+
-          t(({sdr:'SDR reference',hlg:'HLG reference',mastering:'Mastering peak','content-light':'MaxCLL',
-              fallback:'Fallback'})[ref.native?.fixedSourcePeakKind]??(draft.route===0?'SDR reference':'Fallback')):'')):'');
+      (isDynamicBase(key)&&ref.dynamicPeak?.[0]<0?t('Fixed compression active.'):'')):'');
   }
   async function changeTone(edit){
     if(toneLocked()||!draft?.advanced)return;
@@ -1150,7 +1166,7 @@ function startStudio() {
           draft.advanced.autoPeak!==candidate.advanced.autoPeak;
       draft=candidate;
       if(baseChanged||previousPeak!==draft.targetNits)renderComparisonOptions();
-      markDirty({result,levels,fit:baseChanged||previousPeak!==draft.targetNits});
+      markDirty({result,levels});
     }catch(e){if(draft===origin&&version===draftVersion)toneFeedback='Change refused · '+e.message;}
     finally{toneBusy=false;if(draft){renderOutput();renderQuick();renderLive();}}
   }
@@ -1176,7 +1192,7 @@ function startStudio() {
       });
     }
   }
-  bindBaseSteps('output-peak-nits','anchorNits','target peak');
+  bindBaseSteps('output-peak-nits','anchorNits','output peak');
   bindBaseSteps('expansion-start-nits','anchorNits','expansion start');
   const speedInput=$('adaptation-speed'),speedInfo=$('adaptation-speed-info'),
     speedHelp=$('adaptation-speed-help'),speedRange=$('adaptation-speed-help-range');
@@ -1263,7 +1279,11 @@ function startStudio() {
     speedInfo.setAttribute('aria-expanded',String(speedHelp.matches(':popover-open'))));
 
   bind('output-peak-nits',async e=>{
-    const t=e.target,restore=()=>{t.value=draft.advanced?.autoPeak?resolvedTonePeak(currentRef()):draft.targetNits;syncBaseSteps(t);};
+    const t=e.target,restore=()=>{
+      const ref=currentRef();
+      t.value=ref.displayTarget??(draft.advanced?.autoPeak?resolvedTonePeak(ref):draft.targetNits);
+      syncBaseSteps(t);
+    };
     if(t.disabled||!t.validity.valid||!Number.isFinite(t.valueAsNumber)){restore();return;}
     if(draft.advanced.referenceWhiteNits>t.valueAsNumber){
       status('output-peak-status','Set reference white below the requested output peak.');
@@ -1786,25 +1806,19 @@ function startStudio() {
       slider.setAttribute('aria-valuetext',display);
     }else return;markDirty();
   }
-  function acceptEditablePreview(r,ref,version,fit=false){
+  function acceptEditablePreview(r,ref,version){
     baseOptions=Array.isArray(r.bases)?r.bases:[];
     previewPoints=r.points;
     previewContext={version,inputStage:r.scope==='source-to-output-luminance'?'source':'post',basePoints:r.basePoints,resolvedPeak:r.resolvedPeakNits,
       sourcePeak:r.sourcePeakNits,baseKey:draft.advanced?.baseCurve,scene:ref.dynamicPeak,
       sourcePoints:r.sourcePoints,outputPoints:r.outputPoints,points:r.points};
     previewMarkers=hasTonal()?{}:{shadow:r.shadowEndNits,highlight:r.highlightStartNits};
-    if(fit||fitProfileGraph){
-      const zoom=graphDefaultZoom(previewContext);
-      if(nearBlackPrevious)nearBlackPrevious=zoom;
-      else setGraphZoom(zoom);
-    }
-    fitProfileGraph=false;
   }
   const sceneRanges={hdr:[[400,15],[1000,120]],sdr:[[60,8],[100,35]]};
   let sceneRangePreview=null;
   function sceneRangeKey(ref){
-    const mastering=ref.dynamicPeak?.[1]??(draft.route===0?100:1000);
-    return JSON.stringify([draftVersion,ref.black,ref.white,ref.peak,ref.domain,ref.circuit,mastering]);
+    const mastering=ref.dynamicPeak?.[1]??ref.source;
+    return JSON.stringify([draftVersion,ref.black,ref.white,ref.peak,ref.domain,ref.circuit,ref.source,mastering]);
   }
   async function sampleSceneRange(profile,ref){
     if(tab!=='tone'||graphMode()!=='source'||!isDynamicBase(profile.advanced?.baseCurve))return;
@@ -1812,7 +1826,7 @@ function startStudio() {
     if(sceneRangePreview?.profile===profile&&sceneRangePreview.key===key&&
        (sceneRangePreview.samples||Date.now()<sceneRangePreview.retryAt))return;
     const range=sceneRanges[profile.route===0?'sdr':'hdr'];
-    const mastering=ref.dynamicPeak?.[1]??range[1][0];
+    const mastering=ref.dynamicPeak?.[1]??ref.source??range[1][0];
     const current=()=>page==='editor'&&draft===profile&&sceneRangeKey(currentRef())===key;
     try{
       const samples=[];
@@ -1836,8 +1850,7 @@ function startStudio() {
     previewVersion++;previewRetryAt=0;previewRetried=retry;
     const editableLevels=currentRef();
     if(sample&&referenceSampleKey(draft,sample.levels)===referenceSampleKey(draft,editableLevels))
-      acceptEditablePreview(sample.result,editableLevels,previewVersion,sample.fit);
-    else if(sample?.fit)fitProfileGraph=true;
+      acceptEditablePreview(sample.result,editableLevels,previewVersion);
     for(let i=0;i<2;i++){
       const r=references[i];if(!r?.profile)continue;
       const levels=currentRef(r.profile);
@@ -1851,9 +1864,9 @@ function startStudio() {
   function sampleProfile(profile,levels){
     const args={profile:copy(profile),blackNits:levels.black,inheritedWhiteNits:levels.white,domainNits:levels.domain,samples:256};
     if(levels.circuit)args.circuit=levels.circuit;
-    if(isDynamicBase(profile.advanced?.baseCurve)){
-      if(levels.dynamicPeak)args.dynamicPeakNits=levels.dynamicPeak;
-    }else if((profile.route===2||profile.route===3)&&Number.isFinite(levels.source)&&levels.source>0&&levels.source<=10000)
+    if(isDynamicBase(profile.advanced?.baseCurve)&&levels.dynamicPeak)
+      args.dynamicPeakNits=levels.dynamicPeak;
+    if(profile.route>=2&&Number.isFinite(levels.source))
       args.sourcePeakNits=levels.source;
     return api('previewQuick',args);
   }
@@ -1907,12 +1920,34 @@ function startStudio() {
     finally{previewBusy=false;if(previewAgain){previewAgain=false;requestPreview();}}
   }
   const graphScales=[1,5,10,20,50,80,100,120,150,200,300,400,600,800,1000,1500,2000,3000,4000,6000,10000];
-  const graphInputs=['graph-input-zoom','graph-output-zoom'];
+  const graphInput=$('graph-input-zoom'),inputAuto=$('input-peak-auto'),inputManual=$('input-peak-manual');
   const graphButtons=['graph-neutral','legend-ref-1','legend-ref-2'];
   const graphToggles=[true,true,true];
-  let nearBlackPrevious=null,graphView='source',graphZoom={};
-  const setGraphZoom=zoom=>graphInputs.forEach((id,index)=>{$(id).value=zoom[index];});
-  const zoomScale=n=>String(graphScales.find(scale=>scale>=n)??graphScales.at(-1));
+  let nearBlack=false,graphView='source';
+  function renderInputPeak(input=inputPeakFor(draft)){
+    const {locked,peak,kind,detached}=input,manual=!locked&&inputPeakManual;
+    inputAuto.disabled=inputManual.disabled=locked;
+    inputAuto.setAttribute('aria-pressed',String(!manual));
+    inputManual.setAttribute('aria-pressed',String(manual));
+    graphInput.disabled=!manual;
+    const choices=!Number.isFinite(peak)?['']:manual?graphScales:[peak];
+    const options=choices.map(n=>option(n,n===''?'—':nits(n))).join('');
+    if(graphInput.dataset.options!==options){
+      graphInput.innerHTML=options;graphInput.dataset.options=options;
+    }
+    graphInput.value=peak??'';
+    $('input-peak-metadata').textContent=(detached?t('Detached preview')+' · ':'')+t(kind);
+  }
+  for(const [button,manual] of [[inputAuto,false],[inputManual,true]])button.addEventListener('click',()=>{
+    if(!draft||inputPeakFor(draft).locked||inputPeakManual===manual)return;
+    inputPeakManual=manual;
+    renderInputPeak();queuePreview();
+  });
+  bind('graph-input-zoom',()=>{
+    if(!draft||inputPeakFor(draft).locked||!inputPeakManual||!graphScales.includes(Number(graphInput.value)))return;
+    manualInputPeak=Number(graphInput.value);
+    renderInputPeak();queuePreview();
+  },'change');
   function graphMode(){
     const ctx=previewContext;
     if(graphView==='source'&&(ctx?.sourcePoints?.length||ctx?.inputStage==='source'))return 'source';
@@ -1924,48 +1959,27 @@ function startStudio() {
     return sample?.[mode==='source'?'sourcePoints':'outputPoints']??
       (sample?.inputStage===mode?sample.points:null);
   }
-  function graphDefaultZoom(ctx,mode=graphMode()){
-    const sourceFilters=filtersUseSource(draft),peak=ctx?.resolvedPeak??currentRef().peak;
-    const output=mode==='post'&&sourceFilters?sourceFilterDomain(draft.route,peak):peak;
-    let input=output;
-    if(mode==='source'){
-      if(draft.route===0)input=isDynamicBase(draft.advanced?.baseCurve)?sdrExpansionSourcePeak:100;
-      else if(draft.route===1)input=Math.max(sdrExpansionSourcePeak,ctx?.sourcePeak??0);
-      else if(draft.route===2)input=1000;
-      else input=sourceFilters||isDynamicBase(draft.advanced?.baseCurve)?10000:ctx?.sourcePeak??1000;
-    }
-    return [input,output].map((n,index)=>graphZoom[mode]?.[index]??zoomScale(n));
+  function graphLimits(ctx,sourceAxis){
+    if(nearBlack)return [10,10];
+    const ref=currentRef(),peak=resolvedTonePeak(ref);
+    const output=!sourceAxis&&filtersUseSource(draft)?sourceFilterDomain(draft.route,peak):peak;
+    if(!sourceAxis)return [output,output];
+    if(draft.route===0)return [isDynamicBase(draft.advanced?.baseCurve)?sdrExpansionSourcePeak:100,output];
+    if(draft.route===1)return [Math.max(sdrExpansionSourcePeak,ctx?.sourcePeak??0),output];
+    return [ref.source??ctx?.sourcePeak??simulatedSourcePeak,output];
   }
   for(const [id,mode] of [['graph-source','source'],['graph-output','post']])bind(id,()=>{
     if(!draft||$(id).disabled||graphMode()===mode)return;
-    graphView=mode;nearBlackPrevious=null;
-    setGraphZoom(graphDefaultZoom(previewContext,mode));
+    graphView=mode;nearBlack=false;
     if(mode==='source'&&isDynamicBase(draft.advanced?.baseCurve))queuePreview();
     else {renderGraph();renderComparisons();}
   });
-  for(const [index,id] of graphInputs.entries()){
-    $(id).innerHTML=graphScales.map(value=>option(value,graphNits(value))).join('');
-    bind(id,()=>{
-      const other=1-index;
-      if(nearBlackPrevious)$(graphInputs[other]).value=nearBlackPrevious[other];
-      nearBlackPrevious=null;
-      (graphZoom[graphMode()]??=[])[index]=$(id).value;
-      renderGraph();
-    },'change');
-  }
   for(const [index,id] of graphButtons.entries())bind(id,()=>{
     graphToggles[index]=!graphToggles[index];
     renderGraph();
   });
   bind('graph-near-black',()=>{
-    if(nearBlackPrevious){
-      graphInputs.forEach((id,index)=>{$(id).value=nearBlackPrevious[index];});
-      nearBlackPrevious=null;
-    }else{
-      nearBlackPrevious=graphInputs.map(id=>$(id).value);
-      graphInputs.forEach(id=>{$(id).value='10';});
-    }
-    renderGraph();
+    nearBlack=!nearBlack;renderGraph();
   });
   const curveGraph=$('curve-graph');
   let graphPointer=null,drawGraphHover=null;
@@ -2053,9 +2067,9 @@ function startStudio() {
     $('graph-output').disabled=!ctx?.outputPoints?.length&&ctx?.inputStage==='source';
     $('graph-source').setAttribute('aria-pressed',String(sourceAxis));
     $('graph-output').setAttribute('aria-pressed',String(!sourceAxis));
-    const [max,outputMax]=graphInputs.map(id=>Number($(id).value)),graph=$('curve-graph');
+    const [max,outputMax]=graphLimits(ctx,sourceAxis),graph=$('curve-graph');
     graphButtons.forEach((id,index)=>$(id).setAttribute('aria-pressed',String(graphToggles[index])));
-    $('graph-near-black').setAttribute('aria-pressed',String(Boolean(nearBlackPrevious)));
+    $('graph-near-black').setAttribute('aria-pressed',String(nearBlack));
     if(!Number.isFinite(max)||max<=0||!Number.isFinite(outputMax)||outputMax<=0){graph.replaceChildren();graphMarkup='';drawGraphHover=null;return;}
     const layout=graphAxis(max,graph.clientWidth,matchMedia('(min-width:1201px) and (min-height:840px)').matches?graph.clientHeight:0,outputMax,languageTag);
     const {left,top,plotWidth:width,plotHeight:height,labels,inputLabels}=layout;
@@ -3451,7 +3465,7 @@ function startStudio() {
         }
         const fresh=currentRef();
         if(JSON.stringify(refs)!==JSON.stringify(fresh)||(!previous.ok&&references.some(r=>r?.profile))){
-          queuePreview();
+          renderInputPeak(fresh.input);queuePreview();
           if(!$('quick-controls').contains(document.activeElement))renderQuick();
           if(!$('graph-panel').contains(document.activeElement)&&!$('output-controls').contains(document.activeElement))renderOutput();
           if(tab==='calibration'&&!$('reference-controls').contains(document.activeElement))renderReferenceControls();
@@ -3478,7 +3492,7 @@ function startStudio() {
       state={};clearCapture('Unavailable','Connection lost');renderCircuits();
       if(page==='playback-settings')renderCurrentOutput();
       if(page==='display'){renderDisplay();renderOutputSettings();renderActiveSignal();}
-      if(page==='editor'){circuitChoices=null;circuitReconciling=false;for(let i=0;i<2;i++)invalidateReference(i,'Connection lost.');updatePlayer();renderLive();}
+      if(page==='editor'){circuitChoices=null;circuitReconciling=false;renderInputPeak();for(let i=0;i<2;i++)invalidateReference(i,'Connection lost.');updatePlayer();renderLive();}
     }finally{stateBusy=false;}
   }
   const logText=()=>log?new TextDecoder().decode(log.bytes):'';

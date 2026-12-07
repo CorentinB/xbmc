@@ -86,7 +86,11 @@ main { min-width:0; padding:32px 26px 40px 24px; }
 .graph-zoom :is(select,button) { inline-size:7.25rem; block-size:34px; min-height:34px; padding:4px 8px; font-size:.84rem; }
 #output-peak-status:empty, #expansion-status:empty, #base-curve-status:empty, #circuit-status:empty { display:none; }
 .graph-zoom { border-top:1px solid var(--line); padding-top:7px; }
-.graph-zoom button[aria-pressed=true] { border-color:var(--green); color:var(--green); background:var(--active); }
+#graph-near-black { margin-inline-start:auto; }
+#graph-near-black[aria-pressed=true] { border-color:var(--green); color:var(--green); background:var(--active); }
+.input-peak-name { font-size:.86rem; font-weight:650; }
+.input-peak-metadata { color:var(--muted); font-size:.83rem; }
+#graph-input-zoom:disabled { opacity:1; color:var(--text); }
 #frame-input-peak { color:#bcd9ea; }
 #frame-output-peak { color:#eed098; }
 #curve-graph { display:block; width:100%; flex:1; min-height:240px; }
@@ -1090,7 +1094,15 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .analyzer-readings b {color:var(--text);font-variant-numeric:tabular-nums}
 .analyzer-readings button {min-height:24px;padding:2px 6px;font-size:inherit}
 #analyzer-window-controls {height:27px}
-#analyzer-window-controls button {padding:0 7px;font-size:.8rem}
+#editor :is(.input-peak-mode,#analyzer-window-controls) {
+  display:inline-grid; grid-auto-flow:column; grid-auto-columns:1fr;
+  inline-size:max-content; max-inline-size:100%; flex:none;
+}
+#editor #analyzer-window-controls[hidden] {display:none}
+#editor :is(.input-peak-mode,#analyzer-window-controls) button {
+  inline-size:auto; min-inline-size:78px; block-size:auto; min-block-size:0; padding-inline:13px;
+}
+#editor #analyzer-window-controls button {font-size:.8rem}
 #analyzer-body {border-top:1px solid var(--line);padding-bottom:6px}
 #analyzer-status {font-size:.8rem}
 .analyzer-chart-list {display:grid;grid-template-columns:1.24fr 1fr 1.42fr .94fr;min-width:0}

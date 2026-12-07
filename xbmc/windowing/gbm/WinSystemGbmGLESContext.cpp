@@ -578,6 +578,13 @@ bool FinishOutputCurveSwitch(uint64_t generation, uint64_t revision, bool presen
 } // namespace
 
 #ifdef HAVE_DVBRIDGE
+static double CurveSdrGamma(float gamma)
+{
+  if (gamma == 2.2f) return 2.2;
+  if (gamma == 2.4f) return 2.4;
+  return std::clamp<double>(gamma, 1.8, 2.8);
+}
+
 bool CWinSystemGbmGLESContext::HDR10PlusCurveLab()
 {
   return CB1::ToneCurves::HDR10PlusCurveLabEnabled();
@@ -3542,8 +3549,7 @@ DVBRIDGE::OutputSelection CWinSystemGbmGLESContext::SelectedDVOutput(const Video
           return {DVBRIDGE::OutputRoute::Vanilla, {}, DVBRIDGE::OutputReason::SDRTargetInvalid};
         if (!hdr)
         {
-          const double gamma = config.sdr_gamma == 2.2f ? 2.2 :
-              config.sdr_gamma == 2.4f ? 2.4 : config.sdr_gamma;
+          const double gamma = CurveSdrGamma(config.sdr_gamma);
           if (config.gamut == DVBRIDGE_GAMUT_BT2020 &&
               (m_sdrBT2020Rejected || GetSDRBT2020Support() != SDRBT2020Support::Available))
             return {DVBRIDGE::OutputRoute::Vanilla, {}, DVBRIDGE::OutputReason::SDRTargetInvalid};
@@ -5781,9 +5787,14 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
       if (authoredCurve && authoredCurve->conversion_preset && policy.mode == DVBRIDGE_MODE_SDR)
       {
         double peak, gamma, black;
-        if (dvbridge_sdr_target(&policy.sdr, &peak, &gamma, &black) &&
-            peak != authoredCurve->target_nits)
-          policy.sdr = {DVBRIDGE_SDR_CUSTOM, authoredCurve->target_nits, gamma, black, policy.sdr.gamut};
+        if (dvbridge_sdr_target(&policy.sdr, &peak, &gamma, &black))
+        {
+          const double profileGamma = authoredCurve->sdr_gamma ? CurveSdrGamma(authoredCurve->sdr_gamma) : gamma;
+          if (peak != authoredCurve->target_nits || gamma != profileGamma ||
+              black != authoredCurve->black_nits)
+            policy.sdr = {DVBRIDGE_SDR_CUSTOM, authoredCurve->target_nits, profileGamma,
+                          authoredCurve->black_nits, policy.sdr.gamut};
+        }
       }
       const bool mappingRefused = nativeRegrade && authoredCurve &&
           !dvbridge_reference_curve_mapping_supported(metadata.Data(),metadata.Size(),&*authoredCurve);

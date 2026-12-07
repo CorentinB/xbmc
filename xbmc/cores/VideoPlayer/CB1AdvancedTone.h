@@ -427,8 +427,9 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     // The expansion's SDR reference spans nominal white through 109% super-white.
     const float sdrReferencePeak = expansion || identity || standard ? PL_CB1_SDR_SUPERWHITE_NITS : 100.0f;
     const float sourcePeak = hdrSource ?
-        (standard || (fixedST && circuit == CurveCircuit::HlgToSdr) ? 1000 :
-         ResolveExpansionSource(dynamic ? scenePeak : advanced.sourcePeakNits)) :
+        (circuit == CurveCircuit::HlgToSdr ? 1000 :
+         ResolveExpansionSource(dynamic ?
+             (scenePeak > 0 ? scenePeak : advanced.previewDynamicFallbackNits) : advanced.sourcePeakNits)) :
         (standard || fixedST ? 100 : sdrReferencePeak);
     const float sourceDomain = hdrSource ? SourcePeak(draft.route) :
         dynamic ? std::max(PL_CB1_SDR_SUPERWHITE_NITS, scenePeak) : sdrReferencePeak;
@@ -455,7 +456,8 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
       }
     }
     preview.sourcePeak = dynamic && scenePeak > 0 ? scenePeak : sourcePeak;
-    preview.representative = fixedST ? hdrSource && advanced.sourcePeakNits <= 0 :
+    preview.representative = pl_cb1_mastered_base(hdrMapping.mode) ?
+        hdrSource && advanced.sourcePeakNits <= 0 && circuit != CurveCircuit::HlgToSdr :
         dynamic ? scenePeak <= 0 :
         hdrExpansion ? (hdrSource && !advanced.sourcePeakNits) || !mapped :
         !standard && !compressor && !expansion && !identity && !nativeHdr && draft.route != Route::SdrToSdr;
@@ -482,8 +484,8 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
         continue;
       }
       float y;
-      if (fixedST)
-        y = pl_cb1_st2094_10_sample(hdrMapping, x, black);
+      if (pl_cb1_mastered_base(hdrMapping.mode))
+        y = pl_cb1_mastered_mapping_sample(hdrMapping, x, black);
       else if (mapped)
         y = std::max(black, pl_cb1_hdr_mapping_sample(hdrMapping, x));
       else if (compressor && hdrToSdr)

@@ -388,13 +388,16 @@ private:
         draft.advanced->previewDynamicFallbackNits = fallback;
         draft.advanced->previewDynamicAverageNits = std::min(average, *draft.advanced->previewDynamicSceneNits);
       }
-      else if (request.contains("sourcePeakNits") && !ToneCurves::HasDynamicCompression(draft) &&
+      else if (request.contains("sourcePeakNits") &&
           (draft.route == ToneCurves::Route::HdrToSdr || draft.route == ToneCurves::Route::HdrToHdr10))
       {
         const auto nits = request["sourcePeakNits"].get<float>();
         if (!std::isfinite(nits) || nits <= 0 || nits > 10000)
           return Error("invalid-source-peak");
-        draft.advanced->sourcePeakNits = nits;
+        if (ToneCurves::HasDynamicCompression(draft))
+          draft.advanced->previewDynamicFallbackNits = nits;
+        else
+          draft.advanced->sourcePeakNits = nits;
       }
       const auto preview = m_preview(draft, black, white, request["samples"].get<size_t>(), domain, circuit);
       if (!preview) return Error("invalid-target");
@@ -413,7 +416,7 @@ private:
         };
         if (draft.route == ToneCurves::Route::HdrToSdr)
         {
-          addBase("bt2446-a", "BT.2446 A");
+          addBase("bt2446-a", "BT.2446 A (Adapted)");
           addBase("sdr-reference", "CB1 SDR Reference");
           addBase("sdr-bright-room", "CB1 SDR Bright Room");
           addBase("hdr-to-sdr", "CB1 Custom SDR Conversion");

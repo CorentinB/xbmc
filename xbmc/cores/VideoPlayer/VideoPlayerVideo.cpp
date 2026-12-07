@@ -16,6 +16,7 @@
 #include "utils/DVBridgeOverlayTrace.h"
 #include "utils/StringUtils.h"
 #include "windowing/gbm/WinSystemGbmDVContext.h"
+#include "dvbridge_metadata_bounds.h"
 #endif
 
 #include "DVDCodecs/DVDCodecUtils.h"
@@ -1139,12 +1140,20 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
 #endif
 #ifdef HAVE_DVBRIDGE
   if (HandleDVPlaybackFailure(pPicture)) return OUTPUT_ABORT;
-  if (pPicture->videoBuffer && DVBRIDGE::fixedTonePeakPending.load(std::memory_order_relaxed))
+  if (pPicture->videoBuffer && DVBRIDGE::fixedTonePeakFrames.load(std::memory_order_relaxed) &&
+      (pPicture->color_transfer == AVCOL_TRC_SMPTE2084 || pPicture->hasDisplayMetadata ||
+       pPicture->hasLightMetadata || pPicture->doviMetadata.Size()))
   {
     const auto& mastering = pPicture->displayMetadata;
-    // HEVC can carry static metadata in the bitstream instead of the container.
+    const auto& metadata = pPicture->doviMetadata;
+    // The Dolby mastering record belongs to the decoded picture, like static HEVC SEI.
+    const auto* dovi = reinterpret_cast<const AVDOVIMetadata*>(metadata.Data());
+    const double doviPeak = dvbridge_metadata_bounds(dovi, metadata.Size()) ?
+        dvbridge_authored_mastering_peak(dovi) : 0;
+    const double hdrPeak = pPicture->hasDisplayMetadata && mastering.has_luminance ?
+        av_q2d(mastering.max_luminance) : 0;
     DVBRIDGE::CaptureFixedTonePeak(pPicture->hasLightMetadata ? pPicture->lightMetadata.MaxCLL : 0,
-        pPicture->hasDisplayMetadata && mastering.has_luminance ? av_q2d(mastering.max_luminance) : 0);
+        doviPeak > 0 ? doviPeak : hdrPeak);
   }
   DVBRIDGE::StreamTelemetry::SourceBits(pPicture->colorBits,pPicture->pixelFormat,pPicture->doviSourceInfo,
       {static_cast<int>(pPicture->color_primaries),static_cast<int>(pPicture->color_transfer),

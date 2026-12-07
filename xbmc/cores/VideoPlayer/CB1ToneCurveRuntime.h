@@ -155,6 +155,7 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
   config.lutOwner.reset();
   const auto route = RenderRoute(config.source_hdr, config.output_hdr10);
   const auto selected = circuit ? circuit : ManagedCircuit(route);
+  const float sourcePeak = selected == CurveCircuit::HlgToSdr ? 1000.0f : fixedSourcePeak;
   const float peak = ConversionOutputPeak(curve, config.target_nits);
   if (!selected || !SupportsProcessing(*selected, curve) ||
       !FitsProfileTarget(curve, route, peak,
@@ -169,16 +170,13 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
       config.sdr_white_nits = std::min(config.sdr_white_nits, config.target_nits);
     }
     const float target = HdrBaseTarget(curve, selected, config.target_nits);
-    config.hdr_mapping = HdrBase(curve, target,
-        HasSt2094Base(curve) ? fixedSourcePeak :
-        HasDynamicCompression(curve) ? 0 : curve.advanced->sourcePeakNits);
+    config.hdr_mapping = HdrBase(curve, target, HasDynamicCompression(curve) ? 0 : sourcePeak);
     if (!pl_cb1_hdr_mapping_valid(config.hdr_mapping))
       return false;
   }
   else if (HasConversionPreset(curve) && adjusted)
   {
     config.conversion_preset = true;
-    config.compressor = curve.advanced->compressor;
     config.target_nits = peak;
     if (FixedBasePeak(curve.advanced->baseCurve) && curve.route == Route::HdrToSdr)
     {
@@ -192,9 +190,8 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_IDENTITY};
     else if (HasSdrExpansionBase(curve) && (*selected == CurveCircuit::SdrToHdr10))
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_SDR_EXPANSION};
-    else if (HasDynamicCompression(curve) || HasSt2094Base(curve))
-      config.hdr_mapping = HdrBase(curve, peak,
-          *selected == CurveCircuit::HlgToSdr && HasSt2094Base(curve) ? 1000.0f : fixedSourcePeak);
+    else if (curve.route == Route::HdrToSdr)
+      config.hdr_mapping = HdrBase(curve, peak, HasDynamicCompression(curve) ? 0 : sourcePeak);
     else
       config.hdr_mapping = StandardConversionBase(curve);
   }
