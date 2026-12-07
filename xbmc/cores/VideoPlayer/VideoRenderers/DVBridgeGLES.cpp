@@ -3901,6 +3901,9 @@ void CDVBridgeGLES::CollectStudioAnalyzer()
       }
       const auto rgb = words.begin() + PL_CB1_SCOPE_RGB_START + bank;
       image.pqRgb.assign(rgb, rgb + PL_CB1_SCOPE_PIXELS);
+      const auto matrix = words.begin() + PL_CB1_SCOPE_MATRIX_START + (bank ? 9 : 0);
+      std::transform(matrix, matrix + 9, image.rgbToXyz.begin(),
+                     [](uint32_t word) { return std::bit_cast<float>(word); });
       return image;
     };
     const auto& f = found->presented;

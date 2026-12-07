@@ -248,10 +248,11 @@
                   <div class="analyzer-legend" id="analyzer-waveform-legend">
                     <span class="analyzer-key luma-key">Y</span>
                     <span class="analyzer-key red-key" hidden>R</span><span class="analyzer-key green-key" hidden>G</span><span class="analyzer-key blue-key" hidden>B</span>
-                    <span class="analyzer-key source-key" hidden>Input</span><span class="analyzer-key dynamic-key" hidden>Output</span>
+                    <span class="analyzer-key source-key histogram-key" hidden>Input</span><span class="analyzer-key dynamic-key histogram-key" hidden>Output</span>
+                    <span class="analyzer-key cie-key cie-709" hidden>BT.709</span><span class="analyzer-key cie-key cie-p3" hidden>P3</span><span class="analyzer-key cie-key cie-2020" hidden>BT.2020</span>
                   </div>
                   <div class="analyzer-chart-controls">
-                    <div class="segmented" role="group" aria-label="Scope"><button id="analyzer-waveform" aria-pressed="true">Waveform</button><button id="analyzer-histogram" aria-pressed="false">Histogram</button></div>
+                    <div class="segmented analyzer-scope-segments" role="group" aria-label="Scope"><button id="analyzer-waveform" aria-pressed="true">Waveform</button><button id="analyzer-histogram" aria-pressed="false">Histogram</button><button id="analyzer-cie" aria-pressed="false">CIE Plot</button></div>
                     <select id="waveform-view" aria-label="Waveform view"><option value="luma">Luma</option><option value="overlay">RGB Overlay</option><option value="parade">RGB Parade</option></select>
                     <select id="analyzer-domain" aria-label="Signal to analyse"><option value="input">Input</option><option value="output" selected>Output</option></select>
                     <select id="analyzer-histogram-scale" aria-label="Scope scale"><option value="20">20 nits</option><option value="100">100 nits</option><option value="200">200 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select>

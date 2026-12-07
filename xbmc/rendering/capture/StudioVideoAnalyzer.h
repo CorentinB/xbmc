@@ -28,6 +28,7 @@ struct AnalyzerImage
   std::vector<float> luminance;
   // One PQ RGB triplet per raster sample. Zero marks an absent sample.
   std::vector<uint32_t> pqRgb{};
+  std::array<float, 9> rgbToXyz{};
 };
 
 inline unsigned EncodeStudioPq(float nits)
@@ -51,6 +52,7 @@ struct AnalyzerScope
   std::array<uint16_t, Columns * Levels> waveform{};
   unsigned rgbWidth{};
   std::vector<uint32_t> pqRgb;
+  std::array<float, 9> rgbToXyz{};
   float peak{-1}, mean{-1};
 };
 
@@ -84,6 +86,7 @@ inline AnalyzerScope AnalyzeStudioImage(const AnalyzerImage& image)
       if (scope.pqRgb.empty())
       {
         scope.rgbWidth = image.width;
+        scope.rgbToXyz = image.rgbToXyz;
         scope.pqRgb.resize(image.pqRgb.size());
       }
       scope.pqRgb[i] = image.pqRgb[i];

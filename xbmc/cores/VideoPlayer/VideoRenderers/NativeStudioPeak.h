@@ -6,6 +6,7 @@
 #include "rendering/capture/StudioVideoAnalyzer.h"
 
 #include <libplacebo/cb1_processing.h>
+#include <libplacebo/colorspace.h>
 #include <GLES3/gl3.h>
 
 #include <algorithm>
@@ -83,6 +84,10 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
     analyzer->height = pixels.height;
     analyzer->luminance.resize(pixels.width * pixels.height);
     analyzer->pqRgb.resize(pixels.width * pixels.height);
+    const auto primaries = signal.wide ? PL_COLOR_PRIM_BT_2020 : PL_COLOR_PRIM_BT_709;
+    const auto matrix = pl_get_rgb2xyz_matrix(pl_raw_primaries_get(primaries));
+    for (unsigned row = 0; row < 3; ++row)
+      std::copy_n(matrix.m[row], 3, analyzer->rgbToXyz.begin() + row * 3);
   }
   float peak = 0.0f;
   std::array<uint32_t, PL_CB1_DYNAMIC_BINS> bins{};

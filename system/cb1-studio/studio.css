@@ -1163,6 +1163,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
   display:inline-flex; align-items:center; justify-content:center; text-align:center;
   padding:0 6px; font-size:.77rem; line-height:1.2;
 }
+.analyzer-scope-segments { --count:3; }
 .video-analyzer .analyzer-window-controls .segmented { min-width:108px; }
 .video-analyzer .text-button, .analyzer-mask-controls button {
   display:inline-flex; align-items:center; justify-content:center; text-align:center;
@@ -1200,6 +1201,9 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .analyzer-key.source-key { color:#a9d7f3; }
 .analyzer-key.dynamic-key { color:#79e3a0; }
 .analyzer-key.luma-key { color:#d4e5e9; }
+.analyzer-key.cie-709 { color:#a0e9ca; }
+.analyzer-key.cie-p3 { color:#e4bddd; }
+.analyzer-key.cie-2020 { color:#a5c9f3; }
 .analyzer-key.red-key { color:#ff787c; }
 .analyzer-key.green-key { color:#7ee4a7; }
 .analyzer-key.blue-key { color:#7da9ff; }

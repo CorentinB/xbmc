@@ -1,6 +1,124 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 'use strict';
 
+// CIE 1931 2° observer, CIE 018:2019 Table 6 (https://doi.org/10.25039/CIE.DS.xvudnb9b).
+const spectralLocus = [
+  [0.1741,0.0050],[0.1740,0.0050],[0.1738,0.0049],[0.1736,0.0049],[0.1733,0.0048],[0.1730,0.0048],[0.1726,0.0048],
+  [0.1721,0.0048],[0.1714,0.0051],[0.1703,0.0058],[0.1689,0.0069],[0.1669,0.0086],[0.1644,0.0109],[0.1611,0.0138],
+  [0.1566,0.0177],[0.1510,0.0227],[0.1440,0.0297],[0.1355,0.0399],[0.1241,0.0578],[0.1096,0.0868],[0.0913,0.1327],
+  [0.0687,0.2007],[0.0454,0.2950],[0.0235,0.4127],[0.0082,0.5384],[0.0039,0.6548],[0.0139,0.7502],[0.0389,0.8120],
+  [0.0743,0.8338],[0.1142,0.8262],[0.1547,0.8059],[0.1929,0.7816],[0.2296,0.7543],[0.2658,0.7243],[0.3016,0.6923],
+  [0.3374,0.6588],[0.3731,0.6245],[0.4087,0.5896],[0.4441,0.5547],[0.4788,0.5202],[0.5125,0.4866],[0.5448,0.4544],
+  [0.5752,0.4242],[0.6029,0.3965],[0.6270,0.3725],[0.6482,0.3514],[0.6658,0.3340],[0.6801,0.3197],[0.6915,0.3083],
+  [0.7006,0.2993],[0.7079,0.2920],[0.7140,0.2859],[0.7190,0.2809],[0.7230,0.2769],[0.7260,0.2740],[0.7283,0.2717],
+  [0.7300,0.2700],[0.7311,0.2689],[0.7320,0.2680],[0.7327,0.2673],[0.7334,0.2666],[0.7340,0.2660],[0.7344,0.2656],
+  [0.7346,0.2654],[0.7347,0.2653],
+];
+const cieGamuts = [
+  ['#a0e9ca',[],[[.64,.33],[.30,.60],[.15,.06]]],
+  ['#e4bddd',[4,3],[[.68,.32],[.265,.69],[.15,.06]]],
+  ['#a5c9f3',[8,4],[[.708,.292],[.170,.797],[.131,.046]]]
+];
+const pqLinear = Float64Array.from({length:1024},(_,code)=>{
+  const p=(code/1023)**(32/2523);
+  return (Math.max(0,p-3424/4096)/(2413/128-2392/128*p))**(16384/2610);
+});
+
+function studioRgbRaster(scope) {
+  return scope?.rgbSamples ? new DataView(Uint8Array.from(
+    atob(scope.rgbSamples),char=>char.charCodeAt(0)).buffer) : null;
+}
+
+function studioCieMatrix(scope) {
+  const matrix=scope?.rgbToXyz;
+  return Array.isArray(matrix) && matrix.length===9 && matrix.every(Number.isFinite) &&
+    matrix[3]+matrix[4]+matrix[5]>0 ? matrix : null;
+}
+
+function ciePoint(code,matrix) {
+  const r=pqLinear[code&1023], g=pqLinear[(code>>10)&1023], b=pqLinear[code>>20];
+  const X=matrix[0]*r+matrix[1]*g+matrix[2]*b;
+  const Y=matrix[3]*r+matrix[4]*g+matrix[5]*b;
+  const Z=matrix[6]*r+matrix[7]*g+matrix[8]*b;
+  const sum=X+Y+Z;
+  return sum>0 ? [X/sum,Y/sum] : null;
+}
+
+function drawCiePlot({ctx,left,right,top,bottom},scope,colours) {
+  const maxX=.8, maxY=.9;
+  const scale=Math.min((right-left-12)/maxX,(bottom-top-6)/maxY);
+  if(scale<=0)return;
+  const origin=(left+right-maxX*scale)/2;
+  const x=value=>origin+value*scale, y=value=>bottom-value*scale;
+  ctx.fillStyle='#101517';
+  ctx.fillRect(x(0),y(maxY),maxX*scale,maxY*scale);
+  ctx.strokeStyle=colours.grid;
+  ctx.fillStyle=colours.text;
+  ctx.lineWidth=1;
+  for(let i=0;i<=9;i++){
+    const tick=i/10;
+    ctx.beginPath();ctx.moveTo(x(0),y(tick));ctx.lineTo(x(maxX),y(tick));ctx.stroke();
+    if(i%2===0){
+      ctx.textAlign='right';ctx.fillText(String(tick),x(0)-5,y(tick)+3);
+    }
+    if(i>8)continue;
+    ctx.beginPath();ctx.moveTo(x(tick),y(0));ctx.lineTo(x(tick),y(maxY));ctx.stroke();
+    if(i%2===0){
+      ctx.textAlign='center';ctx.fillText(String(tick),x(tick),y(0)+13);
+    }
+  }
+  ctx.textAlign='left';
+  ctx.fillText('x',x(maxX)+20,y(0)+13);
+  ctx.fillText('y',x(0)-13,y(maxY)+3);
+
+  function outline(points,colour,dash=[]) {
+    ctx.beginPath();
+    points.forEach(([a,b],i)=>i ? ctx.lineTo(x(a),y(b)) : ctx.moveTo(x(a),y(b)));
+    ctx.closePath();
+    ctx.strokeStyle=colour;
+    ctx.setLineDash(dash);ctx.stroke();ctx.setLineDash([]);
+  }
+
+  outline(spectralLocus,'#7b8b92');
+  const matrix=studioCieMatrix(scope);
+  const samples=matrix && studioRgbRaster(scope);
+  if(samples && samples.byteLength%4===0){
+    // Accumulate at a fixed chromaticity resolution, independent of canvas size.
+    const bins=128, rows=144, hits=new Uint16Array(bins*rows);
+    for(let i=0;i<samples.byteLength;i+=4){
+      const packed=samples.getUint32(i,true);
+      if(packed<=1 || packed>0x40000000)continue;
+      const point=ciePoint(packed-1,matrix);
+      if(!point || point[0]<0 || point[0]>=maxX || point[1]<0 || point[1]>=maxY)continue;
+      ++hits[Math.floor(point[1]*160)*bins+Math.floor(point[0]*160)];
+    }
+    const size=Math.max(1.25,scale/160);
+    for(let i=0;i<hits.length;i++){
+      if(!hits[i])continue;
+      const cx=(i%bins+.5)/160, cy=(Math.floor(i/bins)+.5)/160;
+      const cz=1-cx-cy;
+      // Approximate display colour; point coordinates are independent of this swatch.
+      const rgb=[3.2406*cx-1.5372*cy-.4986*cz,
+        -.9689*cx+1.8758*cy+.0415*cz,.0557*cx-.2040*cy+1.0570*cz];
+      const peak=Math.max(...rgb);
+      const colour=rgb.map(channel=>Math.round(68+187*(Math.max(0,channel)/peak)**(1/2.2)));
+      ctx.fillStyle='rgb('+colour.join(',')+')';
+      ctx.globalAlpha=Math.min(.96,.43+.19*Math.log2(hits[i]));
+      ctx.fillRect(x(cx)-size/2,y(cy)-size/2,size,size);
+    }
+    ctx.globalAlpha=1;
+  }
+  for(const [colour,dash,points] of cieGamuts)outline(points,colour,dash);
+  ctx.fillStyle='#d5dfe6';
+  ctx.beginPath();ctx.arc(x(.3127),y(.329),2,0,Math.PI*2);ctx.fill();
+  ctx.lineWidth=2.5;
+  ctx.strokeStyle='#101517';
+  ctx.strokeText('D65',x(.3127)+8,y(.329)+10);
+  ctx.fillText('D65',x(.3127)+8,y(.329)+10);
+}
+
+if(typeof module==='object')module.exports={ciePoint,studioCieMatrix};
+
 function connectVideoAnalyzer(api, visible, translate, preview, selection) {
   const byId = id => document.getElementById(id);
   const panel = byId('video-analyzer');
@@ -16,12 +134,8 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
   const scopeUnit = byId('analyzer-scope-unit');
   const scopePeaks = {waveform:1000, histogram:1000};
   const traceColours = ['#ff564a','#5af386','#6999ff'];
-  const sdrLevels = Float32Array.from({length:1024},(_,code)=>{
-    // Reproject measured luminance to the 100-nit BT.1886 reference signal.
-    const p=(code/1023)**(32/2523);
-    const linear=(Math.max(0,p-3424/4096)/(2413/128-2392/128*p))**(16384/2610);
-    return Math.min(1,(100*linear)**(1/2.4));
-  });
+  // Reproject measured luminance to the 100-nit BT.1886 reference signal.
+  const sdrLevels = pqLinear.map(linear=>Math.min(1,(100*linear)**(1/2.4)));
   const density = document.createElement('canvas');
   density.width = 64;
   const densityContext = density.getContext('2d');
@@ -154,8 +268,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     }
     const scope=last[domain];
     const view=waveformView.value;
-    const raster=scope?.rgbSamples ? new DataView(Uint8Array.from(
-      atob(scope.rgbSamples),char=>char.charCodeAt(0)).buffer) : null;
+    const raster=studioRgbRaster(scope);
     const columns=scope?.rgbWidth;
     const usable=raster && columns>0 && raster.byteLength%(4*columns)===0;
     ctx.save();
@@ -209,6 +322,13 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     if (!plot) return;
     const {ctx,left,right,top,bottom} = plot;
     const width = right-left, height = bottom-top;
+    if (mode === 'cie') {
+      scopeUnit.textContent='CIE 1931 xy';
+      scopeUnit.title='';
+      histogramScale.hidden=true;
+      drawCiePlot(plot,last[domain],colours);
+      return;
+    }
     if (mode === 'waveform') {
       const current=signal();
       const sdr=current?.format==='SDR';
@@ -421,8 +541,8 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       const {frame,show}=preview();
       const requestMask=show && frame?.picture && performance.now()-maskTime>260;
       if(requestMask) maskTime=performance.now();
-      const rgb = mode==='waveform' &&
-        (waveformView.value!=='luma' || signal()?.format==='SDR') ? domain : null;
+      const rgb = mode==='cie' || (mode==='waveform' &&
+        (waveformView.value!=='luma' || signal()?.format==='SDR')) ? domain : null;
       const result=await api('videoAnalyzer',{seq:sequence,
         ...(requestMask ? {picture:frame.picture} : {}),
         ...(rgb ? {rgb} : {})});
@@ -437,8 +557,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
         while(points.length>360) points.shift();
       }
       if(result.input || result.output || result.history.length) last={input:result.input,output:result.output};
-      setStatus(last[domain] ? (rgb === domain && !last[domain].rgbSamples
-        ? 'Waiting for RGB measurements' : choice.reason) : 'Waiting for signal measurements');
+      const scope=last[domain];
+      setStatus(scope ? (mode==='cie' && !studioCieMatrix(scope) ? 'Waiting for chromaticity data' :
+        rgb === domain && !scope.rgbSamples ? 'Waiting for RGB measurements' : choice.reason) :
+        'Waiting for signal measurements');
       draw();
     } catch (error) {
       if(token===epoch) setStatus('Analysis unavailable');
@@ -534,8 +656,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     waveformLegend.querySelector('.luma-key').hidden=mode!=='waveform' || waveformView.value!=='luma';
     for(const key of waveformLegend.querySelectorAll('.red-key,.green-key,.blue-key'))
       key.hidden=mode!=='waveform' || waveformView.value==='luma';
-    for(const key of waveformLegend.querySelectorAll('.source-key,.dynamic-key'))
+    for(const key of waveformLegend.querySelectorAll('.histogram-key'))
       key.hidden=mode!=='histogram';
+    for(const key of waveformLegend.querySelectorAll('.cie-key'))
+      key.hidden=mode!=='cie';
     draw();
     poll();
   }
@@ -544,13 +668,14 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
   waveformView.onchange=updateScope;
   histogramScale.onchange=event=>{scopePeaks[mode]=event.target.value;draw();};
   byId('analyzer-scale').onchange=draw;
-  for(const name of ['waveform','histogram']) {
+  const modes=['waveform','histogram','cie'];
+  for(const name of modes) {
     byId('analyzer-'+name).onclick=()=>{
       mode=name;
       scopeDomain.hidden = mode === 'histogram';
-      waveformView.hidden = mode === 'histogram';
-      histogramScale.value = scopePeaks[mode];
-      for(const other of ['waveform','histogram'])
+      waveformView.hidden = mode !== 'waveform';
+      if(mode!=='cie')histogramScale.value=scopePeaks[mode];
+      for(const other of modes)
         byId('analyzer-'+other).setAttribute('aria-pressed',String(other===mode));
       updateScope();
     };

@@ -564,6 +564,10 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, std::strin
           bytes[offset++] = static_cast<char>((pixel >> shift) & 0xffu);
       data["rgbWidth"] = s.rgbWidth;
       data["rgbSamples"] = Base64::Encode(bytes);
+      if (std::all_of(s.rgbToXyz.begin(), s.rgbToXyz.end(),
+                      [](float value) { return std::isfinite(value); }) &&
+          s.rgbToXyz[3] + s.rgbToXyz[4] + s.rgbToXyz[5] > 0)
+        data["rgbToXyz"] = s.rgbToXyz;
     }
     return data;
   };
