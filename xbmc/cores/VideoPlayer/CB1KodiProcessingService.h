@@ -105,12 +105,13 @@ public:
       // No lock is held while reading the profile library, player or target.
       const auto epoch = studioStoreEpoch.load(std::memory_order_relaxed);
       const auto before = start ? Read({SessionOperation::State}) : SessionReceipt{};
-      const auto admits = [&](const Curve& curve) {
+      const auto admits = [&](const Curve& curve, const ProfileTarget& candidate,
+                              const VideoProcessingInfo* accepted) {
         return curve.route == Describe(*circuit)->route &&
             (NeutralProcessingProfile(*circuit,curve) || SupportsProcessing(*circuit,curve)) &&
-            MatchesTarget(*circuit,curve,target,video).value_or(false);
+            MatchesTarget(*circuit,curve,candidate,accepted).value_or(false);
       };
-      const auto neutralOnTarget = [&](const Curve& curve) {
+      const auto neutralOnTarget = [&](const Curve& curve, const ProfileTarget& candidate) {
         if (HasConversionPreset(curve))
           return false;
         if (NeutralProcessingProfile(*circuit, curve))
@@ -119,7 +120,8 @@ public:
             !curve.tweaks.EffectiveNeutral() || (curve.lut && !curve.lut->Identity()))
           return false;
         pl_cb1_quick_tone quick{};
-        return AdvancedTargetStatus(curve, target.peak, target.black, std::min(203.0f, target.peak),
+        return AdvancedTargetStatus(curve, candidate.peak, candidate.black,
+                                    std::min(203.0f, candidate.peak),
                                     &quick) == AdvancedResolution::Ready && !quick.range_count &&
             !quick.peak_rolloff_start_nits;
       };
@@ -140,14 +142,14 @@ public:
         if (studioEdit.Active())
           return error("live-edit-busy");
         if (!available || !activeOutputSelectors || pendingCurveSwitch ||
-            before.state != SessionState::Presented || !presented || !admits(profile))
+            before.state != SessionState::Presented || !presented || !admits(profile,target,&video))
           return error("target-or-capability");
         studioBaseline = prefs;
         studioBaseline.studioDraft = {};
         studioTarget = target;
         studioLldvTarget = LldvTargetToken(target);
         studioBaselineStoreEpoch = epoch;
-        const bool neutral = neutralOnTarget(profile);
+        const bool neutral = neutralOnTarget(profile,target);
         if (!studioEdit.Begin(NextRevision(),studioOwnerEpoch,generation,
             static_cast<size_t>(*circuit),before.effectiveId,before.effectiveProfileRevision,
             std::make_shared<const Curve>(std::move(profile)),now,neutral))
@@ -159,19 +161,30 @@ public:
         const auto token = integer("token");
         if (!token || studioEdit.token != token)
           return error("stale-token");
+        // A seek clears the accepted output, including its resolved Auto gamut.
+        // Recheck the target once the new generation presents the current selection.
+        const bool freshFrame = video.informationGeneration == generation && video.output.stream &&
+            video.output.picture && video.output.revision &&
+            video.output.selectionRevision == prefs.revision;
+        // The generation may have advanced since FrameOutputSettings took its snapshot.
+        studioEdit.Check(studioOwnerEpoch,generation,now);
+        const bool awaitingTarget = studioEdit.AwaitingTarget(freshFrame);
         if (studioEdit.Active() &&
-            (studioEdit.circuit != static_cast<size_t>(*circuit) || target != studioTarget ||
-             !prefs.processingTweaks || !available || pendingCurveSwitch ||
-             RunningCurves::Get().LocalPreviewActive()))
+            (studioEdit.circuit != static_cast<size_t>(*circuit) || !prefs.processingTweaks ||
+             pendingCurveSwitch || RunningCurves::Get().LocalPreviewActive() ||
+             (!awaitingTarget && (target != studioTarget || !available))))
           studioEdit.Obsolete();
         if (studioEdit.Active())
         {
           if (studioEdit.suspended && presented && video.output.selectionRevision == prefs.revision &&
               video.output.toneCurveId == studioEdit.originalId &&
-              video.output.toneCurveRevision == studioEdit.originalRevision &&
-              studioEdit.draft && admits(*studioEdit.draft) &&
-              studioEdit.Resume(generation,NextRevision()))
-            studioWakeRequested.store(true,std::memory_order_relaxed);
+              video.output.toneCurveRevision == studioEdit.originalRevision)
+          {
+            if (!studioEdit.draft || !admits(*studioEdit.draft,target,&video))
+              studioEdit.Refuse();
+            else if (studioEdit.Resume(generation,NextRevision()))
+              studioWakeRequested.store(true,std::memory_order_relaxed);
+          }
 
           if (!studioEdit.suspended && video.output.selectionRevision == studioEdit.revision &&
               video.informationGeneration == generation && video.output.stream && video.output.picture)
@@ -187,12 +200,13 @@ public:
           const auto seq = integer("seq");
           if (!seq || !studioEdit.Active())
             return error("stale-token");
-          if (update && !admits(profile))
+          const auto& editTarget = awaitingTarget ? studioTarget : target;
+          if (update && !admits(profile,editTarget,awaitingTarget ? nullptr : &video))
             return error("target-or-capability");
           bool accepted;
           if (update)
           {
-            const bool neutral = neutralOnTarget(profile);
+            const bool neutral = neutralOnTarget(profile,editTarget);
             accepted = studioEdit.Revise(token,seq,NextRevision(),
                 std::make_shared<const Curve>(std::move(profile)),now,neutral);
           }
@@ -241,7 +255,7 @@ public:
     if (!generation || video.informationGeneration != generation || m_activeCircuit(prefs) != circuit ||
         !m_presented(circuit, video) || !m_available(circuit))
       return {};
-    return MatchesTarget(circuit, profile, m_target(circuit, prefs), video);
+    return MatchesTarget(circuit, profile, m_target(circuit, prefs), &video);
   }
 
 private:
@@ -376,7 +390,7 @@ private:
 
   static std::optional<bool> MatchesTarget(ToneCurves::CurveCircuit circuit,
       const ToneCurves::Curve& profile, const ProfileTarget& target,
-      const VideoProcessingInfo& video)
+      const VideoProcessingInfo* video)
   {
     using namespace ToneCurves;
     const auto route = Describe(circuit)->route;
@@ -384,15 +398,15 @@ private:
     const bool targetHdr = route == Route::HdrToHdr10 || route == Route::SdrToHdr10;
     const bool expert = circuit == CurveCircuit::DvToHdr10Calibrated;
     const bool lldv = circuit == CurveCircuit::DvToLldv;
-    if ((lldv && !LldvTargetPresented(target, video.output)) ||
-        (expert && !CalibratedTargetPresented(target, video.output)))
+    if (video && ((lldv && !LldvTargetPresented(target, video->output)) ||
+        (expert && !CalibratedTargetPresented(target, video->output))))
       return {};
     const bool signalDomain = IsNativeCurveCircuit(circuit) ||
         circuit == CurveCircuit::DvToDvMaster || circuit == CurveCircuit::DvToDvReference ||
         IsGeneratedDVCurveCircuit(circuit) || IsHDR10PlusOutputCurve(circuit);
-    if (profile.lut && !profile.lut->Identity() && !signalDomain &&
-        ((!HasConversionPreset(profile) && video.output.target != target.peak) ||
-         ((!targetHdr || expert) && (!video.output.gamut || video.output.gamut != target.gamut))))
+    if (video && profile.lut && !profile.lut->Identity() && !signalDomain &&
+        ((!HasConversionPreset(profile) && video->output.target != target.peak) ||
+         ((!targetHdr || expert) && (!video->output.gamut || video->output.gamut != target.gamut))))
       return {};
     const float peak = ConversionOutputPeak(profile, target.peak);
     return FitsProfileTarget(profile, route, peak, target.primaries, target.xy) &&
@@ -556,7 +570,7 @@ private:
       const auto* profile = snapshot.Find(request.id);
       if (!profile || profile->revision != request.profileRevision) return refuse("profile-changed");
       if (request.enabled && (!ToneCurves::SupportsProcessing(request.circuit, *profile) ||
-                              !MatchesTarget(request.circuit, *profile,target,video).value_or(false)))
+                              !MatchesTarget(request.circuit, *profile,target,&video).value_or(false)))
         return refuse("target-or-capability");
     }
 

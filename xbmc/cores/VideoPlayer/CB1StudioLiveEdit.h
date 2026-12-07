@@ -91,6 +91,8 @@ public:
     draft.reset();
   }
 
+  bool AwaitingTarget(bool freshFrame) const { return suspended && !freshFrame; }
+
   bool Resume(uint64_t gen, uint64_t rev)
   {
     if (!Active() || !suspended || gen != generation || rev <= revision)
