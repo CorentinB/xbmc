@@ -239,6 +239,7 @@ public:
     uint64_t hdr10plusCurveId{}, hdr10plusCurveRevision{};
     uint64_t selectionRevision{};
     DVBRIDGE::CurveRecipe recipe{};
+    unsigned hdr10LinkBits{};
   };
   uint64_t PendingSourceGeneration() const { return m_pendingSourceInfo.informationGeneration; }
   uint64_t PendingSelectionRevision() const { return m_requested.revision; }

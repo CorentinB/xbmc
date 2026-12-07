@@ -87,7 +87,7 @@ public:
 #ifdef HAVE_DVBRIDGE
   bool FlipDVBridgePage(CDVBridgeState& state, bool restore, bool async = false,
                         bool retainSignal = false, struct gbm_bo* bo = nullptr,
-                        bool strictHDR10 = false);
+                        unsigned hdr10Guard = 0);
   bool CompleteDVBridgePage(int timeoutMs = 0);
   bool SupportsNativeDVOutput(bool requireCurrentMode = true) const;
   bool SupportsDVOutputMode(bool requireCurrentMode = true) const;

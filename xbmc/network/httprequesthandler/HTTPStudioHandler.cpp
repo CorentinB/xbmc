@@ -396,17 +396,14 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
           signal["linkBits"] = depth;
         }
       }
-      // This AMD property is committed only after an exact SDR-free HDR10
-      // 4:2:2 12-bit timing passes the atomic check.
-      if (*info.outputType==VideoOutputType::HDR10 && connector &&
-          connector->GetPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR")==2)
-      {
-        signal["linkFormat"] = "YCbCr 4:2:2";
-        signal["linkBits"] = 12;
-      }
     }
   }
 #endif
+  if (*info.outputType==VideoOutputType::HDR10 && output.minimumLinkBits==12)
+  {
+    signal["linkFormat"] = "YCbCr 4:2:2";
+    signal["linkBits"] = output.minimumLinkBits;
+  }
   if (output.lldv)
   {
     const auto& lldv = *output.lldv;

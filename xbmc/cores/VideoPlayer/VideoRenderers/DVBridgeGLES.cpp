@@ -5187,6 +5187,7 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
 #endif
   DVBRIDGE::StreamSnapshot::Output output{m_pendingInfo,m_outputBits,peak,
       m_hdr10 && !m_advanced && m_hdr10Session && m_hdr10Session->output.level6};
+  output.minimumLinkBits = submission.hdr10LinkBits;
   output.requested = DVBRIDGE::PolicyCode(m_pendingExpansion ? m_requested.SDRExpansionPolicy() : m_requested.Policy());
   output.sdrExpanded=m_pendingExpansion;
   output.felUpscaling = submission.felBackend == 3 ? 2 : submission.felBackend == 2 ? 0 : submission.felBackend == 1 ? 1 : -1;

@@ -38,8 +38,9 @@ constexpr Selection SelectCurveRoute(int selected, bool sourceHdr, bool sourceEx
              : Selection{Output::Native, Refusal::SDR, sourceHdr};
 }
 
-constexpr bool ConfirmCurveHDR10(int drawableDepth, bool driverGuardStaged)
+constexpr bool ConfirmCurveHDR10(int drawableDepth, bool driverGuardStaged,
+                                bool packed422 = false)
 {
-  return drawableDepth >= 10 && driverGuardStaged;
+  return driverGuardStaged && (drawableDepth >= 10 || (packed422 && drawableDepth == 8));
 }
 }

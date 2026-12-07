@@ -1298,7 +1298,7 @@ bool CWinSystemGbm::CompleteDVBridgePage(int timeoutMs)
 }
 
 bool CWinSystemGbm::FlipDVBridgePage(CDVBridgeState& state, bool restore, bool async,
-                                    bool retainSignal, struct gbm_bo* bo, bool strictHDR10)
+                                    bool retainSignal, struct gbm_bo* bo, unsigned hdr10Guard)
 {
   if (!CompleteDVBridgePage()) return false;
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
@@ -1327,8 +1327,8 @@ bool CWinSystemGbm::FlipDVBridgePage(CDVBridgeState& state, bool restore, bool a
     // The NVIDIA head restart discards the request and must replay both.
     return state.Stage(*drm, restore) && StageTransportPreferences() &&
            (!restore || !retainSignal || RequeueOutputProperties()) &&
-           (!strictHDR10 || !drm->GetConnector()->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ||
-            drm->AddProperty(drm->GetConnector(), "DVBRIDGE_HDR10_DEEP_COLOR", 1));
+           (!hdr10Guard || !drm->GetConnector()->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ||
+            drm->AddProperty(drm->GetConnector(), "DVBRIDGE_HDR10_DEEP_COLOR", hdr10Guard));
   };
   if (valid)
     valid = stage();

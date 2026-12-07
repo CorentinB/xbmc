@@ -59,7 +59,8 @@ inline bool LldvTargetPresented(const ProfileTarget& target, const VideoProcessi
 inline bool CalibratedTargetPresented(const ProfileTarget& target,
                                       const VideoProcessingInfo::Output& output)
 {
-  return target.peak > 0 && output.bits >= 10 && output.target == target.peak &&
+  return target.peak > 0 && (output.bits >= 10 || output.minimumLinkBits == 12) &&
+      output.target == target.peak &&
       static_cast<float>(output.displayBlack) == target.black && output.gamut == target.gamut;
 }
 

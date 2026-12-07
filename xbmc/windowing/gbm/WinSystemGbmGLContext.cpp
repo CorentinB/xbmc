@@ -709,17 +709,30 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
               m_queuedColorspace == connector->GetPropertyEnumValue(
                   "Colorspace", m_convertedSDRYuv422 ? "BT2020_YCC" : "BT2020_RGB"));
         }
-        const bool valid = drm && bo && signalReady &&
-            (m_sdrConversion || (drm->GetConnector()->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ?
-             drm->AddProperty(drm->GetConnector(), "DVBRIDGE_HDR10_DEEP_COLOR",
-                 m_dvSelection.hdr10Reference42212 ? 2 : 1) : FloatOutputUsable()));
+        bool valid = drm && bo && signalReady;
+        bool exactHDR10Guard = false;
+        if (valid && !m_sdrConversion)
+        {
+          auto* connector = drm->GetConnector();
+          const bool hasGuard = connector && connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR");
+          const bool guarded = hasGuard && drm->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR",
+              m_dvSelection.hdr10Reference42212 ? 2 : 1);
+          exactHDR10Guard = guarded && m_dvSelection.hdr10Reference42212;
+          valid = hasGuard ? guarded : FloatOutputUsable();
+        }
         if (drm) drm->StageHDR10Plus(submitted.hdr10plus, submitted.informationGeneration);
         AnnounceCB1Mode(true);
         const bool nvidiaRestore = m_dvState.CapturedBackend() == CDVBridgeState::Backend::NVIDIA;
         if (drm) drm->SetCB1PresentationPts(m_preparedRenderPts);
-        presented = drm && (nvidiaRestore ? (valid && FlipDVBridgePage(m_dvState,true,false,true,bo,!m_sdrConversion)) :
+        presented = drm && (nvidiaRestore ? (valid && FlipDVBridgePage(m_dvState,true,false,true,bo,
+                                m_sdrConversion ? 0u : (exactHDR10Guard ? 2u : 1u))) :
                             drm->FlipPageTransactional(valid ? bo : nullptr, false, asynchronous));
-        if (presented) TrackCB1VideoPage(drm->HasPendingCB1Page());
+        if (presented)
+        {
+          if (exactHDR10Guard && !drm->LastCommitFellBack())
+            submitted.hdr10LinkBits = 12;
+          TrackCB1VideoPage(drm->HasPendingCB1Page());
+        }
         CompleteCB1Mode(presented,true);
         if (signalChange && bo)
         {

@@ -305,8 +305,8 @@ public:
         m_snapshot.output.reason=m_snapshot.transaction.reason;
       m_snapshot.output.fallback |= m_snapshot.output.reason!=OutputReason::None;
       m_snapshot.output.requested=m_snapshot.transaction.requested;
-      if (!output.lldv)
-        m_snapshot.output.minimumLinkBits=(output.flags & CDVPlaybackInfo::HDR10) ? 10 : 0;
+      if (!output.lldv && !output.minimumLinkBits && (output.flags & CDVPlaybackInfo::HDR10))
+        m_snapshot.output.minimumLinkBits = 10;
     }
     m_snapshot.referenceWarning=false;
     if (m_snapshot.transaction.identity==identity)
@@ -486,13 +486,13 @@ private:
 inline void DVBRIDGE::StreamTelemetry::PublishNativeInfo(uint64_t generation, bool force)
 {
   // Bounded summaries refresh at 2 Hz; accepted mode/format changes publish immediately.
-  using Key=std::tuple<uint64_t,uint64_t,uint64_t,uint64_t,unsigned,int,uint32_t,unsigned,bool,int>;
+  using Key=std::tuple<uint64_t,uint64_t,uint64_t,uint64_t,unsigned,int,uint32_t,unsigned,unsigned,bool,int>;
   static Key previous{};
   static std::chrono::steady_clock::time_point next;
   const auto source=Read();
   const auto& output=source.output;
   const Key key{generation,output.stream,output.revision,output.selectionRevision,output.flags,output.effective,
-      output.format,output.bits,output.fallback,int(output.reason)};
+      output.format,output.bits,output.minimumLinkBits,output.fallback,int(output.reason)};
   const auto now=std::chrono::steady_clock::now();
   // Studio's already accepted one-shot must identify this exact picture.
   if (!force && now<next && key==previous) return;
