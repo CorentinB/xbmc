@@ -177,8 +177,8 @@ public:
 
   // Only the native accepted-frame cache can supply these values. The caller
   // has already verified the effective route and target.
-  bool Presented(uint64_t gen, uint64_t stream, uint64_t selection, uint64_t id,
-                 uint64_t profileRevision, uint64_t picture)
+  bool MatchesPresentation(uint64_t gen, uint64_t stream, uint64_t selection, uint64_t id,
+                           uint64_t profileRevision, uint64_t picture) const
   {
     if (!Active() || suspended || gen != generation || !stream || !picture || selection != revision)
       return false;
@@ -186,7 +186,13 @@ public:
     const uint64_t expectedId = adjusted && !restoring ? 0 : originalId;
     const uint64_t expectedRevision = creative ? revision :
         adjusted && !restoring ? 0 : originalRevision;
-    if (id != expectedId || profileRevision != expectedRevision)
+    return id == expectedId && profileRevision == expectedRevision;
+  }
+
+  bool Presented(uint64_t gen, uint64_t stream, uint64_t selection, uint64_t id,
+                 uint64_t profileRevision, uint64_t picture)
+  {
+    if (!MatchesPresentation(gen, stream, selection, id, profileRevision, picture))
       return false;
     presented = picture;
     presentedStream = stream;

@@ -256,7 +256,9 @@ Json ObservationState(const Json& playback, const Json& player)
 {
   if (!player.value("playing",false)) return {{"state","unavailable"}};
   if (playback.value("state",std::string{})=="presented") return playback;
-  const bool readOnly=playback.value("reason",std::string{})=="no-active-circuit";
+  const auto reason=playback.value("reason",std::string{});
+  const bool readOnly=reason=="no-active-circuit";
+  const bool live=reason=="live-edit-active";
   auto& cache=CServiceBroker::GetDataCacheCore();
   const auto generation=cache.GetVideoProcessingGeneration();
   const auto prefs=DVBRIDGE::InspectOutputSettings();
@@ -265,15 +267,30 @@ Json ObservationState(const Json& playback, const Json& player)
   const bool hlgFallback=info.outputType==VideoOutputType::SDR &&
       output.nativeCurveCircuit==static_cast<int>(CB1::ToneCurves::CurveCircuit::HlgNative) &&
       playback.value("state",std::string{})=="configured";
-  if (!readOnly && !hlgFallback) return playback;
+  if (!readOnly && !hlgFallback && !live) return playback;
   if (!prefs || !generation || info.informationGeneration!=generation ||
       !output.stream || !output.picture || !output.revision || !output.selectionRevision ||
-      output.selectionRevision!=prefs->revision || output.toneCurveId || output.toneCurveRevision ||
-      generation!=cache.GetVideoProcessingGeneration())
+      output.selectionRevision!=prefs->revision)
+    return {{"state","pending"}};
+  if (live)
+  {
+    std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
+    const auto& edit=DVBRIDGE::studioEdit;
+    if (!edit.presented || edit.presentedStream!=output.stream ||
+        DVBRIDGE::frameOutputRevision!=prefs->revision ||
+        prefs->studioDraft.revision!=output.selectionRevision ||
+        edit.Expired(CB1::Studio::LiveEdit::Clock::now()) ||
+        !edit.MatchesPresentation(generation,output.stream,output.selectionRevision,
+                                  output.toneCurveId,output.toneCurveRevision,output.picture))
+      return {{"state","pending"}};
+  }
+  else if (output.toneCurveId || output.toneCurveRevision)
+    return {{"state","pending"}};
+  if (generation!=cache.GetVideoProcessingGeneration())
     return {{"state","pending"}};
   return {{"state","presented"},{"generation",generation},{"stream",output.stream},
     {"picture",output.picture},{"revision",output.selectionRevision},
-    {"effectiveId",0},{"effectiveProfileRevision",0}};
+    {"effectiveId",output.toneCurveId},{"effectiveProfileRevision",output.toneCurveRevision}};
 }
 const char* StudioGamut(int primaries)
 {
