@@ -554,7 +554,7 @@ Json ReadVideoAnalyzer(uint64_t since, uint64_t picture, bool freeze, std::strin
               {"dropped",stream.dropped},{"skipped",stream.skipped}};
   const auto scope = [&](const AnalyzerScope& s, std::string_view signal) {
     Json data{{"peak",s.peak},{"mean",s.mean},{"histogram",s.histogram},{"waveform",s.waveform}};
-    if (!s.pqRgb.empty() && (freeze || rgb == signal))
+    if (!s.pqRgb.empty() && (freeze || rgb == "both" || rgb == signal))
     {
       // Packed PQ triplets in raster order as little-endian uint32 values.
       std::string bytes(s.pqRgb.size() * sizeof(uint32_t), '\0');

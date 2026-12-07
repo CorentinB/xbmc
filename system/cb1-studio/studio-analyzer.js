@@ -123,31 +123,24 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
   const byId = id => document.getElementById(id);
   const panel = byId('video-analyzer');
   if (!panel) return;
-  const dock = panel.parentElement;
-  const toggle = byId('analyzer-toggle');
+  const body = byId('analyzer-body');
+  const statusBar = byId('analyzer-readings');
+  const controls = byId('analyzer-window-controls');
+  const toggles = [byId('analyzer-toggle'), byId('analyzer-chevron')];
   const status = byId('analyzer-status');
-  const graph = byId('analyzer-scope');
+  const histogram = byId('analyzer-histogram');
+  const waveform = byId('analyzer-waveform');
+  const chromaticity = byId('analyzer-chromaticity');
   const histogramScale = byId('analyzer-histogram-scale');
   const scopeDomain = byId('analyzer-domain');
   const waveformView = byId('waveform-view');
-  const waveformLegend = byId('analyzer-waveform-legend');
   const scopeUnit = byId('analyzer-scope-unit');
-  const scopePeaks = {waveform:1000, histogram:1000};
   const traceColours = ['#ff564a','#5af386','#6999ff'];
   // Reproject measured luminance to the 100-nit BT.1886 reference signal.
   const sdrLevels = pqLinear.map(linear=>Math.min(1,(100*linear)**(1/2.4)));
   const density = document.createElement('canvas');
   density.width = 64;
   const densityContext = density.getContext('2d');
-  const sidebar = byId('analyzer-sidebar');
-  const stage = dock.querySelector('.onscreen-stage');
-  const comparison = dock.querySelector('.onscreen-comparison');
-  const signalInfo = byId('onscreen-info');
-  const viewButtons = comparison.querySelector('.compare');
-  const referenceButtons = comparison.querySelector('.comparison-switch');
-  const referenceSlots = referenceButtons.querySelector('.comparison-slots');
-  const referenceTrigger = byId('compare-reference-trigger');
-  const referenceMenu = byId('compare-reference-menu');
   const timeline = byId('analyzer-history');
   const overlay = byId('analyzer-overlay');
   const maskButtons = [byId('analyzer-highlight-mask'),byId('analyzer-shadow-mask')];
@@ -156,11 +149,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
   const freeze = byId('analyzer-freeze');
   const live = byId('analyzer-live');
   const resize = new ResizeObserver(draw);
-  resize.observe(graph);
-  resize.observe(timeline);
+  for (const canvas of [histogram, timeline, waveform, chromaticity]) resize.observe(canvas);
 
-  let running = false, frozen = false, detached = false, pending = false;
-  let mode = 'waveform', domain = 'output', last = {};
+  let running = false, frozen = false, pending = false;
+  let cieDomain='output', last={};
   let sequence = '0', context = '', selectionKey = '', points = [], queue = [];
   let timer = 0, animation = 0, epoch = 0, nextDraw = 0;
   const colours = {source:'#a9d7f3', output:'#79e3a0', grid:'#364044', text:'#b1bec5'};
@@ -215,8 +207,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
   }
 
   function signal() {
-    return preview().signals?.[domain];
+    return preview().signals?.[waveformDomain()];
   }
+
+  const waveformDomain = () => last.output || !last.input ? 'output' : 'input';
 
   function drawRgbTrace(plot, raster, columns, channel, start, width, limit, sdr, lumaWeights) {
     const {ctx,top,bottom} = plot;
@@ -250,7 +244,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
   function drawWaveform(plot, sdr, gamut) {
     const {ctx,left,right,top,bottom} = plot;
     const width=right-left;
-    const peak=Number(histogramScale.value);
+    const peak=Number(byId('analyzer-scale').value);
     const limit=sdr?1:Math.round(pqSignal(peak)*1023)/1023;
     ctx.fillStyle='#101517';
     ctx.fillRect(left,top,width,bottom-top);
@@ -266,7 +260,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
         grid(plot,nits(tick),lastY);
       }
     }
-    const scope=last[domain];
+    const scope=last[waveformDomain()];
     const view=waveformView.value;
     const raster=studioRgbRaster(scope);
     const columns=scope?.rgbWidth;
@@ -317,31 +311,11 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     }
   }
 
-  function drawScope() {
-    const plot = viewport(graph);
-    if (!plot) return;
-    const {ctx,left,right,top,bottom} = plot;
-    const width = right-left, height = bottom-top;
-    if (mode === 'cie') {
-      scopeUnit.textContent='CIE 1931 xy';
-      scopeUnit.title='';
-      histogramScale.hidden=true;
-      drawCiePlot(plot,last[domain],colours);
-      return;
-    }
-    if (mode === 'waveform') {
-      const current=signal();
-      const sdr=current?.format==='SDR';
-      scopeUnit.textContent=sdr?'IRE':'nits';
-      scopeUnit.title=sdr?translate('SDR reference · 100 IRE at 100 nits (BT.1886)'):'';
-      histogramScale.hidden=sdr;
-      drawWaveform(plot,sdr,current?.gamut);
-      return;
-    }
-
-    scopeUnit.textContent='nits / %';
-    scopeUnit.title=translate('Luminance in nits · percentage of sampled pixels');
-    histogramScale.hidden=false;
+  function drawHistogram() {
+    const plot=viewport(histogram);
+    if(!plot)return;
+    const {ctx,left,right,top,bottom}=plot;
+    const width=right-left,height=bottom-top;
     const traces = [last.input?.histogram,last.output?.histogram].map(bins=>{
       if(!bins) return [];
       const sum = bins.reduce((a,b)=>a+Number(b),0);
@@ -482,8 +456,19 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
 
   function draw() {
     if (!running) return;
-    drawScope();
+    drawHistogram();
     drawHistory();
+    const wave=viewport(waveform), cie=viewport(chromaticity);
+    const current=signal();
+    const sdr=current?.format==='SDR';
+    const domain=waveformDomain();
+    scopeUnit.textContent=(sdr?'IRE':'nits')+' · '+translate(domain==='input'?'Input':'Output');
+    if(wave) drawWaveform(wave,sdr,current?.gamut);
+    if(cie) {
+      const useInput=cieDomain==='input' || (!studioCieMatrix(last.output) && studioCieMatrix(last.input));
+      scopeDomain.value=useInput?'input':'output';
+      drawCiePlot(cie,last[scopeDomain.value],colours);
+    }
     for(const key of ['input','output']) {
       byId('analyzer-'+key+'-peak').textContent=nits(last[key]?.peak);
       byId('analyzer-'+key+'-mean').textContent=nits(last[key]?.mean);
@@ -541,11 +526,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       const {frame,show}=preview();
       const requestMask=show && frame?.picture && performance.now()-maskTime>260;
       if(requestMask) maskTime=performance.now();
-      const rgb = mode==='cie' || (mode==='waveform' &&
-        (waveformView.value!=='luma' || signal()?.format==='SDR')) ? domain : null;
-      const result=await api('videoAnalyzer',{seq:sequence,
-        ...(requestMask ? {picture:frame.picture} : {}),
-        ...(rgb ? {rgb} : {})});
+      const rgb=waveformDomain()==='input' ? 'input' :
+        cieDomain==='input' || (last.output && !studioCieMatrix(last.output)) ? 'both' : 'output';
+      const result=await api('videoAnalyzer',{seq:sequence,rgb,
+        ...(requestMask ? {picture:frame.picture} : {})});
       if(token!==epoch || !running || frozen || !choice.matches(result)) return;
       const key=[result.generation,result.stream,result.selectionRevision,result.id,result.profileRevision].join(':');
       if(key!==context){reset();context=key;}
@@ -557,48 +541,22 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
         while(points.length>360) points.shift();
       }
       if(result.input || result.output || result.history.length) last={input:result.input,output:result.output};
-      const scope=last[domain];
-      setStatus(scope ? (mode==='cie' && !studioCieMatrix(scope) ? 'Waiting for chromaticity data' :
-        rgb === domain && !scope.rgbSamples ? 'Waiting for RGB measurements' : choice.reason) :
-        'Waiting for signal measurements');
+      setStatus(last.input || last.output ? choice.reason : 'Waiting for signal measurements');
       draw();
     } catch (error) {
       if(token===epoch) setStatus('Analysis unavailable');
     } finally {pending=false;}
   }
 
-  function setDocked(value) {
-    dock.classList.toggle('analyzer-docked',value);
-    sidebar.hidden=!value;
-    if(value){
-      sidebar.append(signalInfo,viewButtons,referenceButtons);
-      referenceMenu.append(referenceSlots);
-      referenceTrigger.hidden=false;
-    } else {
-      if(referenceMenu.matches(':popover-open'))referenceMenu.hidePopover();
-      referenceTrigger.hidden=true;
-      referenceButtons.append(referenceSlots);
-      stage.prepend(signalInfo);
-      comparison.append(viewButtons,referenceButtons);
-    }
-  }
-
   function open(value) {
+    if(value===running)return;
     ++epoch;
     running=value;
-    panel.hidden=!value;
-    setDocked(value);
-    toggle.setAttribute('aria-pressed',String(value));
+    body.hidden=statusBar.hidden=controls.hidden=!value;
+    for(const toggle of toggles)toggle.setAttribute('aria-expanded',String(value));
     clearInterval(timer);cancelAnimationFrame(animation);
-    if(!value) {
-      reset();overlay.hidden=true;
-      panel.classList.remove('detached');
-      if(detached) dock.append(panel);
-      detached=false;
-      byId('analyzer-detach').setAttribute('aria-pressed','false');
-      return;
-    }
-    reset();
+    reset();overlay.hidden=true;
+    if(!value)return;
     selectionKey='';
     setStatus('');
     frozen=false;
@@ -610,17 +568,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     animation=requestAnimationFrame(animate);
   }
 
-  toggle.onclick=()=>open(!running);
-  byId('analyzer-close').onclick=()=>{open(false);toggle.focus();};
-  byId('analyzer-detach').onclick=()=>{
-    detached=!detached;
-    (detached?document.body:dock).append(panel);
-    panel.classList.toggle('detached',detached);
-    setDocked(!detached);
-    byId('analyzer-detach').setAttribute('aria-pressed',String(detached));
-    byId('analyzer-detach').focus();
-    draw();
-  };
+  for(const toggle of toggles)toggle.onclick=()=>open(!running);
   freeze.onclick=async ()=>{
     const choice=syncSelection();
     const {frame,show}=preview();
@@ -652,34 +600,10 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     if(!frozen) return;
     ++epoch;reset();resume();poll();
   };
-  function updateScope() {
-    waveformLegend.querySelector('.luma-key').hidden=mode!=='waveform' || waveformView.value!=='luma';
-    for(const key of waveformLegend.querySelectorAll('.red-key,.green-key,.blue-key'))
-      key.hidden=mode!=='waveform' || waveformView.value==='luma';
-    for(const key of waveformLegend.querySelectorAll('.histogram-key'))
-      key.hidden=mode!=='histogram';
-    for(const key of waveformLegend.querySelectorAll('.cie-key'))
-      key.hidden=mode!=='cie';
-    draw();
-    poll();
-  }
-
-  scopeDomain.onchange=event=>{domain=event.target.value;updateScope();};
-  waveformView.onchange=updateScope;
-  histogramScale.onchange=event=>{scopePeaks[mode]=event.target.value;draw();};
+  scopeDomain.onchange=()=>{cieDomain=scopeDomain.value;draw();poll();};
+  waveformView.onchange=draw;
+  histogramScale.onchange=draw;
   byId('analyzer-scale').onchange=draw;
-  const modes=['waveform','histogram','cie'];
-  for(const name of modes) {
-    byId('analyzer-'+name).onclick=()=>{
-      mode=name;
-      scopeDomain.hidden = mode === 'histogram';
-      waveformView.hidden = mode !== 'waveform';
-      if(mode!=='cie')histogramScale.value=scopePeaks[mode];
-      for(const other of modes)
-        byId('analyzer-'+other).setAttribute('aria-pressed',String(other===mode));
-      updateScope();
-    };
-  }
   for(const button of maskButtons)button.onclick=()=>{
     button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
     drawMask();

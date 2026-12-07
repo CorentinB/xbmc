@@ -131,8 +131,7 @@
                       <button id="adaptation-speed-info" type="button" class="setting-info-trigger"
                               aria-controls="adaptation-speed-help" aria-expanded="false"><span>i</span></button>
                     </div>
-                    <input type="range" id="adaptation-speed-range" min="0.5" max="2" step="0.1">
-                    <div class="recipe-adjust"><span class="recipe-value">
+                                        <div class="recipe-adjust"><span class="recipe-value">
                       <input type="number" id="adaptation-speed" min="0.5" max="2" step="0.1"><span>×</span>
                     </span></div>
                     <div id="adaptation-speed-help" popover="auto" aria-labelledby="adaptation-speed-title">
@@ -187,9 +186,8 @@
         <section id="tweak-panel" class="panel tweaks" hidden><div class="panel-heading"><h2 id="tweak-title"></h2><button id="reset-group">Reset group</button></div><div id="reference-controls" hidden></div><div id="tweak-controls"></div><div id="clf-controls" hidden></div></section>
         </div>
         <section class="panel onscreen" id="onscreen">
-          <div class="panel-heading"><h2>Onscreen</h2><div class="onscreen-status"><span id="frame-badge" class="badge" hidden></span><span id="capture-status" class="status">Unavailable</span></div><div class="onscreen-actions"><button id="analyzer-toggle" type="button" aria-pressed="false">Analyzer</button><div class="segmented frame-segments" role="group" aria-label="Frame fit"><button id="frame-crop" aria-pressed="false" title="Crop black bars in the browser">Crop</button><button id="frame-fit" aria-pressed="true" title="Show the full uncropped capture">Full frame</button></div></div></div>
-          <div class="onscreen-stage">
-            <div id="onscreen-info" class="onscreen-info">
+          <div class="panel-heading"><h2>Onscreen</h2><div class="onscreen-status"><span id="frame-badge" class="badge" hidden></span><span id="capture-status" class="status">Unavailable</span></div><div class="onscreen-actions"><div class="segmented frame-segments" role="group" aria-label="Frame fit"><button id="frame-crop" aria-pressed="false" title="Crop black bars in the browser">Crop</button><button id="frame-fit" aria-pressed="true" title="Show the full uncropped capture">Full frame</button></div></div></div>
+          <div id="onscreen-info" class="onscreen-info">
               <div class="onscreen-info-side">
                 <span id="onscreen-input-label">Input</span><strong id="onscreen-input-format">Nothing playing</strong>
                 <span id="onscreen-input-mode"></span><span id="onscreen-input-detail"></span>
@@ -198,82 +196,70 @@
                 <span id="onscreen-output-label">Output</span><strong id="onscreen-output-format">&#8212;</strong>
                 <span id="onscreen-output-mode"></span><span id="onscreen-output-detail"></span>
               </div>
+          </div>
+          <div class="onscreen-player">
+            <div class="onscreen-stage">
+              <div class="picture" id="picture"><div id="video-viewport" hidden><img id="video-frame" alt="Current Kodi video frame, SDR browser view" hidden><canvas id="analyzer-overlay" hidden aria-hidden="true"></canvas></div><div id="capture-placeholder">No capture available</div></div>
             </div>
-            <div class="picture" id="picture"><div id="video-viewport" hidden><img id="video-frame" alt="Current Kodi video frame, SDR browser view" hidden><canvas id="analyzer-overlay" hidden aria-hidden="true"></canvas></div><div id="capture-placeholder">No capture available</div></div>
-            <div id="analyzer-sidebar" hidden></div>
-          </div>
-          <div class="onscreen-transport">
-            <div class="time-row"><strong id="elapsed">—</strong><span id="duration" class="muted">—</span></div><input type="range" id="timeline" min="0" max="1" step="1" value="0" aria-label="Seek playback" disabled>
-            <div class="player-actions"><button data-play="back" disabled>−10s</button><button data-play="pause" disabled>Pause</button><button data-play="forward" disabled>+10s</button><button data-play="stop" disabled>Stop</button><button id="more-player" class="mobile-only">More</button></div>
-          </div>
-          <div class="onscreen-comparison">
-            <div class="compare"><span class="control-label">View</span><div class="segmented view-segments" role="group" aria-label="View"><button id="original" aria-pressed="false" disabled>Original</button><button id="adjusted" aria-pressed="false" disabled>Adjusted</button></div><span class="muted view-format">SDR browser view</span></div>
-            <div class="comparison-switch">
-              <span class="control-label">Compare</span>
-              <div class="comparison-controls">
-                <div class="segmented profile-segments" role="group" aria-label="Adjusted profile"><button id="compare-view-editable" aria-pressed="true">Editable</button><button id="compare-view-1" aria-pressed="false" disabled>Ref 1</button><button id="compare-view-2" aria-pressed="false" disabled>Ref 2</button></div>
-                <button id="compare-reference-trigger" type="button" aria-controls="compare-reference-menu" aria-expanded="false" aria-label="Change comparison references" title="Change comparison references" hidden><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.8l.6-2.7L8.7 1l2.2 2.2-6.1 6.1L2 9.8Zm5.3-7.4 2.2 2.2"/></svg></button>
-              </div>
-              <div class="comparison-slots" aria-label="Saved comparison profiles">
-                <label class="compare-slot"><span>Ref 1</span><select id="compare-ref-1" aria-label="Reference 1"><option value="">None</option></select><small id="compare-ref-status-1" role="status"></small></label>
-                <label class="compare-slot"><span>Ref 2</span><select id="compare-ref-2" aria-label="Reference 2"><option value="">None</option></select><small id="compare-ref-status-2" role="status"></small></label>
+            <div class="onscreen-transport">
+              <div class="time-row"><strong id="elapsed">—</strong><span id="duration" class="muted">—</span></div><input type="range" id="timeline" min="0" max="1" step="1" value="0" aria-label="Seek playback" disabled>
+              <div class="player-actions"><button data-play="back" disabled>−10s</button><button data-play="pause" disabled>Pause</button><button data-play="forward" disabled>+10s</button><button data-play="stop" disabled>Stop</button><button id="more-player" class="mobile-only">More</button></div>
+            </div>
+            <div class="onscreen-comparison">
+              <div class="compare"><span class="control-label">View</span><div class="segmented view-segments" role="group" aria-label="View"><button id="original" aria-pressed="false" disabled>Original</button><button id="adjusted" aria-pressed="false" disabled>Adjusted</button></div></div>
+              <div class="comparison-switch">
+                <span class="control-label">Compare</span>
+                <div class="comparison-controls">
+                  <div class="segmented profile-segments" role="group" aria-label="Adjusted profile"><button id="compare-view-editable" aria-pressed="true">Editable</button><button id="compare-view-1" aria-pressed="false" disabled>Ref 1</button><button id="compare-view-2" aria-pressed="false" disabled>Ref 2</button></div>
+                  <button id="compare-reference-trigger" type="button" aria-controls="compare-reference-menu" aria-expanded="false" aria-label="Change comparison references" title="Change comparison references"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9.8l.6-2.7L8.7 1l2.2 2.2-6.1 6.1L2 9.8Zm5.3-7.4 2.2 2.2"/></svg></button>
+                </div>
               </div>
             </div>
           </div>
           <div id="compare-reference-menu" popover="auto" role="dialog" aria-labelledby="compare-reference-title">
             <h3 id="compare-reference-title">Compare references</h3>
+              <div class="comparison-slots" aria-label="Saved comparison profiles">
+                <label class="compare-slot"><span>Ref 1</span><select id="compare-ref-1" aria-label="Reference 1"><option value="">None</option></select><small id="compare-ref-status-1" role="status"></small></label>
+                <label class="compare-slot"><span>Ref 2</span><select id="compare-ref-2" aria-label="Reference 2"><option value="">None</option></select><small id="compare-ref-status-2" role="status"></small></label>
+              </div>
           </div>
-          <section id="video-analyzer" class="video-analyzer" aria-labelledby="analyzer-title" hidden>
-            <header class="analyzer-heading">
-              <h2 id="analyzer-title">Video Analyzer</h2>
-              <div class="analyzer-readings" aria-label="Input to output luminance in nits">
-                <span>Peak <b id="analyzer-input-peak">—</b> → <b id="analyzer-output-peak">—</b> nits</span>
-                <span>Mean <b id="analyzer-input-mean">—</b> → <b id="analyzer-output-mean">—</b> nits</span>
-              </div>
-              <div class="analyzer-mask-controls">
-                <button id="analyzer-highlight-mask" aria-pressed="false" title="Show estimated highlight clipping"><span>Highlight clipping</span><b id="analyzer-highlight-percent">—</b></button>
-                <button id="analyzer-shadow-mask" aria-pressed="false" title="Show estimated shadow clipping"><span>Shadow clipping</span><b id="analyzer-shadow-percent">—</b></button>
-              </div>
-              <div class="analyzer-window-controls">
-                <div class="segmented" role="group" aria-label="Measurement mode"><button id="analyzer-live" aria-pressed="true">Live</button><button id="analyzer-freeze" aria-pressed="false">Freeze</button></div>
-                <button id="analyzer-detach" class="text-button" type="button" aria-label="Detach analyzer" aria-pressed="false">↗</button>
-                <button id="analyzer-close" class="text-button" type="button" aria-label="Close analyzer">×</button>
-              </div>
-              <span id="analyzer-status" class="muted" role="status" hidden></span>
-            </header>
-            <div class="analyzer-chart-list">
-              <div class="analyzer-chart">
-                <div class="analyzer-chart-heading">
-                  <h3>Scope <small id="analyzer-scope-unit" class="muted"></small></h3>
-                  <div class="analyzer-legend" id="analyzer-waveform-legend">
-                    <span class="analyzer-key luma-key">Y</span>
-                    <span class="analyzer-key red-key" hidden>R</span><span class="analyzer-key green-key" hidden>G</span><span class="analyzer-key blue-key" hidden>B</span>
-                    <span class="analyzer-key source-key histogram-key" hidden>Input</span><span class="analyzer-key dynamic-key histogram-key" hidden>Output</span>
-                    <span class="analyzer-key cie-key cie-709" hidden>BT.709</span><span class="analyzer-key cie-key cie-p3" hidden>P3</span><span class="analyzer-key cie-key cie-2020" hidden>BT.2020</span>
-                  </div>
-                  <div class="analyzer-chart-controls">
-                    <div class="segmented analyzer-scope-segments" role="group" aria-label="Scope"><button id="analyzer-waveform" aria-pressed="true">Waveform</button><button id="analyzer-histogram" aria-pressed="false">Histogram</button><button id="analyzer-cie" aria-pressed="false">CIE Plot</button></div>
-                    <select id="waveform-view" aria-label="Waveform view"><option value="luma">Luma</option><option value="overlay">RGB Overlay</option><option value="parade">RGB Parade</option></select>
-                    <select id="analyzer-domain" aria-label="Signal to analyse"><option value="input">Input</option><option value="output" selected>Output</option></select>
-                    <select id="analyzer-histogram-scale" aria-label="Scope scale"><option value="20">20 nits</option><option value="100">100 nits</option><option value="200">200 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select>
-                  </div>
-                </div>
-                <canvas id="analyzer-scope" aria-label="Video signal scope"></canvas>
-              </div>
-              <div class="analyzer-chart analyzer-history">
-                <div class="analyzer-chart-heading">
-                  <h3>Luminance history <small class="muted">nits</small></h3>
-                  <div class="analyzer-legend"><span class="analyzer-key source-key">Measured peak</span><span class="analyzer-key dynamic-key">DTM peak</span><span class="analyzer-key gap-key">Missing sample</span></div>
-                  <div class="analyzer-chart-controls">
-                    <select id="analyzer-scale" aria-label="History scale"><option value="100">100 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select>
-                  </div>
-                </div>
-                <canvas id="analyzer-history" aria-label="Frame by frame input luminance in nits"></canvas>
-              </div>
-            </div>
-          </section>
         </section>
-
+        <section id="video-analyzer" class="panel video-analyzer" aria-label="Video Analyzer">
+          <header class="analyzer-heading">
+            <h2><button id="analyzer-toggle" type="button" aria-expanded="false" aria-controls="analyzer-body">Video Analyzer</button></h2>
+            <div id="analyzer-readings" class="analyzer-readings" aria-label="Input to output luminance in nits" hidden>
+              <span>Peak <b id="analyzer-input-peak">—</b> → <b id="analyzer-output-peak">—</b> nits</span>
+              <span>Mean <b id="analyzer-input-mean">—</b> → <b id="analyzer-output-mean">—</b> nits</span>
+              <button id="analyzer-highlight-mask" aria-pressed="false" title="Show estimated highlight clipping"><span>Highlight clipping</span> <b id="analyzer-highlight-percent">—</b></button>
+              <button id="analyzer-shadow-mask" aria-pressed="false" title="Show estimated shadow clipping"><span>Shadow clipping</span> <b id="analyzer-shadow-percent">—</b></button>
+            </div>
+            <div id="analyzer-window-controls" class="segmented" role="group" aria-label="Measurement mode" hidden>
+              <button id="analyzer-live" aria-pressed="true">Live</button><button id="analyzer-freeze" aria-pressed="false">Freeze</button>
+            </div>
+            <button id="analyzer-chevron" type="button" aria-label="Video Analyzer" aria-expanded="false" aria-controls="analyzer-body"><i aria-hidden="true"></i></button>
+          </header>
+          <div id="analyzer-body" hidden>
+            <span id="analyzer-status" class="muted" role="status" hidden></span>
+            <div class="analyzer-chart-list">
+              <section class="analyzer-chart">
+                <header><h3>Histogram <small>nits / %</small></h3><select id="analyzer-histogram-scale" aria-label="Histogram scale"><option value="20">20 nits</option><option value="100">100 nits</option><option value="200">200 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select></header>
+                <canvas id="analyzer-histogram" aria-label="Input and output luminance histogram"></canvas>
+              </section>
+              <section class="analyzer-chart">
+                <header><h3>Luminance <small>nits</small></h3><select id="analyzer-scale" aria-label="History scale"><option value="20">20 nits</option><option value="100">100 nits</option><option value="200">200 nits</option><option value="400">400 nits</option><option value="1000" selected>1,000 nits</option><option value="2000">2,000 nits</option><option value="4000">4,000 nits</option><option value="10000">10,000 nits</option></select></header>
+                <canvas id="analyzer-history" aria-label="Frame by frame input luminance in nits"></canvas>
+              </section>
+              <section class="analyzer-chart">
+                <header><h3>Waveform <small id="analyzer-scope-unit"></small></h3><select id="waveform-view" aria-label="Waveform view"><option value="luma">Luma</option><option value="overlay">RGB Overlay</option><option value="parade" selected>RGB Parade</option></select></header>
+                <canvas id="analyzer-waveform" aria-label="Video signal waveform"></canvas>
+              </section>
+              <section class="analyzer-chart">
+                <header><h3>Chromaticity <small>CIE 1931 xy</small></h3><select id="analyzer-domain" aria-label="Signal to analyse"><option value="input">Input</option><option value="output" selected>Output</option></select></header>
+                <div class="analyzer-chromaticity"><canvas id="analyzer-chromaticity" aria-label="CIE 1931 xy chromaticity"></canvas><div class="analyzer-gamut-legend" aria-label="Reference gamuts"><span>BT.709</span><span>P3-D65</span><span>BT.2020</span></div></div>
+              </section>
+            </div>
+          </div>
+        </section>
       </div>
       <span id="live-status" role="status"></span>
     </section>

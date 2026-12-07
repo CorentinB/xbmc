@@ -1165,9 +1165,7 @@ function startStudio() {
   bindBaseSteps('output-peak-nits','anchorNits','target peak');
   bindBaseSteps('expansion-start-nits','anchorNits','expansion start');
   const speedInput=$('adaptation-speed'),speedInfo=$('adaptation-speed-info'),
-    speedHelp=$('adaptation-speed-help'),speedRange=$('adaptation-speed-range'),
-    speedHelpRange=$('adaptation-speed-help-range');
-  const speedRanges=[speedRange,speedHelpRange];
+    speedHelp=$('adaptation-speed-help'),speedRange=$('adaptation-speed-help-range');
   const formatSpeed=value=>value.toFixed(1)+'×';
 
   function speedPath(speed){
@@ -1198,10 +1196,8 @@ function startStudio() {
   function renderSpeed(value,disabled){
     speedInput.disabled=disabled;
     speedInfo.disabled=$('adaptation-speed-control').hidden;
-    for(const slider of speedRanges){
-      slider.disabled=disabled;
-      slider.setAttribute('aria-label',t('Adaptation speed'));
-    }
+    speedRange.disabled=disabled;
+    speedRange.setAttribute('aria-label',t('Adaptation speed'));
     const label=speedInput.labels[0];
     const long=t('Adaptation speed');
     label.title=long;
@@ -1217,9 +1213,9 @@ function startStudio() {
       t('Response to a brighter peak over successive analysed frames.'));
     if($('adaptation-speed-control').hidden&&speedHelp.matches(':popover-open'))
       speedHelp.hidePopover();
-    if(speedRanges.includes(document.activeElement)&&!disabled)return;
+    if(document.activeElement===speedRange&&!disabled)return;
     if(document.activeElement!==speedInput)speedInput.value=value.toFixed(1);
-    for(const slider of speedRanges)slider.value=value;
+    speedRange.value=value;
     syncBaseSteps(speedInput,value);
     renderSpeedExample(value);
   }
@@ -1231,23 +1227,20 @@ function startStudio() {
     if(!Number.isFinite(value))value=draft.advanced.adaptationSpeed??1;
     value=Math.round(Math.max(.5,Math.min(2,value))*10)/10;
     speedInput.value=value.toFixed(1);
-    for(const slider of speedRanges)slider.value=value;
+    speedRange.value=value;
     syncBaseSteps(speedInput,value);
     renderSpeedExample(value);
     if(value!==(draft.advanced.adaptationSpeed??1))
       void changeTone(candidate=>{candidate.advanced.adaptationSpeed=value;});
   }
   bind('adaptation-speed',e=>setAdaptationSpeed(e.target.valueAsNumber),'change');
-  for(const slider of speedRanges){
-    slider.addEventListener('input',()=>{
-      const value=slider.valueAsNumber;
-      speedInput.value=value.toFixed(1);
-      for(const other of speedRanges)if(other!==slider)other.value=value;
-      syncBaseSteps(speedInput,value);
-      renderSpeedExample(value);
-    });
-    slider.addEventListener('change',()=>setAdaptationSpeed(slider.valueAsNumber));
-  }
+  speedRange.addEventListener('input',()=>{
+    const value=speedRange.valueAsNumber;
+    speedInput.value=value.toFixed(1);
+    syncBaseSteps(speedInput,value);
+    renderSpeedExample(value);
+  });
+  speedRange.addEventListener('change',()=>setAdaptationSpeed(speedRange.valueAsNumber));
   bind('adaptation-speed-info',()=>{
     if(speedHelp.matches(':popover-open'))speedHelp.hidePopover();
     else openCurvePopover(speedInfo,speedHelp);
@@ -2073,7 +2066,8 @@ function startStudio() {
       $('scene-dark-values').textContent=sceneValues(...range[0]);
       $('scene-bright-values').textContent=sceneValues(...range[1]);
     }
-    svg+='<text x="'+left+'" y="12">'+esc(outputLabel)+'</text><text x="'+(left+width/2)+'" y="'+(layout.height-6)+'" text-anchor="middle">'+esc(inputLabel)+'</text><line class="axis" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+bottom+'"/><line class="axis" x1="'+left+'" y1="'+bottom+'" x2="'+right+'" y2="'+bottom+'"/>';
+    const outputLabelY=(top+bottom)/2;
+    svg+='<text x="12" y="'+outputLabelY+'" text-anchor="middle" transform="rotate(-90 12 '+outputLabelY+')">'+esc(outputLabel)+'</text><text x="'+(left+width/2)+'" y="'+(layout.height-6)+'" text-anchor="middle">'+esc(inputLabel)+'</text><line class="axis" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+bottom+'"/><line class="axis" x1="'+left+'" y1="'+bottom+'" x2="'+right+'" y2="'+bottom+'"/>';
     const coordinates=points=>points.filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)).map(p=>x(p[0]).toFixed(2)+','+y(p[1]).toFixed(2)).join(' ');
     svg+='<defs><clipPath id="curve-clip"><rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'"/></clipPath></defs><g clip-path="url(#curve-clip)">';
     const base=sourceAxis&&draft.advanced?.tonalRanges?.length?ctx?.basePoints:null;
@@ -2130,8 +2124,11 @@ function startStudio() {
     if(framePoint){
       const [input,output]=framePoint;
       const value=num(input)+' → '+num(output)+' nits';
-      svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="3.25"/>'+
-        '<g class="frame-peak-tag"><rect height="36" rx="4"/>'+
+      svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="3.25"/>';
+      if(dynamic){
+        svg+='<text class="frame-peak-readout" x="'+(right-3)+'" y="'+(bottom-10)+'" text-anchor="end">'+
+          '<tspan class="frame-peak-label">'+esc(t('Peak brightness'))+'</tspan> · '+esc(value)+'</text>';
+      }else svg+='<g class="frame-peak-tag"><rect height="36" rx="4"/>'+
         '<text class="frame-peak-label" x="8" y="14">'+esc(t('Peak brightness'))+'</text>'+
         '<text x="8" y="30">'+esc(value)+'</text></g>';
     }
@@ -2142,7 +2139,7 @@ function startStudio() {
     if(graphMarkup!==svg){
       graph.innerHTML=svg;
       graphMarkup=svg;
-      if(framePoint)positionPeakTag(graph,peakCurve,layout,max,outputMax);
+      if(framePoint&&!dynamic)positionPeakTag(graph,peakCurve,layout,max,outputMax);
       drawGraphHover=attachGraphHover(graph,points,layout,max,outputMax);
       drawGraphHover?.();
     }
