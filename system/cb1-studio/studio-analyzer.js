@@ -326,7 +326,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     const position = value => value === 0 ? 0 : 1 + 63 * (Math.log10(Math.max(.001,value)) + 3) / 7;
     const limit = position(peak);
     const toX = value => left + width * value / limit;
-    const binsVisible = Math.ceil(limit - .5) + 1;
+    const binsVisible = Math.ceil(limit);
     const visible = traces.flatMap(bins => bins.slice(0,binsVisible));
     const maximum = Math.max(10,Math.ceil(Math.max(...visible)/10)*10);
     const outputLimit=last.output?.limit,limitColour='#ff9a97';
@@ -341,8 +341,11 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
     for (const [index,bins] of traces.entries()) {
       const curve=new Path2D();
       ctx.strokeStyle=index===0?colours.source:colours.output;
-      bins.slice(0,binsVisible).forEach((value,i)=>
-        curve.lineTo(toX(i===0?0:i+.5),bottom-height*value/maximum));
+      bins.slice(0,binsVisible).forEach((value,i)=>{
+        const y=bottom-height*value/maximum;
+        curve.lineTo(toX(i),y);
+        curve.lineTo(toX(i+1),y);
+      });
       ctx.stroke(curve);
       if(index===1 && limitX<right && last.output.peak>outputLimit){
         ctx.save();

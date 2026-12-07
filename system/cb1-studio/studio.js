@@ -1025,7 +1025,7 @@ function startStudio() {
   const gammaChoices=Array.from({length:11},(_,i)=>(i+18)/10);
   function renderGamma(select,value){
     const choices=gammaChoices.includes(value)||!value?gammaChoices:[...gammaChoices,value].sort((a,b)=>a-b);
-    const options=option(0,t('Circuit default'))+choices.map(n=>option(n,num(n))).join('');
+    const options=option(0,t('Default'))+choices.map(n=>option(n,num(n))).join('');
     if(select.dataset.options!==options){select.innerHTML=options;select.dataset.options=options;}
     select.value=value;
   }
@@ -1814,38 +1814,6 @@ function startStudio() {
       sourcePoints:r.sourcePoints,outputPoints:r.outputPoints,points:r.points};
     previewMarkers=hasTonal()?{}:{shadow:r.shadowEndNits,highlight:r.highlightStartNits};
   }
-  const sceneRanges={hdr:[[400,15],[1000,120]],sdr:[[60,8],[100,35]]};
-  let sceneRangePreview=null;
-  function sceneRangeKey(ref){
-    const mastering=ref.dynamicPeak?.[1]??ref.source;
-    return JSON.stringify([draftVersion,ref.black,ref.white,ref.peak,ref.domain,ref.circuit,ref.source,mastering]);
-  }
-  async function sampleSceneRange(profile,ref){
-    if(tab!=='tone'||graphMode()!=='source'||!isDynamicBase(profile.advanced?.baseCurve))return;
-    const key=sceneRangeKey(ref);
-    if(sceneRangePreview?.profile===profile&&sceneRangePreview.key===key&&
-       (sceneRangePreview.samples||Date.now()<sceneRangePreview.retryAt))return;
-    const range=sceneRanges[profile.route===0?'sdr':'hdr'];
-    const mastering=ref.dynamicPeak?.[1]??ref.source??range[1][0];
-    const current=()=>page==='editor'&&draft===profile&&sceneRangeKey(currentRef())===key;
-    try{
-      const samples=[];
-      for(const [peak,average] of range){
-        const result=await sampleProfile(profile,{...ref,dynamicPeak:[peak,mastering,average]});
-        if(!current())return;
-        if(!result.sourcePoints?.length)throw Error('invalid-target');
-        samples.push(result.sourcePoints);
-      }
-      sceneRangePreview={profile,key,samples};
-    }catch(error){
-      if(!current())return;
-      const transient=!['invalid-request','invalid-profile','invalid-target'].includes(error.message);
-      const retryAt=transient?Date.now()+2000:Infinity;
-      sceneRangePreview={profile,key,retryAt};
-      if(transient&&!previewRetried)previewRetryAt=retryAt;
-    }
-    renderGraph();
-  }
   function queuePreview(retry=false,sample){
     previewVersion++;previewRetryAt=0;previewRetried=retry;
     const editableLevels=currentRef();
@@ -1890,7 +1858,6 @@ function startStudio() {
         renderGraph();renderComparisons();
       }
       // The reference curves depend on the profile and mastering peak, not the live scene.
-      await sampleSceneRange(origin,ref);
       if(!current()||version!==previewVersion)return;
       for(let i=0;i<2;i++){
         const comparison=references[i];
@@ -1981,6 +1948,112 @@ function startStudio() {
   bind('graph-near-black',()=>{
     nearBlack=!nearBlack;renderGraph();
   });
+  const simulateButton=$('simulate-peak'), simulatePopover=$('simulate-peak-popover');
+  const simulatedPeak=$('simulated-peak'), simulatedValue=$('simulated-peak-value');
+  let simulatedProfile, simulatedResult, simulationTimer, simulationPending, simulationBusy=false;
+  const simulatedAverage=$('simulated-average'), simulatedAverageValue=$('simulated-average-value');
+  function simulationContext(ref){
+    return JSON.stringify([draftVersion,ref.black,ref.white,ref.peak,ref.domain,ref.circuit,ref.source,
+      ref.dynamicPeak?.[1]]);
+  }
+  bind('simulate-peak',()=>{
+    if(simulatePopover.matches(':popover-open'))simulatePopover.hidePopover();
+    else openCurvePopover(simulateButton,simulatePopover,true);
+  });
+  simulatePopover.addEventListener('toggle',event=>{
+    simulateButton.setAttribute('aria-expanded',String(event.newState==='open'));
+    renderGraph();
+  });
+  simulatedPeak.addEventListener('input',renderGraph);
+  simulatedAverage.addEventListener('input',renderGraph);
+
+  function simulationPoints(dynamic,max,ref){
+    const limit=Math.min(10000,Math.floor(max));
+    simulateButton.hidden=!dynamic||nearBlack||limit<2;
+    if(simulateButton.hidden&&simulatePopover.matches(':popover-open'))simulatePopover.hidePopover();
+    if(simulateButton.hidden||!simulatePopover.matches(':popover-open'))return null;
+    const usesAverage=draft.advanced?.baseCurve===libplaceboCompression;
+    $('simulation-average-field').hidden=!usesAverage;
+    simulatedPeak.max=limit;
+    if(simulatedProfile!==draft){
+      simulatedProfile=draft;
+      simulatedPeak.value=Math.round(limit*.8);
+      simulatedAverage.max=simulatedPeak.value;
+      simulatedAverage.value=Math.round(ref.dynamicPeak?.[2]??Number(simulatedPeak.value)*.1);
+    }
+    const peak=Number(simulatedPeak.value);
+    simulatedAverage.max=peak;
+    const average=usesAverage?Number(simulatedAverage.value):0;
+    for(const [slider,value] of [[simulatedPeak,simulatedValue],[simulatedAverage,simulatedAverageValue]]){
+      const label=num(Number(slider.value))+' '+t('nits');
+      value.textContent=label;
+      slider.setAttribute('aria-valuetext',label);
+      slider.style.setProperty('--progress',100*(Number(slider.value)-Number(slider.min))/
+        (Number(slider.max)-Number(slider.min))+'%');
+    }
+    const context=simulationContext(ref);
+    const key=context+':'+peak+':'+average;
+    const previous=simulatedResult?.profile===draft&&simulatedResult.context===context?simulatedResult:null;
+    if(previous?.key===key)return previous;
+    if(!simulationBusy&&(simulationPending?.profile!==draft||simulationPending.key!==key)){
+      clearTimeout(simulationTimer);
+      const profile=draft;
+      simulationPending={profile,key};
+      simulationTimer=setTimeout(()=>{
+        simulationPending=null;
+        sampleSimulation(profile,ref,context,key,peak,average);
+      },120);
+    }
+    return previous;
+  }
+
+  async function sampleSimulation(profile,ref,context,key,peak,average){
+    if(page!=='editor'||tab!=='tone'||draft!==profile||!simulatePopover.matches(':popover-open'))return;
+    const selectedAverage=draft.advanced?.baseCurve===libplaceboCompression?simulatedAverage.value:0;
+    if(simulationContext(currentRef())+':'+simulatedPeak.value+':'+selectedAverage!==key)return;
+    simulationBusy=true;
+    try{
+      const result=await sampleProfile(profile,{...ref,dynamicPeak:[peak,ref.dynamicPeak?.[1]??ref.source??Number(simulatedPeak.max),average]});
+      simulatedResult={profile,context,key,peak,points:result.sourcePoints};
+    }catch{
+      simulatedResult={profile,context,key,peak,points:null};
+    }finally{
+      simulationBusy=false;
+      if(page==='editor'&&tab==='tone'&&draft)renderGraph();
+    }
+  }
+
+  let peakReferences;
+  function peakReferenceCurves(dynamic,ref){
+    if(!dynamic||nearBlack)return [];
+    const peaks=[resolvedTonePeak(ref),ref.source];
+    const context=simulationContext(ref)+':'+peaks.join(':');
+    if(peakReferences?.profile===draft&&peakReferences.context===context)
+      return peakReferences.curves;
+    const pending={profile:draft,context,curves:[]};
+    peakReferences=pending;
+    const mastering=ref.dynamicPeak?.[1]??ref.source??peaks[0];
+    const settings=[
+      {type:'target',peak:peaks[0]},
+      {type:'master',peak:peaks[1]}
+    ];
+    (async()=>{
+      for(const entry of settings){
+        if(!Number.isFinite(entry.peak)||entry.peak<=0)continue;
+        try{
+          const average=entry.peak*.1;
+          const result=await sampleProfile(pending.profile,{...ref,dynamicPeak:[entry.peak,mastering,average]});
+          if(peakReferences!==pending||draft!==pending.profile)return;
+          if(result.sourcePoints?.length)pending.curves.push({...entry,points:result.sourcePoints});
+        }catch{
+          if(peakReferences!==pending||draft!==pending.profile)return;
+        }
+      }
+      if(peakReferences===pending&&page==='editor'&&tab==='tone')renderGraph();
+    })();
+    return pending.curves;
+  }
+
   const curveGraph=$('curve-graph');
   let graphPointer=null,drawGraphHover=null;
   curveGraph.addEventListener('pointermove',event=>{
@@ -2086,18 +2159,17 @@ function startStudio() {
     const outputLabel=t((sourceFilters?'Filtered source':'Display output')+' (nits)');
     const key=draft.advanced?.baseCurve;
     const dynamic=sourceAxis&&isDynamicBase(key);
+    const ref=currentRef();
+    const simulation=simulationPoints(dynamic,max,ref);
+    const simulated=simulation?.points;
+    document.querySelector('.legend-simulated').hidden=!simulated?.length;
     const scene=dynamic&&ctx?.baseKey===key&&ctx.scene?.[0]>0?ctx.scene:null;
     const scenePeak=scene?.[0];
     $('graph-panel').classList.toggle('dynamic-graph',dynamic);
-    const range=sceneRanges[draft.route===0?'sdr':'hdr'];
-    const sceneValues=(peak,avg)=>[peak,avg].map(value=>Number.isFinite(value)?num(Math.round(value)):'—').join(' / ');
     $('scene-stats').hidden=!dynamic;
     $('legend-editable').hidden=dynamic;
-    if(dynamic){
-      $('scene-live-values').textContent=sceneValues(scenePeak,scene?.[2]);
-      $('scene-dark-values').textContent=sceneValues(...range[0]);
-      $('scene-bright-values').textContent=sceneValues(...range[1]);
-    }
+    if(dynamic)
+      $('scene-live-values').textContent=Number.isFinite(scenePeak)?num(Math.round(scenePeak))+' '+t('nits'):'—';
     const outputLabelY=(top+bottom)/2;
     svg+='<text x="12" y="'+outputLabelY+'" text-anchor="middle" transform="rotate(-90 12 '+outputLabelY+')">'+esc(outputLabel)+'</text><text x="'+(left+width/2)+'" y="'+(layout.height-6)+'" text-anchor="middle">'+esc(inputLabel)+'</text><line class="axis" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+bottom+'"/><line class="axis" x1="'+left+'" y1="'+bottom+'" x2="'+right+'" y2="'+bottom+'"/>';
     const coordinates=points=>points.filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)).map(p=>x(p[0]).toFixed(2)+','+y(p[1]).toFixed(2)).join(' ');
@@ -2112,11 +2184,22 @@ function startStudio() {
         svg+='<path class="baseline" d="M '+x(0)+' '+y(0)+' L '+x(diagonal)+' '+y(diagonal)+'"/>';
       }
     }
-    const bounds=dynamic&&sceneRangePreview?.profile===draft&&
-      sceneRangePreview.key===sceneRangeKey(currentRef())?sceneRangePreview.samples:null;
-    bounds?.forEach((pts,i)=>{
-      if(pts?.length)svg+='<polyline class="scene-range-line scene-range-'+i+'" points="'+coordinates(pts)+'"/>';
-    });
+    const peakCurves=peakReferenceCurves(dynamic,ref);
+    for(const type of ['target','master']){
+      const legend=$('legend-'+type+'-curve'),curve=peakCurves.find(entry=>entry.type===type);
+      legend.hidden=!curve;
+      if(!curve)continue;
+      const level=num(curve.peak)+' '+t('nits');
+      legend.querySelector('strong').textContent=level;
+      const explanation=type==='target'?'Input scene peak at the output target':
+        (ref.input.kind==='Mastering peak'?'Input scene peak at the mastering peak':'Input scene peak at the source reference');
+      legend.title=t(explanation)+' · '+level;
+      const end=Math.min(curve.peak,max);
+      const point=curvePointAt(curve.points,end);
+      if(!point)continue;
+      const trace=curve.points.filter(p=>p[0]<end);
+      svg+='<polyline class="dtm-reference-curve dtm-reference-'+type+'" points="'+coordinates([...trace,point])+'"/>';
+    }
     for(let i=0;i<2;i++){
       const r=references[i],pts=r?.ready&&graphSample(r);
       if(graphToggles[i+1]&&pts?.length)svg+='<polyline class="reference-line ref-'+(i+1)+(selectedSlot===i+1?' selected-line':'')+'" points="'+coordinates(pts)+'"/>';
@@ -2126,10 +2209,17 @@ function startStudio() {
       const split=scenePeak<max?curvePointAt(points,scenePeak):null;
       if(split){
         const before=points.filter(p=>p[0]<scenePeak),after=points.filter(p=>p[0]>scenePeak);
-        svg+='<line class="scene-peak-guide" x1="'+x(scenePeak)+'" y1="'+top+'" x2="'+x(scenePeak)+'" y2="'+bottom+'"/>'+
-          '<polyline class="curve-line" points="'+coordinates([...before,split])+'"/>'+
+        svg+='<polyline class="curve-line" points="'+coordinates([...before,split])+'"/>'+
           '<polyline class="curve-line outside-scene" points="'+coordinates([split,...after])+'"/>';
       }else svg+='<polyline class="curve-line" points="'+coordinates(points)+'"/>';
+    }
+    if(simulated?.length){
+      const peak=simulation.peak,point=curvePointAt(simulated,peak);
+      if(point){
+        const trace=simulated.filter(p=>p[0]<peak);
+        svg+='<polyline class="simulated-curve" points="'+coordinates([...trace,point])+'"/>'+
+          '<circle class="simulated-dot" cx="'+x(peak)+'" cy="'+y(point[1])+'" r="3.25"/>';
+      }
     }
     svg+='</g>';
     for(const [name,value] of Object.entries(previewMarkers)){
@@ -2152,14 +2242,17 @@ function startStudio() {
     const sourceDomain=sourceAxis||sourceFilters;
     const peakCurve=live&&!receipt?.adjusted?[]:
       selectedSlot?(graphSample(references[selectedSlot-1])??[]):points;
-    const framePoint=studioFramePeakPoint(peakCurve,frame,receipt,max,outputMax,sourceDomain);
+    const scenePoint=scenePeak<=max?curvePointAt(points,scenePeak):null;
+    const framePoint=dynamic?scenePoint:
+      studioFramePeakPoint(peakCurve,frame,receipt,max,outputMax,sourceDomain);
     if(framePoint){
       const [input,output]=framePoint;
-      const value=num(input)+' → '+num(output)+' nits';
+      const value=num(input)+' → '+num(output)+' '+t('nits');
       svg+='<circle class="frame-peak-dot" cx="'+x(input).toFixed(2)+'" cy="'+y(output).toFixed(2)+'" r="3.25"/>';
       if(dynamic){
+        const average=Number.isFinite(scene?.[2])?' · '+t('Average')+' '+num(scene[2])+' '+t('nits'):'';
         svg+='<text class="frame-peak-readout" x="'+(right-3)+'" y="'+(bottom-10)+'" text-anchor="end">'+
-          '<tspan class="frame-peak-label">'+esc(t('Peak brightness'))+'</tspan> · '+esc(value)+'</text>';
+          '<tspan class="frame-peak-label">'+esc(t('DTM scene peak'))+'</tspan> · '+esc(value+average)+'</text>';
       }else svg+='<g class="frame-peak-tag"><rect height="36" rx="4"/>'+
         '<text class="frame-peak-label" x="8" y="14">'+esc(t('Peak brightness'))+'</text>'+
         '<text x="8" y="30">'+esc(value)+'</text></g>';

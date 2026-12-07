@@ -255,3 +255,35 @@ for(const [locale, title, action] of [
 }
 
 studioNativeEnglish["41271"] = "Choose the colour gamut for SDR output. Auto follows the source gamut, including during conversion to SDR. If BT.2020 is unavailable, the output uses BT.709.";
+
+{
+  const labels=['Simulate peak','Simulated peak','Simulated','DTM live','DTM scene peak','Frame peak'];
+  const translations={
+    de_de:['Spitze simulieren','Simulierte Spitze','Simuliert','DTM live','DTM-Szenenspitze','Bildspitze'],
+    es_es:['Simular pico','Pico simulado','Simulado','DTM en directo','Pico de escena DTM','Pico del fotograma'],
+    fr_fr:['Simuler le pic','Pic simulé','Simulé','DTM en direct','Pic de scène DTM','Pic de l’image'],
+    it_it:['Simula picco','Picco simulato','Simulato','DTM in diretta','Picco scena DTM','Picco del fotogramma'],
+    pt_pt:['Simular pico','Pico simulado','Simulado','DTM em direto','Pico de cena DTM','Pico do fotograma'],
+    pt_br:['Simular pico','Pico simulado','Simulado','DTM ao vivo','Pico de cena DTM','Pico do quadro'],
+    zh_cn:['模拟峰值','模拟峰值','模拟','实时 DTM','DTM 场景峰值','帧峰值'],
+  };
+  for(const [locale,values] of Object.entries(translations))
+    Object.assign(studioTranslations[locale],Object.fromEntries(labels.map((label,index)=>[label,values[index]])));
+  Object.assign(studioTranslations.fr_ca,Object.fromEntries(labels.map(label=>[label,studioTranslations.fr_fr[label]])));
+}
+
+{
+  const labels=['References','Average','Input scene peak at the output target','Input scene peak at the mastering peak','Input scene peak at the source reference'];
+  const translations={
+    de_de:['Referenzen','Mittelwert','Spitze der Eingangsszene am Ausgabeziel','Spitze der Eingangsszene am Mastering-Spitzenwert','Spitze der Eingangsszene am Quellreferenzwert'],
+    es_es:['Referencias','Promedio','Pico de escena de entrada al objetivo de salida','Pico de escena de entrada al pico de masterización','Pico de escena de entrada a la referencia de la fuente'],
+    fr_fr:['Références','Moyenne','Pic de scène en entrée égal à la cible de sortie','Pic de scène en entrée égal au pic du master','Pic de scène en entrée égal à la référence de la source'],
+    it_it:['Riferimenti','Media','Picco della scena in ingresso al target di uscita','Picco della scena in ingresso al picco del master','Picco della scena in ingresso al riferimento della sorgente'],
+    pt_pt:['Referências','Média','Pico da cena de entrada no objetivo de saída','Pico da cena de entrada no pico de masterização','Pico da cena de entrada na referência da fonte'],
+    pt_br:['Referências','Média','Pico da cena de entrada no alvo de saída','Pico da cena de entrada no pico de masterização','Pico da cena de entrada na referência da fonte'],
+    zh_cn:['参考曲线','平均值','输入场景峰值等于输出目标','输入场景峰值等于母版峰值','输入场景峰值等于信号源参考值'],
+  };
+  for(const [locale,values] of Object.entries(translations))
+    Object.assign(studioTranslations[locale],Object.fromEntries(labels.map((label,index)=>[label,values[index]])));
+  Object.assign(studioTranslations.fr_ca,Object.fromEntries(labels.map(label=>[label,studioTranslations.fr_fr[label]])));
+}

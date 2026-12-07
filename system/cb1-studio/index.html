@@ -87,11 +87,14 @@
           <div class="graph-readout" aria-label="Curve legend">
             <span class="graph-key legend-editable" id="legend-editable">Editable</span>
             <div class="scene-stats" id="scene-stats" hidden>
-              <span class="scene-units">Peak / Avg (nits)</span>
               <span class="graph-key scene-live"><span>Live</span> <strong id="scene-live-values">—</strong></span>
-              <span class="graph-key scene-range-0"><span>Dark</span> <strong id="scene-dark-values"></strong></span>
-              <span class="graph-key scene-range-1"><span>Bright</span> <strong id="scene-bright-values"></strong></span>
             </div>
+            <div class="dtm-legend-references" role="group" aria-label="Reference curves">
+              <span class="dtm-references-label">References</span>
+              <span id="legend-target-curve" class="graph-key legend-target-curve" hidden><strong></strong></span>
+              <span id="legend-master-curve" class="graph-key legend-master-curve" hidden><strong></strong></span>
+            </div>
+            <span class="graph-key legend-simulated" hidden>Simulated</span>
             <button id="graph-neutral" aria-pressed="true" class="graph-key legend-original">Neutral</button>
             <button id="legend-ref-1" aria-pressed="true" class="graph-key legend-ref-1" hidden disabled>Ref 1</button>
             <button id="legend-ref-2" aria-pressed="true" class="graph-key legend-ref-2" hidden disabled>Ref 2</button>
@@ -105,7 +108,22 @@
             </div>
             <select id="graph-input-zoom" aria-label="Input peak in nits" aria-describedby="input-peak-metadata" disabled></select>
             <span id="input-peak-metadata" class="input-peak-metadata"></span>
-            <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
+            <div class="graph-axis-actions">
+              <button id="graph-near-black" aria-pressed="false" title="Set both axes to 10 nits">Near black</button>
+              <button id="simulate-peak" type="button" aria-controls="simulate-peak-popover" aria-expanded="false" hidden>Simulate peak</button>
+            </div>
+          </div>
+          <div id="simulate-peak-popover" popover="auto" class="peak-simulation" aria-labelledby="simulate-peak">
+            <div class="simulation-field">
+              <label for="simulated-peak">Peak</label>
+              <input id="simulated-peak" type="range" min="1" step="1">
+              <output id="simulated-peak-value" for="simulated-peak"></output>
+            </div>
+            <div class="simulation-field" id="simulation-average-field" hidden>
+              <label for="simulated-average">Average</label>
+              <input id="simulated-average" type="range" min="0" step="1">
+              <output id="simulated-average-value" for="simulated-average"></output>
+            </div>
           </div>
         </section>
           <div id="tone-controls" class="tone-controls">
@@ -194,11 +212,11 @@
           <div class="panel-heading"><h2>Onscreen</h2><div class="onscreen-status"><span id="frame-badge" class="badge" hidden></span><span id="capture-status" class="status">Unavailable</span></div><div class="onscreen-actions"><div class="segmented frame-segments" role="group" aria-label="Frame fit"><button id="frame-crop" aria-pressed="false" title="Crop black bars in the browser">Crop</button><button id="frame-fit" aria-pressed="true" title="Show the full uncropped capture">Full frame</button></div></div></div>
           <div id="onscreen-info" class="onscreen-info">
               <div class="onscreen-info-side">
-                <span id="onscreen-input-label">Input</span><strong id="onscreen-input-format">Nothing playing</strong>
+                <div class="onscreen-signal-title"><span id="onscreen-input-label">Input</span><strong id="onscreen-input-format">Nothing playing</strong></div>
                 <span id="onscreen-input-mode"></span><span id="onscreen-input-detail"></span>
               </div>
               <div class="onscreen-info-side">
-                <span id="onscreen-output-label">Output</span><strong id="onscreen-output-format">&#8212;</strong>
+                <div class="onscreen-signal-title"><span id="onscreen-output-label">Output</span><strong id="onscreen-output-format">&#8212;</strong></div>
                 <span id="onscreen-output-mode"></span><span id="onscreen-output-detail"></span>
               </div>
           </div>
@@ -233,7 +251,7 @@
           <header class="analyzer-heading">
             <h2><button id="analyzer-toggle" type="button" aria-expanded="false" aria-controls="analyzer-body">Video Analyzer</button></h2>
             <div id="analyzer-readings" class="analyzer-readings" aria-label="Input to output luminance in nits" hidden>
-              <span>Peak <b id="analyzer-input-peak">—</b> → <b id="analyzer-output-peak">—</b> nits</span>
+              <span title="Measured input and output peaks for the analyzed frame"><span>Frame peak</span> <b id="analyzer-input-peak">—</b> → <b id="analyzer-output-peak">—</b> nits</span>
               <span>Mean <b id="analyzer-input-mean">—</b> → <b id="analyzer-output-mean">—</b> nits</span>
               <button id="analyzer-highlight-mask" aria-pressed="false" title="Show estimated highlight clipping"><span>Highlight clipping</span> <b id="analyzer-highlight-percent">—</b></button>
               <button id="analyzer-shadow-mask" aria-pressed="false" title="Show estimated shadow clipping"><span>Shadow clipping</span> <b id="analyzer-shadow-percent">—</b></button>
