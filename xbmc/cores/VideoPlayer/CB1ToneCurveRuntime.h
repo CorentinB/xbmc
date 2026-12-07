@@ -117,7 +117,8 @@ inline bool SupportsProcessing(CurveCircuit circuit, const Curve& profile)
     return false;
   if (NeutralProcessingProfile(circuit, profile))
     return false;
-  if (UsesNativeBaseMapping(profile) && !SupportsHdrBaseMapping(circuit))
+  if ((UsesNativeBaseMapping(profile) && !SupportsHdrBaseMapping(circuit)) ||
+      (HasSt2094Base(profile) && !SupportsSt2094Base(circuit)))
     return false;
   return (!profile.advanced || capabilities.advanced) &&
       (!profile.curveEnabled || capabilities.curve) &&
@@ -141,7 +142,8 @@ inline CB1::Processing::Config BaseCurveConfig(bool sourceHdr, bool targetHdr,
 }
 
 inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve,
-                            bool adjusted, std::optional<CurveCircuit> circuit = std::nullopt)
+                            bool adjusted, std::optional<CurveCircuit> circuit = std::nullopt,
+                            float fixedSourcePeak = 0)
 {
   config.num_points = 0;
   config.profile_id = config.profile_revision = 0;
@@ -168,6 +170,7 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
     }
     const float target = HdrBaseTarget(curve, selected, config.target_nits);
     config.hdr_mapping = HdrBase(curve, target,
+        HasSt2094Base(curve) ? fixedSourcePeak :
         HasDynamicCompression(curve) ? 0 : curve.advanced->sourcePeakNits);
     if (!pl_cb1_hdr_mapping_valid(config.hdr_mapping))
       return false;
@@ -189,8 +192,9 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_IDENTITY};
     else if (HasSdrExpansionBase(curve) && (*selected == CurveCircuit::SdrToHdr10))
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_SDR_EXPANSION};
-    else if (HasDynamicCompression(curve))
-      config.hdr_mapping = HdrBase(curve, peak);
+    else if (HasDynamicCompression(curve) || HasSt2094Base(curve))
+      config.hdr_mapping = HdrBase(curve, peak,
+          *selected == CurveCircuit::HlgToSdr && HasSt2094Base(curve) ? 1000.0f : fixedSourcePeak);
     else
       config.hdr_mapping = StandardConversionBase(curve);
   }
@@ -488,7 +492,7 @@ public:
         draft.neutral)
       return std::nullopt;
     config.revision = preferences.revision;
-    if (!ApplyCurvePoints(config, *draft.profile, true, circuit) ||
+    if (!ApplyCurvePoints(config, *draft.profile, true, circuit, preferences.fixedTonePeak.nits) ||
         !dvbridge_curve_controls_validate(&config) ||
         !dvbridge_curve_active(&config))
       return std::nullopt;
@@ -524,7 +528,7 @@ public:
     config.revision = std::max(m_revision, preferences.revision);
     const auto* curve = m_snapshot.Find(id);
     if (!curve || (principalOnly && !curve->tweaks.Get(Processing::Tweak::Mapping)) ||
-        !ApplyCurvePoints(config, *curve, true, circuit) || !dvbridge_curve_controls_validate(&config) ||
+        !ApplyCurvePoints(config, *curve, true, circuit, preferences.fixedTonePeak.nits) || !dvbridge_curve_controls_validate(&config) ||
         (curve->advanced && !dvbridge_curve_active(&config)))
       return std::nullopt;
 
@@ -574,7 +578,7 @@ public:
       config.revision = std::max(m_revision, preferences.revision);
       auto candidate = config;
       SetEditorTarget(candidate, *m_preview);
-      if (!ApplyCurvePoints(candidate, *m_preview, m_adjusted))
+      if (!ApplyCurvePoints(candidate, *m_preview, m_adjusted, std::nullopt, preferences.fixedTonePeak.nits))
       {
         m_previewRefused = true;
         return m_previewAccepted.revision ? m_previewAccepted : config;
@@ -584,7 +588,7 @@ public:
     }
     else if (const auto* curve = m_snapshot.Find(preferences.curveChoices[static_cast<size_t>(route)]))
     {
-      if (ApplyCurvePoints(config, *curve, true) && dvbridge_curve_active(&config) && name)
+      if (ApplyCurvePoints(config, *curve, true, std::nullopt, preferences.fixedTonePeak.nits) && dvbridge_curve_active(&config) && name)
         *name = curve->name;
     }
     return config;

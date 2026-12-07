@@ -416,6 +416,7 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     const auto standardBase = StandardConversionBase(draft);
     const bool standard = standardBase.mode != PL_CB1_BASE_HDR;
     const bool dynamic = HasDynamicCompression(draft);
+    const bool fixedST = HasSt2094Base(draft);
     const float scenePeak = advanced.previewDynamicSceneNits.value_or(advanced.sourcePeakNits);
     const bool expansion = HasSdrExpansionBase(draft) || (!identity &&
         (circuit == CurveCircuit::SdrExpansionHdr10 || circuit == CurveCircuit::SdrExpansionDv));
@@ -425,8 +426,10 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     const bool compressor = advanced.baseCurve == BaseCurve::HdrCompressor;
     // The expansion's SDR reference spans nominal white through 109% super-white.
     const float sdrReferencePeak = expansion || identity || standard ? PL_CB1_SDR_SUPERWHITE_NITS : 100.0f;
-    const float sourcePeak = hdrSource ? (standard ? 1000 : ResolveExpansionSource(dynamic ? scenePeak : advanced.sourcePeakNits)) :
-        (standard ? 100 : sdrReferencePeak);
+    const float sourcePeak = hdrSource ?
+        (standard || (fixedST && circuit == CurveCircuit::HlgToSdr) ? 1000 :
+         ResolveExpansionSource(dynamic ? scenePeak : advanced.sourcePeakNits)) :
+        (standard || fixedST ? 100 : sdrReferencePeak);
     const float sourceDomain = hdrSource ? SourcePeak(draft.route) :
         dynamic ? std::max(PL_CB1_SDR_SUPERWHITE_NITS, scenePeak) : sdrReferencePeak;
     const auto hdrMapping = standard ? standardBase : HdrBase(draft, preview.resolvedPeak,
@@ -452,7 +455,8 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
       }
     }
     preview.sourcePeak = dynamic && scenePeak > 0 ? scenePeak : sourcePeak;
-    preview.representative = dynamic ? scenePeak <= 0 :
+    preview.representative = fixedST ? hdrSource && advanced.sourcePeakNits <= 0 :
+        dynamic ? scenePeak <= 0 :
         hdrExpansion ? (hdrSource && !advanced.sourcePeakNits) || !mapped :
         !standard && !compressor && !expansion && !identity && !nativeHdr && draft.route != Route::SdrToSdr;
     const bool filters = pl_cb1_processing_quick_active(&processing) || processing.mask;
@@ -478,7 +482,9 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
         continue;
       }
       float y;
-      if (mapped)
+      if (fixedST)
+        y = pl_cb1_st2094_10_sample(hdrMapping, x, black);
+      else if (mapped)
         y = std::max(black, pl_cb1_hdr_mapping_sample(hdrMapping, x));
       else if (compressor && hdrToSdr)
         y = pl_cb1_compressor_sample(advanced.compressor, x, black, domain);

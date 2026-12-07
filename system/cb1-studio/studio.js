@@ -11,15 +11,17 @@ const isDynamicBase = key => key===dynamicCompression||key===libplaceboCompressi
 const dynamicBases = [[libplaceboCompression,'Libplacebo Compression'],[dynamicCompression,'CB1 Compression']];
 const conversionIdentity = 'conversion-identity';
 const none = ['','None'];
+const st2094 = 'st2094-10';
+const fixedCompression = [st2094, 'SMPTE ST 2094-10'];
 const profileBases = [
-  [none,[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],...dynamicBases],
+  [none,[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases],
   [['bt2408','BT.2408 Direct Mapping',203],['sdr-soft-expansion','CB1 Soft Expansion',600],
     ['bt2446-a-inverse','BT.2446 A Inverse',1000],['sdr-extended-expansion','CB1 Extended Expansion',1000],
     ['sdr-to-hdr','CB1 Custom Expansion'],[conversionIdentity,'None']],
   [['bt2446-a','BT.2446 A',100,2.4],['sdr-reference','CB1 SDR Reference',100,2.4],
     ['sdr-bright-room','CB1 SDR Bright Room',200,2.2],['hdr-to-sdr','CB1 Custom SDR'],
-    [conversionIdentity,'None'],...dynamicBases],
-  [none,[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],...dynamicBases]
+    [conversionIdentity,'None'],fixedCompression,...dynamicBases],
+  [none,[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases]
 ];
 const defaultConversionBases = {1:'sdr-soft-expansion',2:'sdr-reference'};
 const dynamicFields = [
@@ -34,7 +36,7 @@ const compressorFields = [
 const sameDestination = route => route===0||route===3;
 const hasHighlightExpansion = p => sameDestination(p?.route)&&p.advanced?.baseCurve===hdrExpansion&&p.advanced.conversionPreset===true;
 const usesNativeBase = p => sameDestination(p?.route)&&p.advanced?.conversionPreset===true&&
-  ([hdrExpansion,hdrCompressor].includes(p.advanced.baseCurve)||isDynamicBase(p.advanced.baseCurve));
+  ([hdrExpansion,hdrCompressor,st2094].includes(p.advanced.baseCurve)||isDynamicBase(p.advanced.baseCurve));
 const filtersUseSource = p => p?.advanced?.baseCurve===conversionIdentity&&p.advanced.conversionPreset===true;
 const sdrExpansionSourcePeak = 122.976959;
 const sourceFilterDomain = (route,peak) => route===1?Math.max(sdrExpansionSourcePeak,peak):10000;
@@ -778,6 +780,8 @@ function startStudio() {
   });
   function presetFitsCircuit(profile,key){
     if(!profile.advanced?.conversionPreset)return true;
+    if(profile.advanced.baseCurve===st2094)
+      return circuit(key)?.st2094Base===true && circuit(key)?.route===profile.route;
     if(usesNativeBase(profile)||filtersUseSource(profile))return circuit(key)?.route===profile.route;
     return profile.route===1?['sdr-hdr10','sdr-expanded-dv'].includes(key):
       ['hdr10-sdr','hdr10plus-sdr','hlg-sdr','dv-sdr'].includes(key);
@@ -790,7 +794,9 @@ function startStudio() {
     const a=profile.advanced;
     const inheritedPeak=a?.autoPeak&&native&&(native.peak<10000||a.conversionPreset&&!usesNativeBase(profile))?native.peak:null;
     const base=usesNativeBase(profile);
-    const displayTarget=base&&native?.circuit==='dv-lldv'?native.peak:null;
+    const fixedST=a?.baseCurve===st2094;
+    const displayTarget=base&&(native?.circuit==='dv-lldv'||
+      fixedST&&native?.circuit==='dv-hdr10-calibrated')?native.peak:null;
     const managesPeak=base&&['dv-hdr10'].includes(native?.circuit);
     const peak=displayTarget??(base&&native&&!managesPeak?Math.min(profile.targetNits,native.peak):inheritedPeak??profile.targetNits);
     const baseDomain=profile.route===0?profile.targetNits:10000;
@@ -801,7 +807,8 @@ function startStudio() {
     const dynamicPeak=profile===draft&&isDynamicBase(a?.baseCurve)&&native&&captureFresh&&
       captureMatches(captureFrame,expectedFrame())&&Array.isArray(captureFrame.dynamicPeakNits)?
         captureFrame.dynamicPeakNits:undefined;
-    return {black,white,peak,domain,source:native?.sourcePeak,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak};
+    const source=fixedST?(native?.fixedSourcePeak??(profile.route===0?100:1000)):native?.sourcePeak;
+    return {black,white,peak,domain,source,circuit:native?.circuit,native,inheritedPeak,displayTarget,dynamicPeak};
   }
   const compressionThresholdLimit=peak=>Math.max(0,Math.floor(nextNits(peak,-1)*100)/100);
   function nextNits(value,direction){
@@ -1065,7 +1072,7 @@ function startStudio() {
     queueSliderLayout();
     const icon=$('base-compressor-icon');
     const conversionBase=a?.conversionPreset&&key!==conversionIdentity;
-    const baseGlyph=id=>isDynamicBase(id)||id===hdrCompressor||draft.route===2&&id&&id!==conversionIdentity
+    const baseGlyph=id=>isDynamicBase(id)||id===hdrCompressor||id===st2094||draft.route===2&&id&&id!==conversionIdentity
       ?filters.compressor[1]:id===hdrExpansion||draft.route===1&&id&&id!==conversionIdentity
       ?filters.expansion[1]:'M3 19 21 5';
     const glyph=baseGlyph(conversionBase?key:'');
@@ -1119,8 +1126,11 @@ function startStudio() {
     basePicker.disabled=toneLocked()||!hasTonal();
     baseFieldsToggle.disabled=toneBusy||circuitSwitching;
     status('base-curve-status',hasTonal()?(nativeClf?t('Base locked by CLF.'):
-      isDynamicBase(key)&&ref.dynamicPeak?.[0]<0?t('Fixed compression active.'):
-      baseOptions.find(b=>b?.key===key&&b.reason)?.reason||''):'');
+      baseOptions.find(b=>b?.key===key&&b.reason)?.reason||
+      (isDynamicBase(key)&&ref.dynamicPeak?.[0]<0?t('Fixed compression active.'):
+        key===st2094?t('Source peak')+' · '+nits(ref.source)+' · '+
+          t(({sdr:'SDR reference',hlg:'HLG reference',mastering:'Mastering peak','content-light':'MaxCLL',
+              fallback:'Fallback'})[ref.native?.fixedSourcePeakKind]??(draft.route===0?'SDR reference':'Fallback')):'')):'');
   }
   async function changeTone(edit){
     if(toneLocked()||!draft?.advanced)return;
@@ -1362,6 +1372,10 @@ function startStudio() {
           delete a.peakRollOffNits;
           if(value===dynamicCompression)
             a.dynamicCompression={thresholdNits:Math.min(25,compressionThresholdLimit(candidate.targetNits)),strength:.8};
+        }else if(value===st2094){
+          if(a.autoPeak)candidate.targetNits=peak;
+          a.autoPeak=false;
+          delete a.peakRollOffNits;
         }else if(sameDestination(candidate.route)){
           if(a.autoPeak)candidate.targetNits=peak<10000?peak:candidate.targetNits<10000?candidate.targetNits:1000;
           a.autoPeak=false;

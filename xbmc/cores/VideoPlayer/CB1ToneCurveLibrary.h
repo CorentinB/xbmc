@@ -147,9 +147,9 @@ enum class BaseCurve
 {
   Neutral, HdrToSdr, SdrToHdr, HdrPeakExpansion, HdrCompressor,
   ConversionIdentity, SdrReference, SdrBrightRoom, SdrSoftExpansion, SdrExtendedExpansion,
-  Bt2408, Bt2446A, Bt2446AInverse, DynamicCompression, LibplaceboCompression,
+  Bt2408, Bt2446A, Bt2446AInverse, DynamicCompression, LibplaceboCompression, St2094_10,
 };
-constexpr unsigned PROFILE_SCHEMA_MAX = 14;
+constexpr unsigned PROFILE_SCHEMA_MAX = 15;
 inline constexpr size_t MAX_TONAL_RANGES = 4;
 struct TonalRange
 {
@@ -397,10 +397,24 @@ inline bool HasDynamicCompression(const Curve& curve)
        curve.advanced->baseCurve == BaseCurve::LibplaceboCompression);
 }
 
+inline bool HasSt2094Base(const Curve& curve)
+{
+  return HasConversionPreset(curve) && curve.advanced->baseCurve == BaseCurve::St2094_10;
+}
+
+inline bool SupportsSt2094Base(CurveCircuit circuit)
+{
+  return circuit == CurveCircuit::Hdr10Native || circuit == CurveCircuit::DvToHdr10 ||
+      circuit == CurveCircuit::DvToHdr10Calibrated || circuit == CurveCircuit::DvToLldv ||
+      circuit == CurveCircuit::Hdr10ToSdr || circuit == CurveCircuit::Hdr10PlusToSdr ||
+      circuit == CurveCircuit::DvToSdr || circuit == CurveCircuit::HlgToSdr ||
+      circuit == CurveCircuit::SdrRendering || circuit == CurveCircuit::SdrDefault;
+}
+
 inline bool UsesNativeBaseMapping(const Curve& curve)
 {
   return HasPeakExpansion(curve) || HasHdrPeakCompressor(curve) ||
-      (HasDynamicCompression(curve) && curve.route != Route::HdrToSdr);
+      ((HasDynamicCompression(curve) || HasSt2094Base(curve)) && curve.route != Route::HdrToSdr);
 }
 
 inline bool SupportsHdrBaseMapping(CurveCircuit circuit)
@@ -411,7 +425,8 @@ inline bool SupportsHdrBaseMapping(CurveCircuit circuit)
 
 inline float HdrBaseTarget(const Curve& curve, std::optional<CurveCircuit> circuit, float target)
 {
-  if (circuit == CurveCircuit::DvToLldv)
+  if (circuit == CurveCircuit::DvToLldv ||
+      (circuit == CurveCircuit::DvToHdr10Calibrated && HasSt2094Base(curve)))
     return target;
   if (circuit == CurveCircuit::Hdr10Rendering || circuit == CurveCircuit::DvToHdr10)
     return curve.targetNits;
@@ -420,6 +435,9 @@ inline float HdrBaseTarget(const Curve& curve, std::optional<CurveCircuit> circu
 
 inline pl_cb1_hdr_mapping HdrBase(const Curve& curve, float target, float source = 0)
 {
+  if (HasSt2094Base(curve))
+    return {curve.route == Route::SdrToSdr ? 100.0f : source > 0 ? source : 1000.0f,
+            target, 0, {}, PL_CB1_BASE_ST2094_10};
   if (HasDynamicCompression(curve))
   {
     const auto& a = *curve.advanced;
@@ -516,6 +534,8 @@ inline unsigned AdvancedSchema(const Curve& curve)
 {
   if (!curve.advanced || !curve.advanced->tonalRanges)
     return 4;
+  if (HasSt2094Base(curve))
+    return 15;
   if (HasDynamicCompression(curve))
     return 14;
   if (curve.advanced->baseCurve >= BaseCurve::ConversionIdentity ||
@@ -564,6 +584,8 @@ inline bool ValidAdvanced(const Curve& curve)
     const bool dynamic = a.baseCurve == BaseCurve::DynamicCompression;
     const bool spline = a.baseCurve == BaseCurve::LibplaceboCompression;
     const bool correctBase = a.baseCurve == BaseCurve::Neutral ||
+        (a.baseCurve == BaseCurve::St2094_10 && curve.route != Route::SdrToHdr10 &&
+         a.conversionPreset && !a.autoPeak && !curve.lut && a.peakRollOffNits == 0) ||
         ((dynamic || spline) && curve.route != Route::SdrToHdr10 && a.conversionPreset &&
          !a.autoPeak && !curve.lut && a.peakRollOffNits == 0 &&
          bounded(a.dynamicThresholdNits, 0, std::nextafter(curve.targetNits, 0.0f)) &&
@@ -899,7 +921,7 @@ inline constexpr std::array RANGE_SHAPES{"standard", "progressive", "late"};
 inline constexpr std::array BASE_CURVES{"neutral", "hdr-to-sdr", "sdr-to-hdr",
     "hdr-peak-expansion", "hdr-compressor", "conversion-identity", "sdr-reference",
     "sdr-bright-room", "sdr-soft-expansion", "sdr-extended-expansion",
-    "bt2408", "bt2446-a", "bt2446-a-inverse", "dynamic-compression", "libplacebo-compression"};
+    "bt2408", "bt2446-a", "bt2446-a-inverse", "dynamic-compression", "libplacebo-compression", "st2094-10"};
 
 inline Json EncodeAdvanced(const AdvancedSettings& a)
 {

@@ -2651,6 +2651,11 @@ nlohmann::json CDVPlaybackModes::StudioTargetState()
       {"white",std::min(203.0f,target.peak)},{"gamut",target.gamut},
       {"sourcePeak",mastering ? Json(video.sourceMax) : light ? Json(video.sourceCLL) : Json()},
       {"sourcePeakKind",mastering ? "mastering" : light ? "content-light" : "unknown"},
+      {"fixedSourcePeak",route == Route::SdrToSdr ? 100.0f :
+          *circuit == CurveCircuit::HlgToSdr ? 1000.0f : prefs->fixedTonePeak.nits},
+      {"fixedSourcePeakKind",route == Route::SdrToSdr ? "sdr" : *circuit == CurveCircuit::HlgToSdr ? "hlg" :
+          prefs->fixedTonePeak.source == DVBRIDGE::FixedTonePeak::Source::ContentLight ? "content-light" :
+          prefs->fixedTonePeak.source == DVBRIDGE::FixedTonePeak::Source::Mastering ? "mastering" : "fallback"},
       {"lldvTarget",token[0] ? Json(token) : Json()}};
 }
 

@@ -65,9 +65,27 @@ inline int PolicyCode(const dvbridge_policy& policy)
 inline constexpr size_t CURVE_CIRCUIT_COUNT = 24;
 using CurveChoices = std::array<uint64_t, CURVE_CIRCUIT_COUNT>;
 
+struct FixedTonePeak
+{
+  enum class Source { Fallback, ContentLight, Mastering };
+  float nits{1000};
+  Source source{Source::Fallback};
+  bool operator==(const FixedTonePeak&) const = default;
+};
+
+inline FixedTonePeak ResolveFixedTonePeak(double maxCLL, double mastering)
+{
+  if (maxCLL > 0 && maxCLL <= 10000)
+    return {static_cast<float>(maxCLL), FixedTonePeak::Source::ContentLight};
+  if (mastering >= 1 && mastering <= 10000)
+    return {static_cast<float>(mastering), FixedTonePeak::Source::Mastering};
+  return {};
+}
+
 struct OutputPreferences
 {
   CurveChoices curveChoices{};
+  FixedTonePeak fixedTonePeak{};
   CB1::Studio::FrameDraft studioDraft;
   bool processingTweaks{true};
   OutputMode output{OutputMode::Standard};
@@ -135,7 +153,8 @@ struct OutputPreferences
     return output == other.output && transport == other.transport && hdr10TransportFallback == other.hdr10TransportFallback &&
         hdr10Source == other.hdr10Source &&
         hdr10PlusSource == other.hdr10PlusSource && hlgSource == other.hlgSource &&
-        processingTweaks == other.processingTweaks && curveHdrPeak == other.curveHdrPeak && curveChoices == other.curveChoices &&
+        processingTweaks == other.processingTweaks && curveHdrPeak == other.curveHdrPeak &&
+        curveChoices == other.curveChoices && fixedTonePeak == other.fixedTonePeak &&
         sdrSource == other.sdrSource && sdrPreset == other.sdrPreset && sdrGamut == other.sdrGamut &&
         std::bit_cast<uint64_t>(sdrPeak) == std::bit_cast<uint64_t>(other.sdrPeak) &&
         std::bit_cast<uint64_t>(sdrGamma) == std::bit_cast<uint64_t>(other.sdrGamma) &&
@@ -266,6 +285,7 @@ struct OutputSelectors
   bool authoredAdaptive{}, generatedAdaptive{};
   bool& AdaptiveFor(bool authored) { return authored ? authoredAdaptive : generatedAdaptive; }
   CurveChoices curveChoices{};
+  FixedTonePeak fixedTonePeak{};
   OutputMode output{OutputMode::Standard};
   OutputTransport transport{OutputTransport::Auto};
   int requestedTransport{};
@@ -287,10 +307,12 @@ struct OutputSelectors
     preferences.hlgSource=hlgSource;
     preferences.sdrSource=sdrSource;
     preferences.curveChoices=curveChoices;
+    preferences.fixedTonePeak=fixedTonePeak;
     preferences.lldvFormat=lldvFormat;
   }
 };
 inline std::optional<OutputSelectors> activeOutputSelectors;
+inline std::atomic_bool fixedTonePeakPending{false};
 // Latest frame preference revision, protected with its selectors.
 inline uint64_t frameOutputRevision{};
 inline uint64_t generatedCurvePresentedRevision{};
@@ -1134,7 +1156,12 @@ inline void SelectOutputSettings(bool nativeDV = true,
     if (const auto preset=AdaptiveDefault(false,int(defaults.hdr10Source),generatedPreset); generatedPreset && preset)
       defaults.hdr10Source = *preset ? HDR10SourceMode::EnhancedDV : HDR10SourceMode::ReferenceDV;
     if (retryStartup && activeOutputSelectors)
+    {
       defaults.requestedTransport = activeOutputSelectors->requestedTransport;
+      defaults.fixedTonePeak = activeOutputSelectors->fixedTonePeak;
+    }
+    else
+      fixedTonePeakPending.store(true, std::memory_order_relaxed);
     ResolveStartupTransport(defaults, edid);
     // Snapshot transport availability for the file before opening the decoder.
     switch (defaults.output)
@@ -1162,6 +1189,14 @@ inline void SelectOutputSettings(bool nativeDV = true,
 #endif
   }
   FrameOutputSettings();
+}
+
+// The fixed mapper keeps the source range over scene changes, seeks and profile switches.
+inline void CaptureFixedTonePeak(double maxCLL, double mastering)
+{
+  std::lock_guard lock(OutputSettingsMutex());
+  if (activeOutputSelectors && fixedTonePeakPending.exchange(false, std::memory_order_relaxed))
+    activeOutputSelectors->fixedTonePeak = ResolveFixedTonePeak(maxCLL, mastering);
 }
 
 // Only initial stream admission may seed rules; manual selections use the normal transaction.

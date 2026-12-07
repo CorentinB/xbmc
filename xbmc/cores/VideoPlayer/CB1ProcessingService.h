@@ -439,6 +439,9 @@ private:
         }
         if (draft.route != ToneCurves::Route::SdrToHdr10)
         {
+          const bool supported = !circuit || ToneCurves::SupportsSt2094Base(*circuit);
+          response["bases"].push_back({{"key", "st2094-10"}, {"label", "SMPTE ST 2094-10"},
+              {"enabled", supported}, {"reason", supported ? "" : "Requires a compatible playback circuit."}});
           addBase("libplacebo-compression", "Libplacebo Compression");
           addBase("dynamic-compression", "CB1 Compression");
         }

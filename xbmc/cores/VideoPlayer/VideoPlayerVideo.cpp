@@ -1139,6 +1139,13 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
 #endif
 #ifdef HAVE_DVBRIDGE
   if (HandleDVPlaybackFailure(pPicture)) return OUTPUT_ABORT;
+  if (pPicture->videoBuffer && DVBRIDGE::fixedTonePeakPending.load(std::memory_order_relaxed))
+  {
+    const auto& mastering = pPicture->displayMetadata;
+    // HEVC can carry static metadata in the bitstream instead of the container.
+    DVBRIDGE::CaptureFixedTonePeak(pPicture->hasLightMetadata ? pPicture->lightMetadata.MaxCLL : 0,
+        pPicture->hasDisplayMetadata && mastering.has_luminance ? av_q2d(mastering.max_luminance) : 0);
+  }
   DVBRIDGE::StreamTelemetry::SourceBits(pPicture->colorBits,pPicture->pixelFormat,pPicture->doviSourceInfo,
       {static_cast<int>(pPicture->color_primaries),static_cast<int>(pPicture->color_transfer),
        pPicture->colorPrimariesGuessed,pPicture->color_range==1,pPicture->strDVELType});
