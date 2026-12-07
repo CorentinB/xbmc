@@ -56,10 +56,11 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
   }
   else if (family == l2)
   {
-    if (plan.codes[0] != 2048 || plan.codes[1] != 2048 || plan.codes[2] != 2048)
+    if ((plan.l2_coverage.applied & 0x07u) &&
+        (plan.codes[0] != 2048 || plan.codes[1] != 2048 || plan.codes[2] != 2048))
       groups |= Trims::SOP;
     // The Expert L2 colour shader gates both controls on non-neutral saturation.
-    if (plan.codes[4] != 2048) groups |= Trims::Colour;
+    if ((plan.l2_coverage.applied & 0x18u) && plan.codes[4] != 2048) groups |= Trims::Colour;
   }
 
   StreamSnapshot::Output output;
