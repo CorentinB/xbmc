@@ -1230,13 +1230,14 @@ function startStudio() {
     $('adaptation-speed-title').textContent=t('DTM response');
     for(const entry of speedHelp.querySelectorAll('[data-i18n]'))
       entry.textContent=t(entry.dataset.i18n);
-    if(state.player?.playing && state.playback?.circuit &&
-       state.playback.circuit!=='hdr10-native')
-      $('dtm-look-ahead-scope').textContent=t('Standard DTM on this playback circuit.');
+    lookAhead.title=t('Available on eligible AMD HDR10 Native playback.');
+    const scope=$('dtm-look-ahead-scope');
+    scope.hidden=!(state.player?.playing && state.playback?.circuit &&
+      state.playback.circuit!=='hdr10-native');
+    if(!scope.hidden)scope.textContent=t('Standard DTM on this playback circuit.');
     $('adaptation-speed-smoother').textContent=t('Smoother');
     $('adaptation-speed-faster').textContent=t('Faster');
     $('adaptation-speed-example').textContent=t('Example · Highlights rise within a shot');
-    $('adaptation-speed-diagram').setAttribute('aria-label',t('Example for a sampled frame'));
     $('adaptation-speed-frames').textContent=t('Successive measurements');
     $('adaptation-speed-measured').textContent=t('Measured highlight peak');
     $('adaptation-speed-plot').setAttribute('aria-label',

@@ -291,274 +291,178 @@ studioNativeEnglish["41271"] = "Choose the colour gamut for SDR output. Auto fol
 Object.assign(studioTranslations.fr_fr, {
   "DTM response": "Réponse du DTM",
   "Look-ahead": "Anticipation",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "L’anticipation aide le tone mapping à réagir plus vite aux changements de scène et à corriger les flashes sur la bonne image.",
   "Available on eligible AMD HDR10 Native playback.": "Disponible en lecture HDR10 Native compatible sur AMD.",
   "Example · Highlights rise within a shot": "Exemple · Les hautes lumières montent dans un plan",
   "Successive measurements": "Mesures successives",
   "Measured highlight peak": "Pic lumineux mesuré",
   "Response at {speed}": "Réponse à {speed}",
-  "Response to a brighter peak over successive measurements.": "Réponse à un pic plus élevé au fil des mesures.",
-  "Example for a sampled frame": "Exemple pour une image échantillonnée",
-  "First draw of frame N": "Premier rendu de l’image N",
-  "With look-ahead": "Avec anticipation",
-  "Without look-ahead": "Sans anticipation",
-  "Prepare while queued": "Préparer en file",
-  "Use if ready": "Utiliser si prête",
-  "Sample after draw, then use when ready": "Mesurer après le rendu, puis utiliser dès que la mesure est prête"
+  "Response to a brighter peak over successive measurements.": "Réponse à un pic plus élevé au fil des mesures."
 });
 Object.assign(studioTranslations.de_de, {
   "DTM response": "DTM-Reaktion",
   "Look-ahead": "Vorausschau",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "Die Vorausschau hilft dem Tone Mapping, schneller auf Szenenwechsel zu reagieren und Lichtblitze im richtigen Bild zu korrigieren.",
   "Available on eligible AMD HDR10 Native playback.": "Auf kompatibler AMD-Hardware bei HDR10 Native verfügbar.",
   "Example · Highlights rise within a shot": "Beispiel · Spitzlichter werden in einer Szene heller",
   "Successive measurements": "Aufeinanderfolgende Messungen",
   "Measured highlight peak": "Gemessene Spitzlichter",
   "Response at {speed}": "Reaktion bei {speed}",
-  "Response to a brighter peak over successive measurements.": "Reaktion auf eine höhere Lichtspitze über mehrere Messungen.",
-  "Example for a sampled frame": "Beispiel für ein gemessenes Bild",
-  "First draw of frame N": "Erste Darstellung von Bild N",
-  "With look-ahead": "Mit Vorausschau",
-  "Without look-ahead": "Ohne Vorausschau",
-  "Prepare while queued": "In der Warteschlange vorbereiten",
-  "Use if ready": "Verwenden, wenn bereit",
-  "Sample after draw, then use when ready": "Nach der Darstellung messen und verwenden, sobald der Wert vorliegt"
+  "Response to a brighter peak over successive measurements.": "Reaktion auf eine höhere Lichtspitze über mehrere Messungen."
 });
 Object.assign(studioTranslations.es_es, {
   "DTM response": "Respuesta del DTM",
   "Look-ahead": "Anticipación",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "La anticipación ayuda al mapeo de tonos a reaccionar antes a los cambios de escena y a corregir los destellos en el fotograma correcto.",
   "Available on eligible AMD HDR10 Native playback.": "Disponible en HDR10 Native compatible con AMD.",
   "Example · Highlights rise within a shot": "Ejemplo · Aumentan las altas luces en un plano",
   "Successive measurements": "Mediciones sucesivas",
   "Measured highlight peak": "Pico de luz medido",
   "Response at {speed}": "Respuesta a {speed}",
-  "Response to a brighter peak over successive measurements.": "Respuesta a un pico mayor en mediciones sucesivas.",
-  "Example for a sampled frame": "Ejemplo para un fotograma medido",
-  "First draw of frame N": "Primer renderizado del fotograma N",
-  "With look-ahead": "Con anticipación",
-  "Without look-ahead": "Sin anticipación",
-  "Prepare while queued": "Preparar en cola",
-  "Use if ready": "Usar si está lista",
-  "Sample after draw, then use when ready": "Medir tras el renderizado y usar cuando esté lista"
+  "Response to a brighter peak over successive measurements.": "Respuesta a un pico mayor en mediciones sucesivas."
 });
 Object.assign(studioTranslations.it_it, {
   "DTM response": "Risposta DTM",
   "Look-ahead": "Anticipo",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "L’anticipo aiuta il tone mapping a reagire prima ai cambi di scena e a correggere i lampi nel fotogramma giusto.",
   "Available on eligible AMD HDR10 Native playback.": "Disponibile con HDR10 Native compatibile su AMD.",
   "Example · Highlights rise within a shot": "Esempio · Le alte luci aumentano nella stessa inquadratura",
   "Successive measurements": "Misurazioni successive",
   "Measured highlight peak": "Picco misurato",
   "Response at {speed}": "Risposta a {speed}",
-  "Response to a brighter peak over successive measurements.": "Risposta a un picco più alto nelle misurazioni successive.",
-  "Example for a sampled frame": "Esempio per un fotogramma campionato",
-  "First draw of frame N": "Primo rendering del fotogramma N",
-  "With look-ahead": "Con anticipo",
-  "Without look-ahead": "Senza anticipo",
-  "Prepare while queued": "Prepara in coda",
-  "Use if ready": "Usa se pronta",
-  "Sample after draw, then use when ready": "Misura dopo il rendering e usa quando pronta"
+  "Response to a brighter peak over successive measurements.": "Risposta a un picco più alto nelle misurazioni successive."
 });
 Object.assign(studioTranslations.ja_jp, {
   "DTM response": "DTM応答",
   "Look-ahead": "先読み",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "先読みでトーンマッピングがシーンの変化に早く反応し、フラッシュを該当するフレームで補正できます。",
   "Available on eligible AMD HDR10 Native playback.": "対応するAMDのHDR10 Native再生で利用できます。",
   "Example · Highlights rise within a shot": "例 · 同じショット内でハイライトが明るくなる",
   "Successive measurements": "連続測定",
   "Measured highlight peak": "測定したハイライトのピーク",
   "Response at {speed}": "{speed}での応答",
-  "Response to a brighter peak over successive measurements.": "より明るいピークに対する連続測定での応答。",
-  "Example for a sampled frame": "測定対象フレームの例",
-  "First draw of frame N": "フレームNの最初の描画",
-  "With look-ahead": "先読みあり",
-  "Without look-ahead": "先読みなし",
-  "Prepare while queued": "キュー内で測定を準備",
-  "Use if ready": "準備できたら使用",
-  "Sample after draw, then use when ready": "描画後に測定し、結果が出たら使用"
+  "Response to a brighter peak over successive measurements.": "より明るいピークに対する連続測定での応答。"
 });
 Object.assign(studioTranslations.ko_kr, {
   "DTM response": "DTM 응답",
   "Look-ahead": "미리 분석",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "미리 분석하면 톤 매핑이 장면 전환에 더 빨리 반응하고 섬광이 발생한 프레임에서 보정할 수 있습니다.",
   "Available on eligible AMD HDR10 Native playback.": "지원되는 AMD HDR10 Native 재생에서 사용할 수 있습니다.",
   "Example · Highlights rise within a shot": "예시 · 한 장면에서 밝은 부분이 더 밝아짐",
   "Successive measurements": "연속 측정",
   "Measured highlight peak": "측정된 하이라이트 피크",
   "Response at {speed}": "{speed} 응답",
-  "Response to a brighter peak over successive measurements.": "연속 측정에서 더 밝은 피크에 대한 응답입니다.",
-  "Example for a sampled frame": "측정한 프레임 예시",
-  "First draw of frame N": "프레임 N의 첫 렌더링",
-  "With look-ahead": "미리 분석 사용",
-  "Without look-ahead": "미리 분석 끔",
-  "Prepare while queued": "대기열에서 준비",
-  "Use if ready": "준비되면 사용",
-  "Sample after draw, then use when ready": "렌더링 후 측정하고 결과가 준비되면 사용"
+  "Response to a brighter peak over successive measurements.": "연속 측정에서 더 밝은 피크에 대한 응답입니다."
 });
 Object.assign(studioTranslations.nl_nl, {
   "DTM response": "DTM-respons",
   "Look-ahead": "Vooruitkijken",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "Vooruitkijken helpt tonemapping sneller te reageren op scènewisselingen en lichtflitsen op het juiste frame te corrigeren.",
   "Available on eligible AMD HDR10 Native playback.": "Beschikbaar bij ondersteunde AMD HDR10 Native-weergave.",
   "Example · Highlights rise within a shot": "Voorbeeld · Hooglichten worden feller binnen een shot",
   "Successive measurements": "Opeenvolgende metingen",
   "Measured highlight peak": "Gemeten hooglichtpiek",
   "Response at {speed}": "Respons bij {speed}",
-  "Response to a brighter peak over successive measurements.": "Respons op een hogere piek bij opeenvolgende metingen.",
-  "Example for a sampled frame": "Voorbeeld voor een gemeten frame",
-  "First draw of frame N": "Eerste weergave van frame N",
-  "With look-ahead": "Met vooruitkijken",
-  "Without look-ahead": "Zonder vooruitkijken",
-  "Prepare while queued": "Voorbereiden in de wachtrij",
-  "Use if ready": "Gebruiken indien gereed",
-  "Sample after draw, then use when ready": "Na de weergave meten en gebruiken zodra gereed"
+  "Response to a brighter peak over successive measurements.": "Respons op een hogere piek bij opeenvolgende metingen."
 });
 Object.assign(studioTranslations.pl_pl, {
   "DTM response": "Reakcja DTM",
   "Look-ahead": "Wyprzedzenie",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "Wyprzedzenie pomaga mapowaniu tonów szybciej reagować na zmiany scen i korygować błyski w odpowiedniej klatce.",
   "Available on eligible AMD HDR10 Native playback.": "Dostępne przy obsługiwanym odtwarzaniu AMD HDR10 Native.",
   "Example · Highlights rise within a shot": "Przykład · Jasne partie zyskują jasność w ujęciu",
   "Successive measurements": "Kolejne pomiary",
   "Measured highlight peak": "Zmierzony szczyt jasności",
   "Response at {speed}": "Reakcja przy {speed}",
-  "Response to a brighter peak over successive measurements.": "Reakcja na wyższy szczyt w kolejnych pomiarach.",
-  "Example for a sampled frame": "Przykład dla zmierzonej klatki",
-  "First draw of frame N": "Pierwsze wyświetlenie klatki N",
-  "With look-ahead": "Z wyprzedzeniem",
-  "Without look-ahead": "Bez wyprzedzenia",
-  "Prepare while queued": "Przygotuj w kolejce",
-  "Use if ready": "Użyj, jeśli gotowy",
-  "Sample after draw, then use when ready": "Zmierz po wyświetleniu i użyj, gdy pomiar jest gotowy"
+  "Response to a brighter peak over successive measurements.": "Reakcja na wyższy szczyt w kolejnych pomiarach."
 });
 Object.assign(studioTranslations.pt_br, {
   "DTM response": "Resposta do DTM",
   "Look-ahead": "Antecipação",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "A antecipação ajuda o mapeamento de tons a reagir mais rápido às mudanças de cena e a corrigir os flashes no quadro certo.",
   "Available on eligible AMD HDR10 Native playback.": "Disponível em reprodução HDR10 Native compatível na AMD.",
   "Example · Highlights rise within a shot": "Exemplo · As altas luzes aumentam no mesmo plano",
   "Successive measurements": "Medições sucessivas",
   "Measured highlight peak": "Pico de brilho medido",
   "Response at {speed}": "Resposta a {speed}",
-  "Response to a brighter peak over successive measurements.": "Resposta a um pico mais alto ao longo das medições.",
-  "Example for a sampled frame": "Exemplo de um quadro medido",
-  "First draw of frame N": "Primeira renderização do quadro N",
-  "With look-ahead": "Com antecipação",
-  "Without look-ahead": "Sem antecipação",
-  "Prepare while queued": "Preparar na fila",
-  "Use if ready": "Usar se disponível",
-  "Sample after draw, then use when ready": "Medir após renderizar e usar quando estiver pronto"
+  "Response to a brighter peak over successive measurements.": "Resposta a um pico mais alto ao longo das medições."
 });
 Object.assign(studioTranslations.pt_pt, {
   "DTM response": "Resposta do DTM",
   "Look-ahead": "Antecipação",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "A antecipação ajuda o mapeamento de tons a reagir mais cedo às mudanças de cena e a corrigir os flashes no fotograma certo.",
   "Available on eligible AMD HDR10 Native playback.": "Disponível na reprodução HDR10 Native compatível em AMD.",
   "Example · Highlights rise within a shot": "Exemplo · As altas luzes aumentam no mesmo plano",
   "Successive measurements": "Medições sucessivas",
   "Measured highlight peak": "Pico de brilho medido",
   "Response at {speed}": "Resposta a {speed}",
-  "Response to a brighter peak over successive measurements.": "Resposta a um pico mais alto ao longo das medições.",
-  "Example for a sampled frame": "Exemplo de um fotograma medido",
-  "First draw of frame N": "Primeira renderização do fotograma N",
-  "With look-ahead": "Com antecipação",
-  "Without look-ahead": "Sem antecipação",
-  "Prepare while queued": "Preparar na fila",
-  "Use if ready": "Usar se disponível",
-  "Sample after draw, then use when ready": "Medir após renderizar e usar quando estiver pronto"
+  "Response to a brighter peak over successive measurements.": "Resposta a um pico mais alto ao longo das medições."
 });
 Object.assign(studioTranslations.ru_ru, {
   "DTM response": "Отклик DTM",
   "Look-ahead": "Упреждение",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "Упреждение помогает тональной компрессии быстрее реагировать на смену сцен и корректировать вспышки в нужном кадре.",
   "Available on eligible AMD HDR10 Native playback.": "Доступно при совместимом воспроизведении HDR10 Native на AMD.",
   "Example · Highlights rise within a shot": "Пример · Светлые участки ярче в пределах сцены",
   "Successive measurements": "Последовательные измерения",
   "Measured highlight peak": "Измеренный пик яркости",
   "Response at {speed}": "Отклик при {speed}",
-  "Response to a brighter peak over successive measurements.": "Отклик на более высокий пик в серии измерений.",
-  "Example for a sampled frame": "Пример для измеряемого кадра",
-  "First draw of frame N": "Первый вывод кадра N",
-  "With look-ahead": "С упреждением",
-  "Without look-ahead": "Без упреждения",
-  "Prepare while queued": "Подготовить в очереди",
-  "Use if ready": "Применить, если готово",
-  "Sample after draw, then use when ready": "Измерить после вывода и применить по готовности"
+  "Response to a brighter peak over successive measurements.": "Отклик на более высокий пик в серии измерений."
 });
 Object.assign(studioTranslations.tr_tr, {
   "DTM response": "DTM tepkisi",
   "Look-ahead": "Önceden analiz",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "Önceden analiz, ton eşlemenin sahne değişimlerine daha erken tepki vermesini ve ışık parlamalarını doğru karede düzeltmesini sağlar.",
   "Available on eligible AMD HDR10 Native playback.": "Uyumlu AMD HDR10 Native oynatımında kullanılabilir.",
   "Example · Highlights rise within a shot": "Örnek · Aynı planda parlak alanlar güçlenir",
   "Successive measurements": "Ardışık ölçümler",
   "Measured highlight peak": "Ölçülen parlaklık zirvesi",
   "Response at {speed}": "{speed} tepkisi",
-  "Response to a brighter peak over successive measurements.": "Ardışık ölçümlerde daha parlak bir zirveye verilen tepki.",
-  "Example for a sampled frame": "Ölçülen bir kare örneği",
-  "First draw of frame N": "N karesinin ilk çizimi",
-  "With look-ahead": "Önceden analizle",
-  "Without look-ahead": "Önceden analiz olmadan",
-  "Prepare while queued": "Kuyruktayken hazırla",
-  "Use if ready": "Hazırsa kullan",
-  "Sample after draw, then use when ready": "Çizimden sonra ölç ve hazır olunca kullan"
+  "Response to a brighter peak over successive measurements.": "Ardışık ölçümlerde daha parlak bir zirveye verilen tepki."
 });
 Object.assign(studioTranslations.zh_cn, {
   "DTM response": "DTM 响应",
   "Look-ahead": "前瞻",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "前瞻让色调映射更快响应场景变化，并在闪光出现的那一帧进行校正。",
   "Available on eligible AMD HDR10 Native playback.": "适用于 AMD 上支持的 HDR10 Native 播放。",
   "Example · Highlights rise within a shot": "示例 · 同一镜头内高光变亮",
   "Successive measurements": "连续测量",
   "Measured highlight peak": "测得的高光峰值",
   "Response at {speed}": "{speed} 时的响应",
-  "Response to a brighter peak over successive measurements.": "连续测量中对更亮峰值的响应。",
-  "Example for a sampled frame": "采样帧示例",
-  "First draw of frame N": "第 N 帧的首次渲染",
-  "With look-ahead": "启用前瞻",
-  "Without look-ahead": "关闭前瞻",
-  "Prepare while queued": "在队列中准备",
-  "Use if ready": "就绪时使用",
-  "Sample after draw, then use when ready": "渲染后测量，就绪时使用"
+  "Response to a brighter peak over successive measurements.": "连续测量中对更亮峰值的响应。"
 });
 Object.assign(studioTranslations.zh_tw, {
   "DTM response": "DTM 反應",
   "Look-ahead": "前瞻",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "前瞻讓色調映射更快回應場景變化，並在閃光出現的影格進行校正。",
   "Available on eligible AMD HDR10 Native playback.": "適用於 AMD 上支援的 HDR10 Native 播放。",
   "Example · Highlights rise within a shot": "範例 · 同一鏡頭內亮部變亮",
   "Successive measurements": "連續測量",
   "Measured highlight peak": "測得的亮部峰值",
   "Response at {speed}": "{speed} 時的反應",
-  "Response to a brighter peak over successive measurements.": "連續測量中對更亮峰值的反應。",
-  "Example for a sampled frame": "取樣影格範例",
-  "First draw of frame N": "第 N 幀首次算圖",
-  "With look-ahead": "開啟前瞻",
-  "Without look-ahead": "關閉前瞻",
-  "Prepare while queued": "在佇列中準備",
-  "Use if ready": "備妥時使用",
-  "Sample after draw, then use when ready": "算圖後測量，備妥時使用"
+  "Response to a brighter peak over successive measurements.": "連續測量中對更亮峰值的反應。"
 });
 Object.assign(studioTranslations.hu_hu, {
   "DTM response": "DTM-válasz",
   "Look-ahead": "Előretekintés",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "Az előretekintés segíti a tónusleképezést, hogy hamarabb reagáljon a jelenetváltásokra, és a megfelelő képkockán korrigálja a villanásokat.",
   "Available on eligible AMD HDR10 Native playback.": "Kompatibilis AMD HDR10 Native lejátszásnál érhető el.",
   "Example · Highlights rise within a shot": "Példa · A csúcsfények egy snitten belül erősödnek",
   "Successive measurements": "Egymást követő mérések",
   "Measured highlight peak": "Mért csúcsfény",
   "Response at {speed}": "Válasz {speed} sebességnél",
-  "Response to a brighter peak over successive measurements.": "Válasz egy magasabb csúcsra egymást követő mérések során.",
-  "Example for a sampled frame": "Példa egy mintavételezett képkockára",
-  "First draw of frame N": "Az N képkocka első megjelenítése",
-  "With look-ahead": "Előretekintéssel",
-  "Without look-ahead": "Előretekintés nélkül",
-  "Prepare while queued": "Előkészítés a sorban",
-  "Use if ready": "Használat, ha kész",
-  "Sample after draw, then use when ready": "Mérés megjelenítés után, használat ha elkészült"
+  "Response to a brighter peak over successive measurements.": "Válasz egy magasabb csúcsra egymást követő mérések során."
 });
 Object.assign(studioTranslations.fr_ca, {
   "DTM response": "Réponse du DTM",
   "Look-ahead": "Anticipation",
+  "Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.": "L’anticipation aide le tone mapping à réagir plus vite aux changements de scène et à corriger les flashes sur la bonne image.",
   "Available on eligible AMD HDR10 Native playback.": "Disponible en lecture HDR10 Native compatible sur AMD.",
   "Example · Highlights rise within a shot": "Exemple · Les hautes lumières montent dans un plan",
   "Successive measurements": "Mesures successives",
   "Measured highlight peak": "Pic lumineux mesuré",
   "Response at {speed}": "Réponse à {speed}",
-  "Response to a brighter peak over successive measurements.": "Réponse à un pic plus élevé au fil des mesures.",
-  "Example for a sampled frame": "Exemple pour une image échantillonnée",
-  "First draw of frame N": "Premier rendu de l’image N",
-  "With look-ahead": "Avec anticipation",
-  "Without look-ahead": "Sans anticipation",
-  "Prepare while queued": "Préparer en file",
-  "Use if ready": "Utiliser si prête",
-  "Sample after draw, then use when ready": "Mesurer après le rendu, puis utiliser dès que la mesure est prête"
+  "Response to a brighter peak over successive measurements.": "Réponse à un pic plus élevé au fil des mesures."
 });
 Object.assign(studioTranslations.fr_fr, {"Standard DTM on this playback circuit.": "DTM standard sur ce circuit de lecture."});
 Object.assign(studioTranslations.fr_ca, {"Standard DTM on this playback circuit.": "DTM standard sur ce circuit de lecture."});

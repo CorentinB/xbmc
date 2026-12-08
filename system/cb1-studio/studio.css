@@ -660,35 +660,14 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
   margin:12px 0 5px; padding-top:9px; border-top:1px solid var(--line);
   color:var(--muted); font-size:.77rem;
 }
-.lookahead-timing { margin-top:12px; padding-top:9px; border-top:1px solid var(--line); }
-.lookahead-setting { display:flex; flex-direction:column; gap:1px; }
+.lookahead-help { margin-top:12px; padding-top:9px; border-top:1px solid var(--line); }
 .lookahead-label { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:.86rem; font-weight:650; }
 .lookahead-label .switch { flex:none; margin:0; }
-#dtm-look-ahead-scope { color:var(--muted); font-size:.73rem; }
-.lookahead-diagram { display:grid; gap:6px; margin-top:10px; font-size:.73rem; line-height:1.28; }
-.lookahead-guide { text-align:center; color:var(--muted); }
-.lookahead-lane { display:grid; grid-template-columns:1fr 1fr; gap:2px 12px; color:var(--muted); }
-.lookahead-lane strong { grid-column:1/-1; color:var(--text); }
-.lookahead-earlier { text-align:end; }
-.lookahead-track { position:relative; grid-column:1/-1; height:12px; }
-.lookahead-track::before {
-  content:""; position:absolute; inset:50% 0 auto; border-top:1px solid var(--line);
-}
-.lookahead-track::after {
-  content:""; position:absolute; inset:1px auto 1px 50%; border-inline-start:1px solid var(--muted);
-}
-.lookahead-track i { position:absolute; top:50%; right:0; left:50%; border-top:2px dashed var(--muted); }
-.lookahead-on { color:var(--dynamic-blue); }
-.lookahead-on .lookahead-track i { inset-inline:0 50%; border-color:currentColor; border-top-style:solid; }
-.lookahead-on .lookahead-track::after {
-  inset:50% auto auto 50%; width:7px; height:7px; transform:translate(-50%,-38%);
-  border:0; border-radius:50%; background:currentColor;
-}
-.lookahead-later { grid-column:2; }
+#adaptation-speed-help .lookahead-help p { margin:5px 0 0; color:var(--muted); font-size:.8rem; }
+#dtm-look-ahead-scope { display:block; margin-top:4px; color:var(--muted); font-size:.73rem; }
 @media (max-width:600px) {
   #adaptation-speed-help { padding:11px 13px; }
-  #adaptation-speed-example, .lookahead-timing { margin-top:8px; padding-top:7px; }
-  .lookahead-diagram { gap:3px; margin-top:7px; }
+  #adaptation-speed-example, .lookahead-help { margin-top:8px; padding-top:7px; }
 }
 #adaptation-speed-plot { display:block; width:100%; min-width:0; }
 #adaptation-speed-plot text { fill:var(--muted); font-size:11px; }

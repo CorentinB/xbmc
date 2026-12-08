@@ -184,31 +184,14 @@
                         <span class="speed-active" id="adaptation-speed-legend">Response at 1.0×</span>
                         <span class="speed-measured" id="adaptation-speed-measured">Measured highlight peak</span>
                       </div>
-                      <section class="lookahead-timing" aria-labelledby="lookahead-title">
-                        <div class="lookahead-setting">
-                          <label class="lookahead-label" for="dtm-look-ahead">
-                            <span id="lookahead-title" data-i18n="Look-ahead">Look-ahead</span>
-                            <input type="checkbox" id="dtm-look-ahead" class="switch" role="switch"
-                                   aria-describedby="dtm-look-ahead-scope">
-                          </label>
-                          <small id="dtm-look-ahead-scope" data-i18n="Available on eligible AMD HDR10 Native playback.">Available on eligible AMD HDR10 Native playback.</small>
-                        </div>
-                        <div class="lookahead-diagram" id="adaptation-speed-diagram" role="group">
-                          <div class="lookahead-guide">
-                            <span data-i18n="First draw of frame N">First draw of frame N</span>
-                          </div>
-                          <div class="lookahead-lane lookahead-on">
-                            <strong data-i18n="With look-ahead">With look-ahead</strong>
-                            <div class="lookahead-track" aria-hidden="true"><i></i></div>
-                            <span class="lookahead-earlier" data-i18n="Prepare while queued">Prepare while queued</span>
-                            <span data-i18n="Use if ready">Use if ready</span>
-                          </div>
-                          <div class="lookahead-lane">
-                            <strong data-i18n="Without look-ahead">Without look-ahead</strong>
-                            <div class="lookahead-track" aria-hidden="true"><i></i></div>
-                            <span class="lookahead-later" data-i18n="Sample after draw, then use when ready">Sample after draw, then use when ready</span>
-                          </div>
-                        </div>
+                      <section class="lookahead-help" aria-labelledby="lookahead-title">
+                        <label class="lookahead-label" for="dtm-look-ahead">
+                          <span id="lookahead-title" data-i18n="Look-ahead">Look-ahead</span>
+                          <input type="checkbox" id="dtm-look-ahead" class="switch" role="switch"
+                                 aria-describedby="dtm-look-ahead-benefit">
+                        </label>
+                        <p id="dtm-look-ahead-benefit" data-i18n="Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.">Look-ahead helps tone mapping react sooner to scene changes and apply flash correction to the frame where it belongs.</p>
+                        <small id="dtm-look-ahead-scope" hidden></small>
                       </section>
                     </div>
                   </div>
