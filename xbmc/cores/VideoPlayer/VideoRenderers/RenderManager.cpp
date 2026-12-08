@@ -7,6 +7,9 @@
  */
 
 #include "RenderManager.h"
+#ifdef HAVE_DVBRIDGE
+#include "NativePeakLookahead.h"
+#endif
 
 /* to use the same as player */
 #include "../VideoPlayer/DVDClock.h"
@@ -740,9 +743,12 @@ void CRenderManager::FrameMove()
     }
 
 #ifdef HAVE_DVBRIDGE
+    const bool playingForward = !m_dvdClock.IsPaused() && m_dvdClock.GetClockSpeed() == 1.0;
     m_pRenderer->SetDVBridgeFELSuccessor(
-        m_queued.empty() || m_dvdClock.IsPaused() || m_dvdClock.GetClockSpeed() != 1.0 ?
-        -1 : m_queued.front());
+        m_queued.empty() || !playingForward ? -1 : m_queued.front());
+    if (const auto depth = CB1::ToneCurves::PeakLookaheadDepth())
+      m_pRenderer->SetNativePeakLookaheadSlot(
+          playingForward ? CB1::ToneCurves::PeakLookaheadSlot(m_queued, depth) : -1);
 #endif
     // release all previous
 #ifdef CB1_HAS_HDR10_AI

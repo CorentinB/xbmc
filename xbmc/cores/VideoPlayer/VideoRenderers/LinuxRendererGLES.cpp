@@ -745,6 +745,10 @@ void CLinuxRendererGLES::LoadPlane(CYuvPlane& plane, int type,
 bool CLinuxRendererGLES::Flush(bool saveBuffers)
 {
   glFinish();
+#ifdef HAVE_DVBRIDGE
+  m_nativePeakLookaheadSlot = -1;
+  m_nativeDynamicPeak.reset();
+#endif
 
   // When asked to save buffers, leave the currently held textures/picture
   // references alone so the renderer can keep presenting the last frame.
@@ -2656,8 +2660,8 @@ void CLinuxRendererGLES::SampleNativeStudioPeak(const NativeCurveDraw& draw,
                                 region,signal,sameTransfer);
     return;
   }
-  const float input = ReadNativeStudioPeak(region, signal, replay,
-      m_nativeDynamicPeak.get(), studio);
+  const float input = ReadNativeStudioPeak(region, signal, replay, m_nativeDynamicPeak.get(),
+      studio, {buffer.sourceSerial, buffer.hdr10PlusCurvePts});
   if (!studio)
     return;
   // A corrected draw is already in the film framebuffer. Its input replay
@@ -2810,8 +2814,13 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
   {
     if (!m_nativeDynamicPeak)
       m_nativeDynamicPeak = std::make_unique<NativeDynamicPeak>();
-    base.source_peak = m_nativeDynamicPeak->Begin(buffer.informationGeneration,
-        resolved->revision,buffer.sourceSerial,buffer.hdr10PlusCurvePts,base.dynamic.adaptation_speed);
+    draw.lookahead = PeakLookaheadDepth() && !scaledProfile && !multipass &&
+        !UsesSinglePassConvolution() &&
+        m_fps > 0 && m_fps <= 30 && buffer.curveSource == StreamHdrType::HDR_TYPE_HDR10 &&
+        !buffer.doviMetadata.Size() && SupportsNativePeakLookahead();
+    base.source_peak = m_nativeDynamicPeak->Begin(buffer.informationGeneration, resolved->revision,
+        {buffer.sourceSerial, buffer.hdr10PlusCurvePts}, base.dynamic.adaptation_speed,
+        draw.lookahead);
     draw.dynamicSample = m_nativeDynamicPeak->WantsSample();
     if (base.mode == PL_CB1_BASE_DYNAMIC_LIBPLACEBO)
       base.dynamic.scene_average = m_nativeDynamicPeak->AverageNits();
@@ -3128,9 +3137,35 @@ bool CLinuxRendererGLES::RenderSinglePass(int index, int field)
 #ifdef HAVE_DVBRIDGE
 void CLinuxRendererGLES::SampleNativeYuvPeak(const NativeCurveDraw& draw, const CPictureBuffer& buf)
 {
+  using namespace CB1::ToneCurves;
   const bool studio = draw.pixelsChanged && NativeStudioPeakRequested();
-  if (!draw.dynamicSample && !studio)
-    return;
+  if (draw.dynamicSample && draw.lookahead && m_nativePeakLookaheadSlot >= 0 &&
+      m_nativeDynamicPeak->WantsLookaheadSample())
+  {
+    const int slot = m_nativePeakLookaheadSlot;
+    const auto& queued = m_buffers[slot];
+    const PeakFrame current{buf.sourceSerial, buf.hdr10PlusCurvePts};
+    const PeakFrame future{queued.sourceSerial, queued.hdr10PlusCurvePts};
+    if (FuturePeakFrame(current, future) && queued.informationGeneration == buf.informationGeneration &&
+        queued.curveSource == buf.curveSource && !queued.doviMetadata.Size() &&
+        queued.m_srcColSpace == buf.m_srcColSpace && queued.m_srcPrimaries == buf.m_srcPrimaries &&
+        queued.m_srcColTransfer == buf.m_srcColTransfer && queued.m_srcBits == buf.m_srcBits &&
+        queued.m_srcTextureBits == buf.m_srcTextureBits &&
+        queued.m_srcFullRange == buf.m_srcFullRange && !m_nativeDynamicPeak->HasSample(future) &&
+        UploadTexture(slot))
+    {
+      ReplayNativeYuvPeak(draw, queued, false);
+      AfterRenderHook(slot);
+    }
+  }
+  if (studio || (draw.dynamicSample && m_nativeDynamicPeak->WantsCausalSample()))
+    ReplayNativeYuvPeak(draw, buf, studio);
+}
+
+void CLinuxRendererGLES::ReplayNativeYuvPeak(const NativeCurveDraw& draw,
+                                            const CPictureBuffer& buf,
+                                            bool studio)
+{
   const auto& planes = buf.fields[FIELD_FULL];
   // Read the original YUV image before the profile and before spatial filtering.
   SampleNativeStudioPeak(draw, buf, [&](const float* projection)

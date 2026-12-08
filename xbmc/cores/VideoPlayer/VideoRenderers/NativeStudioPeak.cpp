@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "NativeStudioPeak.h"
 
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "rendering/MatrixGL.h"
+#include "utils/log.h"
 
 #include <GLES3/gl3.h>
 
@@ -9,7 +11,7 @@ namespace CB1::ToneCurves
 {
 float ReadNativeStudioPeak(const int (&region)[4], const NativePeakSignal& signal,
                            const std::function<bool(const float*)>& replay,
-                           NativeDynamicPeak* dynamic, bool studio)
+                           NativeDynamicPeak* dynamic, bool studio, PeakFrame frame)
 {
   using namespace KODI::RENDERING::CAPTURE;
   if (region[2] <= 0 || region[3] <= 0)
@@ -97,7 +99,7 @@ float ReadNativeStudioPeak(const int (&region)[4], const NativePeakSignal& signa
         if (studio)
           ok = ReadFramebufferRegion(0, 0, width, height, std::min(bits, 10), false, pixels);
         if (dynamic)
-          dynamic->Queue(width, height, bits, signal);
+          dynamic->Queue(width, height, bits, signal, frame);
       }
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
@@ -320,34 +322,98 @@ void NativeDynamicPeak::Reset()
     glDeleteBuffers(1, &m_buffer);
   m_fence = nullptr;
   m_buffer = 0;
-  m_scene = {};
-  m_generation = m_revision = m_serial = 0;
-  m_cadence = m_width = m_height = 0;
-  m_sample = m_unavailable = false;
+  m_scene = m_presentedScene = {};
+  m_ready.clear();
+  m_pending = m_current = {};
+  m_generation = m_revision = 0;
+  m_exactSamples = m_frames = m_cadence = m_width = m_height = 0;
+  m_lookahead = m_pendingFuture = m_sample = m_causalSample = m_exactFrame = m_unavailable = false;
 }
 
-float NativeDynamicPeak::Begin(uint64_t generation, uint64_t revision, uint64_t serial,
-                               double pts, float adaptationSpeed)
+float NativeDynamicPeak::Begin(uint64_t generation, uint64_t revision, PeakFrame frame,
+                               float adaptationSpeed, bool lookahead)
 {
-  if (generation != m_generation || revision != m_revision || pts < m_pts)
+  if (generation != m_generation || revision != m_revision || lookahead != m_lookahead ||
+      frame.pts < m_current.pts ||
+      (lookahead && m_current.serial && frame.pts - m_current.pts > DVD_TIME_BASE / 2))
     Reset();
+
+  const bool advanced = frame.serial != m_current.serial;
   m_generation = generation;
   m_revision = revision;
-  m_pts = pts;
-  m_sample = m_serial != serial && m_cadence++ % 3 == 0;
-  m_serial = serial;
+  m_current = frame;
+  m_lookahead = lookahead;
+  m_causalSample = advanced && m_cadence++ % 3 == 0;
+  m_sample = advanced && (lookahead || m_causalSample);
+  Collect(adaptationSpeed);
+  if (!lookahead)
+    m_presentedScene = m_scene;
+  else if (advanced)
+    PresentLookahead(adaptationSpeed);
+  return m_unavailable ? 0 : m_presentedScene.mapped_nits;
+}
+
+bool NativeDynamicPeak::HasSample(PeakFrame frame) const
+{
+  return (m_fence && m_pending == frame) ||
+         std::any_of(m_ready.begin(), m_ready.end(),
+                     [frame](const auto& sample) { return sample.frame == frame; });
+}
+
+void NativeDynamicPeak::PresentLookahead(float adaptationSpeed)
+{
+  // A skipped or late sample must never shape another picture's curve.
+  std::erase_if(m_ready, [this](const auto& sample)
+  {
+    return sample.frame.serial < m_current.serial || sample.frame.pts < m_current.pts;
+  });
+  const auto current = std::find_if(m_ready.begin(), m_ready.end(),
+      [this](const auto& sample) { return sample.frame == m_current; });
+  m_presentedScene = m_scene;
+  ++m_frames;
+  m_exactFrame = current != m_ready.end();
+  if (m_exactFrame)
+  {
+    ++m_exactSamples;
+    pl_cb1_update_scene_peak_with_speed(&m_presentedScene, current->histogram.data(),
+                                       adaptationSpeed);
+    bool flash = false;
+    const auto successor = std::find_if(m_ready.begin(), m_ready.end(), [this](const auto& sample)
+    {
+      return sample.frame.serial == m_current.serial + 1 &&
+             sample.frame.pts > m_current.pts &&
+             sample.frame.pts - m_current.pts <= DVD_TIME_BASE / 12;
+    });
+    if (m_scene.mapped_nits && successor != m_ready.end())
+    {
+      pl_cb1_scene_peak future{};
+      pl_cb1_scene_peak measured{};
+      pl_cb1_update_scene_peak_with_speed(&future, successor->histogram.data(), 1);
+      pl_cb1_update_scene_peak_with_speed(&measured, current->histogram.data(), 1);
+      flash = IsIsolatedPeak(m_scene.middle_bin, measured.middle_bin, future.middle_bin);
+    }
+    if (!flash)
+      m_scene = m_presentedScene;
+    m_ready.erase(current);
+  }
+  if (m_frames % 120 == 0)
+    CLog::Log(LOGDEBUG, "CB1 DTM look-ahead: timed samples {}/{}", m_exactSamples, m_frames);
+}
+
+void NativeDynamicPeak::Collect(float adaptationSpeed)
+{
   if (!m_fence || m_unavailable)
-    return m_unavailable ? 0 : m_scene.mapped_nits;
+    return;
   const auto status = glClientWaitSync(m_fence, 0, 0);
   if (status == GL_TIMEOUT_EXPIRED)
-    return m_scene.mapped_nits;
+    return;
   glDeleteSync(m_fence);
   m_fence = nullptr;
   if (status == GL_WAIT_FAILED)
   {
     m_unavailable = true;
     glGetError();
-    return 0;
+    return;
   }
   GLint previous{};
   glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous);
@@ -362,22 +428,34 @@ float NativeDynamicPeak::Begin(uint64_t generation, uint64_t revision, uint64_t 
     pixels.height = m_height;
     pixels.stride = m_width * 4;
     pixels.format = m_format;
-    if (glUnmapBuffer(GL_PIXEL_PACK_BUFFER))
-      DecodeNativeStudioPeak(pixels, m_signal, &m_scene, adaptationSpeed);
-    else
+    if (!glUnmapBuffer(GL_PIXEL_PACK_BUFFER))
       m_unavailable = true;
+    else if (!m_pendingFuture)
+      DecodeNativeStudioPeak(pixels, m_signal, &m_scene, adaptationSpeed);
+    else if (m_pending.serial >= m_current.serial && m_pending.pts >= m_current.pts)
+    {
+      Measurement measurement{m_pending, {}};
+      if (DecodeNativeStudioPeak(pixels, m_signal, nullptr, 1, nullptr,
+                                 &measurement.histogram) >= 0)
+      {
+        if (m_ready.size() == MAX_PEAK_LOOKAHEAD)
+          m_ready.pop_front();
+        m_ready.push_back(std::move(measurement));
+      }
+    }
   }
   else
     m_unavailable = true;
   glBindBuffer(GL_PIXEL_PACK_BUFFER, previous);
   if (glGetError() != GL_NO_ERROR)
     m_unavailable = true;
-  return m_unavailable ? 0 : m_scene.mapped_nits;
 }
 
-void NativeDynamicPeak::Queue(unsigned width, unsigned height, int bits, const NativePeakSignal& signal)
+void NativeDynamicPeak::Queue(unsigned width, unsigned height, int bits,
+                              const NativePeakSignal& signal, PeakFrame frame)
 {
-  if (!WantsSample())
+  const bool future = m_lookahead && FuturePeakFrame(m_current, frame);
+  if (!WantsSample() || (!future && !m_causalSample))
     return;
   GLint type = GL_UNSIGNED_BYTE;
   if (bits > 8)
@@ -404,6 +482,8 @@ void NativeDynamicPeak::Queue(unsigned width, unsigned height, int bits, const N
   m_width = width;
   m_height = height;
   m_signal = signal;
+  m_pending = frame;
+  m_pendingFuture = future;
   m_format = bits > 8 ? AV_PIX_FMT_X2BGR10LE : AV_PIX_FMT_RGBA;
   glReadPixels(0, 0, width, height, GL_RGBA, type, nullptr);
   glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);

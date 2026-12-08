@@ -197,6 +197,9 @@ protected:
   // Failure is terminal for this frame: never silently use the ordinary shader.
   virtual bool RenderDVBridge(int idx);
   virtual bool BuildDVBridgeLayer(int idx, CDVBridgeGLES::Layer& layer);
+  virtual bool SupportsNativePeakLookahead() const { return false; }
+  void SetNativePeakLookaheadSlot(int index) override { m_nativePeakLookaheadSlot = index; }
+  int m_nativePeakLookaheadSlot{-1};
   dvbridge_geometry DVBridgeGeometry();
   bool m_dvRequested{false};
   struct ShaderUpscaler;
@@ -302,7 +305,7 @@ protected:
     CB1::ToneCurves::CurveCircuit circuit;
     uint64_t selectionRevision{}, curveId{}, profileRevision{}, configRevision{}, resourceRevision{};
     std::string name;
-    bool pixelsChanged{}, rejected{}, available{}, dynamicSample{};
+    bool pixelsChanged{}, rejected{}, available{}, dynamicSample{}, lookahead{};
     uint64_t redrawRevision{};
     NativeToneCurve* lut{};
     std::array<float, 3> dynamicPeak{};
@@ -322,6 +325,7 @@ protected:
   bool SelectNativeCurveShader(NativeCurveDraw& draw, const CPictureBuffer& buffer,
                                Shaders::GLES::BaseYUV2RGBGLSLShader*& shader, float alpha);
   void SampleNativeYuvPeak(const NativeCurveDraw& draw, const CPictureBuffer& buffer);
+  void ReplayNativeYuvPeak(const NativeCurveDraw& draw, const CPictureBuffer& buffer, bool studio);
   std::unique_ptr<NativeToneCurve> m_nativeToneCurve, m_acceptedNativeToneCurve;
   std::unique_ptr<CB1::ToneCurves::NativeDynamicPeak> m_nativeDynamicPeak;
   std::unique_ptr<Shaders::GLES::BaseYUV2RGBGLSLShader> m_nativeCurveShader;

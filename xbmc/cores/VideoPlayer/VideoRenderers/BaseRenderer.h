@@ -90,6 +90,7 @@ public:
   virtual bool NeedBuffer(int idx) { return false; }
 #ifdef HAVE_DVBRIDGE
   virtual void SetDVBridgeFELSuccessor(int index) { }
+  virtual void SetNativePeakLookaheadSlot(int index) {}
   virtual void UpdateVideoRenderLayer() {}
   virtual bool VideoRenderLayerPending() const { return false; }
 #endif

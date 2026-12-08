@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
+#include "NativePeakLookahead.h"
 #include "VideoShaders/NativeCurveDomain.h"
 #include "rendering/capture/CaptureReadback.h"
 #include "rendering/capture/StudioVideoAnalyzer.h"
@@ -19,6 +20,8 @@
 
 namespace CB1::ToneCurves
 {
+using NativePeakHistogram = std::array<uint32_t, PL_CB1_DYNAMIC_BINS>;
+
 struct NativePeakSignal
 {
   Shaders::GLES::NativeCurveDomain domain;
@@ -30,7 +33,8 @@ struct NativePeakSignal
 // Decode actual sampled RGB into the native curve's display-referred nits.
 inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuffer& pixels,
                                     const NativePeakSignal& signal, pl_cb1_scene_peak* scene = nullptr, float adaptationSpeed = 1.0f,
-                                    KODI::RENDERING::CAPTURE::AnalyzerImage* analyzer = nullptr)
+                                    KODI::RENDERING::CAPTURE::AnalyzerImage* analyzer = nullptr,
+                                    NativePeakHistogram* histogram = nullptr)
 {
   using Shaders::GLES::NativeCurveDomain;
   using namespace KODI::RENDERING::CAPTURE;
@@ -90,7 +94,7 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
       std::copy_n(matrix.m[row], 3, analyzer->rgbToXyz.begin() + row * 3);
   }
   float peak = 0.0f;
-  std::array<uint32_t, PL_CB1_DYNAMIC_BINS> bins{};
+  NativePeakHistogram bins{};
   for (unsigned y = 0; y < pixels.height; ++y)
   {
     const auto* row = pixels.pixels.get() + size_t(y) * pixels.stride;
@@ -118,7 +122,7 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
       }
       const float luma = kr * linear[r] + kg * linear[g] + kb * linear[b];
       peak = std::max(peak, luma);
-      if (scene || analyzer)
+      if (scene || analyzer || histogram)
       {
         const float nits = signal.domain == NativeCurveDomain::Pq2020 ? luma * 10000.0f :
             signal.domain == NativeCurveDomain::Hlg2020 ? 1000.0f * std::pow(luma, 1.2f) :
@@ -136,7 +140,7 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
           else
             analyzer->pqRgb[index] = PackStudioRgb(pq[r], pq[g], pq[b]);
         }
-        if (!scene)
+        if (!scene && !histogram)
           continue;
         if (nits > .001f)
           ++bins[1 + static_cast<unsigned>(std::clamp(std::floor(8 * std::log2(nits)) +
@@ -146,6 +150,8 @@ inline float DecodeNativeStudioPeak(const KODI::RENDERING::CAPTURE::ReadbackBuff
       }
     }
   }
+  if (histogram)
+    *histogram = bins;
   if (scene)
     return pl_cb1_update_scene_peak_with_speed(scene, bins.data(), adaptationSpeed);
   if (signal.domain == NativeCurveDomain::Pq2020)
@@ -182,18 +188,39 @@ class NativeDynamicPeak
 public:
   ~NativeDynamicPeak();
   void Reset();
-  float Begin(uint64_t generation, uint64_t revision, uint64_t serial, double pts, float adaptationSpeed);
+  float Begin(uint64_t generation, uint64_t revision, PeakFrame frame,
+              float adaptationSpeed, bool lookahead);
+  bool HasSample(PeakFrame frame) const;
   bool WantsSample() const { return m_sample && !m_fence && !m_unavailable; }
+  bool WantsLookaheadSample() const
+  {
+    return WantsSample() && (m_exactFrame || !m_causalSample);
+  }
+  bool WantsCausalSample() const { return m_causalSample && WantsSample(); }
   bool Unavailable() const { return m_unavailable; }
-  float AverageNits() const { return m_scene.average_nits; }
-  void Queue(unsigned width, unsigned height, int bits, const NativePeakSignal& signal);
+  float AverageNits() const { return m_presentedScene.average_nits; }
+  void Queue(unsigned width, unsigned height, int bits, const NativePeakSignal& signal,
+             PeakFrame frame);
 
 private:
+  struct Measurement
+  {
+    PeakFrame frame;
+    NativePeakHistogram histogram;
+  };
+
+  void Collect(float adaptationSpeed);
+  void PresentLookahead(float adaptationSpeed);
+
+  std::deque<Measurement> m_ready;
+  PeakFrame m_current{}, m_pending{};
+  pl_cb1_scene_peak m_presentedScene{};
+  unsigned m_exactSamples{}, m_frames{};
+  bool m_lookahead{}, m_pendingFuture{}, m_causalSample{}, m_exactFrame{};
   GLuint m_buffer{};
   GLsync m_fence{};
   unsigned m_width{}, m_height{}, m_cadence{};
-  uint64_t m_generation{}, m_revision{}, m_serial{};
-  double m_pts{};
+  uint64_t m_generation{}, m_revision{};
   NativePeakSignal m_signal{};
   AVPixelFormat m_format{AV_PIX_FMT_NONE};
   pl_cb1_scene_peak m_scene{};
@@ -204,5 +231,6 @@ private:
 // visible video rect into a bounded private target, with no profile or GUI.
 float ReadNativeStudioPeak(const int (&region)[4], const NativePeakSignal& signal,
                            const std::function<bool(const float*)>& replay = {},
-                           NativeDynamicPeak* dynamic = nullptr, bool studio = true);
+                           NativeDynamicPeak* dynamic = nullptr, bool studio = true,
+                           PeakFrame frame = {});
 } // namespace CB1::ToneCurves

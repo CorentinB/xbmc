@@ -79,6 +79,12 @@ protected:
 
   // textures
   bool UploadTexture(int index) override;
+#ifdef HAVE_DVBRIDGE
+  bool SupportsNativePeakLookahead() const override
+  {
+    return m_isVAAPIBuffer && m_vaapiFourcc == VA_FOURCC_P010;
+  }
+#endif
   void DeleteTexture(int index) override;
   bool CreateTexture(int index) override;
 
