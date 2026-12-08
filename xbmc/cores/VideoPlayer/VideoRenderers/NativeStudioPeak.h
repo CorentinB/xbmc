@@ -198,7 +198,7 @@ private:
   {
     GLuint id{};
     uint64_t generation{}, serial{};
-    bool pending{};
+    bool pending{}, valid{};
   };
 
   std::array<Query, 4> m_queries{};

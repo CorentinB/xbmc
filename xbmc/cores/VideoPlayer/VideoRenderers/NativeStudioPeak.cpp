@@ -340,7 +340,10 @@ bool NativeDtmGpuTrace::Begin(uint64_t generation, uint64_t serial)
       return false;
     GLboolean disjoint{};
     glGetBooleanv(GL_GPU_DISJOINT_EXT, &disjoint);
-    if (!disjoint)
+    if (disjoint)
+      for (auto& outstanding : m_queries)
+        outstanding.valid = false;
+    if (query.valid)
     {
       GLuint64EXT elapsed{};
       m_read(query.id, GL_QUERY_RESULT, &elapsed);
@@ -350,6 +353,7 @@ bool NativeDtmGpuTrace::Begin(uint64_t generation, uint64_t serial)
   }
   query.generation = generation;
   query.serial = serial;
+  query.valid = true;
   m_begin(GL_TIME_ELAPSED_EXT, query.id);
   return true;
 }
