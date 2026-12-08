@@ -18,7 +18,7 @@
 #ifdef HAVE_DVBRIDGE
 #include "DVBridgeGLES.h"
 #include "cores/VideoPlayer/CB1ToneCurveChoices.h"
-namespace CB1::ToneCurves { class NativeDynamicPeak; }
+namespace CB1::ToneCurves { class NativeDynamicPeak; class NativeDtmGpuTrace; }
 namespace CB1::Processing
 {
 struct Config;
@@ -330,6 +330,7 @@ protected:
   void ReplayNativeYuvPeak(const NativeCurveDraw& draw, const CPictureBuffer& buffer, bool studio);
   std::unique_ptr<NativeToneCurve> m_nativeToneCurve, m_acceptedNativeToneCurve;
   std::unique_ptr<CB1::ToneCurves::NativeDynamicPeak> m_nativeDynamicPeak;
+  std::unique_ptr<CB1::ToneCurves::NativeDtmGpuTrace> m_nativeDtmGpuTrace;
   std::unique_ptr<Shaders::GLES::BaseYUV2RGBGLSLShader> m_nativeCurveShader;
   int m_nativeCurveDomain{}, m_nativeCurveCompiledDomain{};
   ESCALINGMETHOD m_nativeCurveCompiledFilter{VS_SCALINGMETHOD_MAX};

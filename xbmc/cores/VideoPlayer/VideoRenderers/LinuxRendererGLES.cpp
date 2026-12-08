@@ -1567,6 +1567,7 @@ void CLinuxRendererGLES::UnInit()
   m_nativeCurveDomain = 0;
   m_nativeToneCurve.reset();
   m_nativeDynamicPeak.reset();
+  m_nativeDtmGpuTrace.reset();
   m_acceptedNativeToneCurve.reset();
   m_nativeCurveKey = m_acceptedNativeCurveKey = m_linkedNativeCurveKey = {};
   m_scaledCurveKey = {};
@@ -2986,6 +2987,22 @@ bool CLinuxRendererGLES::RenderSinglePass(int index, int field)
 {
   CPictureBuffer &buf = m_buffers[index];
   CYuvPlane (&planes)[YuvImage::MAX_PLANES] = m_buffers[index].fields[field];
+
+#ifdef HAVE_DVBRIDGE
+  struct EndVideoGpuTrace
+  {
+    CB1::ToneCurves::NativeDtmGpuTrace* trace{};
+    ~EndVideoGpuTrace() { if (trace) trace->End(); }
+  } gpuTrace;
+  if (CB1::ToneCurves::TracePeakLookahead() && buf.sourceSerial &&
+      m_renderSystem->IsExtSupported("GL_EXT_disjoint_timer_query"))
+  {
+    if (!m_nativeDtmGpuTrace)
+      m_nativeDtmGpuTrace = std::make_unique<CB1::ToneCurves::NativeDtmGpuTrace>();
+    if (m_nativeDtmGpuTrace->Begin(buf.informationGeneration, buf.sourceSerial))
+      gpuTrace.trace = m_nativeDtmGpuTrace.get();
+  }
+#endif
 
   CheckVideoParameters(index);
 #ifdef HAVE_DVBRIDGE

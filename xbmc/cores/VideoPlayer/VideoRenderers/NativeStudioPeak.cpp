@@ -5,6 +5,7 @@
 #include "rendering/MatrixGL.h"
 #include "utils/log.h"
 
+#include <EGL/egl.h>
 #include <GLES3/gl3.h>
 
 namespace CB1::ToneCurves
@@ -307,6 +308,57 @@ void NativeVideoAnalyzer::Presented(const KODI::RENDERING::CAPTURE::AnalyzerKey&
           KODI::RENDERING::CAPTURE::StudioVideoAnalyzer::Clock::now().time_since_epoch()).count();
     Collect();
   }
+}
+
+NativeDtmGpuTrace::NativeDtmGpuTrace()
+{
+  m_begin = reinterpret_cast<PFNGLBEGINQUERYEXTPROC>(eglGetProcAddress("glBeginQueryEXT"));
+  m_end = reinterpret_cast<PFNGLENDQUERYEXTPROC>(eglGetProcAddress("glEndQueryEXT"));
+  m_read = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
+  if (m_begin && m_end && m_read)
+    for (auto& query : m_queries)
+      glGenQueries(1, &query.id);
+}
+
+NativeDtmGpuTrace::~NativeDtmGpuTrace()
+{
+  for (const auto& query : m_queries)
+    if (query.id)
+      glDeleteQueries(1, &query.id);
+}
+
+bool NativeDtmGpuTrace::Begin(uint64_t generation, uint64_t serial)
+{
+  auto& query = m_queries[m_next];
+  if (!query.id)
+    return false;
+  if (query.pending)
+  {
+    GLuint ready{};
+    glGetQueryObjectuiv(query.id, GL_QUERY_RESULT_AVAILABLE, &ready);
+    if (!ready)
+      return false;
+    GLboolean disjoint{};
+    glGetBooleanv(GL_GPU_DISJOINT_EXT, &disjoint);
+    if (!disjoint)
+    {
+      GLuint64EXT elapsed{};
+      m_read(query.id, GL_QUERY_RESULT, &elapsed);
+      CLog::Log(LOGINFO, "CB1 DTM GPU: gen={} serial={} ns={}",
+                query.generation, query.serial, elapsed);
+    }
+  }
+  query.generation = generation;
+  query.serial = serial;
+  m_begin(GL_TIME_ELAPSED_EXT, query.id);
+  return true;
+}
+
+void NativeDtmGpuTrace::End()
+{
+  m_end(GL_TIME_ELAPSED_EXT);
+  m_queries[m_next].pending = true;
+  m_next = (m_next + 1) % m_queries.size();
 }
 
 NativeDynamicPeak::~NativeDynamicPeak()

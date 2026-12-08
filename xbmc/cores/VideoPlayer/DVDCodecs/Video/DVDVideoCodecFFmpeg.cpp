@@ -1287,8 +1287,13 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetBasePicture(VideoPicture* pVid
 
   // FFmpeg produced a decoded frame. During terminal drain the hardware
   // may consume it without producing a picture until it sees more frames.
-  const bool continueBaseDrain = m_pHardware && (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN) &&
-                                 !(m_codecControlFlags & DVD_CODEC_CTRL_POLL);
+  const bool terminalDrain = (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN) &&
+                             !(m_codecControlFlags & DVD_CODEC_CTRL_POLL);
+#ifdef HAVE_DVBRIDGE
+  const bool continueBaseDrain = terminalDrain && (m_pHardware || m_dvFel);
+#else
+  const bool continueBaseDrain = terminalDrain && m_pHardware;
+#endif
   if (!m_multiview)
     UpdateDropControl(m_pDecodedFrame->best_effort_timestamp);
 

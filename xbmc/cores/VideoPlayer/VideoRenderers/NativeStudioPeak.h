@@ -9,6 +9,7 @@
 #include <libplacebo/cb1_processing.h>
 #include <libplacebo/colorspace.h>
 #include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
 
 #include <algorithm>
 #include <array>
@@ -183,6 +184,30 @@ private:
   NativePeakSignal m_signal{};
   bool m_identical{}, m_confirmed{};
 };
+// Only constructed when the diagnostic frame trace is requested.
+class NativeDtmGpuTrace
+{
+public:
+  NativeDtmGpuTrace();
+  ~NativeDtmGpuTrace();
+  bool Begin(uint64_t generation, uint64_t serial);
+  void End();
+
+private:
+  struct Query
+  {
+    GLuint id{};
+    uint64_t generation{}, serial{};
+    bool pending{};
+  };
+
+  std::array<Query, 4> m_queries{};
+  unsigned m_next{};
+  PFNGLBEGINQUERYEXTPROC m_begin{};
+  PFNGLENDQUERYEXTPROC m_end{};
+  PFNGLGETQUERYOBJECTUI64VEXTPROC m_read{};
+};
+
 class NativeDynamicPeak
 {
 public:
