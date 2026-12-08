@@ -15,8 +15,8 @@ const st2094 = 'st2094-10';
 const fixedCompression = [st2094, 'SMPTE ST 2094-10'];
 const profileBases = [
   [[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases,none],
-  [['bt2408','BT.2408 Direct Mapping',203],['sdr-soft-expansion','CB1 Soft Expansion',600],
-    ['bt2446-a-inverse','BT.2446 A Inverse',1000],['sdr-extended-expansion','CB1 Extended Expansion',1000],
+  [['sdr-soft-expansion','CB1 Soft Expansion',600],['sdr-extended-expansion','CB1 Extended Expansion',1000],
+    ['bt2408','BT.2408 Direct Mapping',203],['bt2446-a-inverse','BT.2446 A Inverse',1000],
     ['sdr-to-hdr','CB1 Custom Expansion'],[conversionIdentity,'None']],
   [['bt2446-a','BT.2446 A (Adapted)',100,2.4],['sdr-reference','CB1 SDR Reference',100,2.4],
     ['sdr-bright-room','CB1 SDR Bright Room',200,2.2],['hdr-to-sdr','CB1 Custom SDR'],
@@ -1138,7 +1138,9 @@ function startStudio() {
     };
     const savedOption=!legacy&&base?'':'<button type="button" role="option" tabindex="-1" aria-selected="true" disabled>'+
       filterIcon(baseGlyph(key))+'<span>'+esc(selectedLabel)+'</span></button>';
-    const options=choices.slice(0,-1).map(baseOption).join('')+savedOption+baseOption(choices.at(-1));
+    const staticOptions=choices.slice(0,-1).filter(([id])=>!isDynamicBase(id)).map(baseOption).join('');
+    const dynamicOptions=choices.filter(([id])=>isDynamicBase(id)).map(baseOption).join('');
+    const options=staticOptions+savedOption+baseOption(choices.at(-1))+dynamicOptions;
     if(baseOptionsMenu.dataset.options!==options){
       baseOptionsMenu.innerHTML=options;baseOptionsMenu.dataset.options=options;
     }
