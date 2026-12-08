@@ -1572,8 +1572,8 @@ void CLinuxRendererGLES::UnInit()
   m_nativeCurveKey = m_acceptedNativeCurveKey = m_linkedNativeCurveKey = {};
   m_scaledCurveKey = {};
   m_scaledCurveRevision = m_scaledRedrawRevision = 0;
-  m_shaderUpscaler.reset();
-  m_ruleShaderUpscaler.reset();
+  m_shaderUpscaler = {};
+  m_ruleShaderUpscaler = {};
   m_rcasShader.reset();
   m_rcasInput.Cleanup();
   if (m_dvRequested)
@@ -1941,7 +1941,7 @@ dvbridge_geometry CLinuxRendererGLES::DVBridgeGeometry()
 #ifdef HAVE_DVBRIDGE
 bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule, bool& rejected)
 {
-  auto& cache = rule ? m_ruleShaderUpscaler : m_shaderUpscaler;
+  auto& slots = rule ? m_ruleShaderUpscaler : m_shaderUpscaler;
   const auto& buf = m_buffers[index];
   using namespace KODI::VIDEO::UPSCALER;
   const bool external = UsesExternalHooks(preset);
@@ -1991,8 +1991,8 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule, 
     if (!request)
       return false;
   }
-  if (!cache || cache->preset != preset ||
-      (request && cache->externalKey != request->key))
+  auto& cache = slots[0];
+  if (!ReuseShaderUpscaler(slots, preset, request ? std::optional{request->key} : std::nullopt))
   {
     cache = std::make_unique<ShaderUpscaler>();
     cache->ready = cache->Load(preset, request);

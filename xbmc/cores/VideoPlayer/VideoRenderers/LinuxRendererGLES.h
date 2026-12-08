@@ -205,8 +205,8 @@ protected:
   dvbridge_geometry DVBridgeGeometry();
   bool m_dvRequested{false};
   struct ShaderUpscaler;
-  std::unique_ptr<ShaderUpscaler> m_shaderUpscaler;
-  std::unique_ptr<ShaderUpscaler> m_ruleShaderUpscaler;
+  std::array<std::unique_ptr<ShaderUpscaler>, 2> m_shaderUpscaler;
+  std::array<std::unique_ptr<ShaderUpscaler>, 2> m_ruleShaderUpscaler;
   uint64_t m_shaderPicture{};
   bool RenderShaderUpscaler(int index, int preset, bool rule, bool& rejected);
   virtual bool HasShaderUpscalerP010(int) const { return false; }
