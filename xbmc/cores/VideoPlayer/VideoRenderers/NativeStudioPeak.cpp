@@ -325,7 +325,7 @@ void NativeDynamicPeak::Reset()
   m_scene = m_presentedScene = {};
   m_ready.clear();
   m_pending = m_current = {};
-  m_generation = m_revision = 0;
+  m_generation = m_revision = m_sceneSerial = m_measuredSerial = 0;
   m_exactSamples = m_frames = m_cadence = m_width = m_height = 0;
   m_lookahead = m_pendingFuture = m_sample = m_causalSample = m_exactFrame = m_unavailable = false;
 }
@@ -347,9 +347,18 @@ float NativeDynamicPeak::Begin(uint64_t generation, uint64_t revision, PeakFrame
   m_sample = advanced && (lookahead || m_causalSample);
   Collect(adaptationSpeed);
   if (!lookahead)
+  {
     m_presentedScene = m_scene;
+    m_measuredSerial = m_sceneSerial;
+  }
   else if (advanced)
     PresentLookahead(adaptationSpeed);
+  if (advanced && TracePeakLookahead())
+    CLog::Log(LOGINFO,
+              "CB1 DTM frame: gen={} rev={} serial={} pts={} sample={} ahead={} exact={} peak={} avg={}",
+              m_generation, m_revision, frame.serial, frame.pts,
+              m_unavailable ? 0 : m_measuredSerial, lookahead, lookahead && m_exactFrame,
+              m_unavailable ? 0 : m_presentedScene.mapped_nits, m_presentedScene.average_nits);
   return m_unavailable ? 0 : m_presentedScene.mapped_nits;
 }
 
@@ -370,11 +379,13 @@ void NativeDynamicPeak::PresentLookahead(float adaptationSpeed)
   const auto current = std::find_if(m_ready.begin(), m_ready.end(),
       [this](const auto& sample) { return sample.frame == m_current; });
   m_presentedScene = m_scene;
+  m_measuredSerial = m_sceneSerial;
   ++m_frames;
   m_exactFrame = current != m_ready.end();
   if (m_exactFrame)
   {
     ++m_exactSamples;
+    m_measuredSerial = current->frame.serial;
     pl_cb1_update_scene_peak_with_speed(&m_presentedScene, current->histogram.data(),
                                        adaptationSpeed);
     bool flash = false;
@@ -393,7 +404,10 @@ void NativeDynamicPeak::PresentLookahead(float adaptationSpeed)
       flash = IsIsolatedPeak(m_scene.middle_bin, measured.middle_bin, future.middle_bin);
     }
     if (!flash)
+    {
       m_scene = m_presentedScene;
+      m_sceneSerial = m_measuredSerial;
+    }
     m_ready.erase(current);
   }
   if (m_frames % 120 == 0)
@@ -431,7 +445,10 @@ void NativeDynamicPeak::Collect(float adaptationSpeed)
     if (!glUnmapBuffer(GL_PIXEL_PACK_BUFFER))
       m_unavailable = true;
     else if (!m_pendingFuture)
+    {
       DecodeNativeStudioPeak(pixels, m_signal, &m_scene, adaptationSpeed);
+      m_sceneSerial = m_pending.serial;
+    }
     else if (m_pending.serial >= m_current.serial && m_pending.pts >= m_current.pts)
     {
       Measurement measurement{m_pending, {}};

@@ -14,7 +14,9 @@ constexpr unsigned MAX_PEAK_LOOKAHEAD = 6;
 
 inline unsigned ParsePeakLookahead(const char* setting)
 {
-  const std::string_view value = setting ? setting : "";
+  if (!setting)
+    return 2;
+  const std::string_view value = setting;
   if (value == "2")
     return 2;
   if (value == "4")
@@ -28,6 +30,18 @@ inline unsigned PeakLookaheadDepth()
 {
   static const unsigned depth = ParsePeakLookahead(std::getenv("CB1_DTM_LOOKAHEAD_FRAMES"));
   return depth;
+}
+
+inline bool UsePeakLookahead(bool requested, bool eligible, unsigned depth)
+{
+  return requested && eligible && depth > 0;
+}
+
+inline bool TracePeakLookahead()
+{
+  static const bool trace = std::string_view(
+      std::getenv("CB1_DTM_LOOKAHEAD_TRACE") ? std::getenv("CB1_DTM_LOOKAHEAD_TRACE") : "") == "1";
+  return trace;
 }
 
 inline int PeakLookaheadSlot(const std::deque<int>& queued, unsigned depth)

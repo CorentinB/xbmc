@@ -1195,7 +1195,8 @@ function startStudio() {
   bindBaseSteps('output-peak-nits','anchorNits','output peak');
   bindBaseSteps('expansion-start-nits','anchorNits','expansion start');
   const speedInput=$('adaptation-speed'),speedInfo=$('adaptation-speed-info'),
-    speedHelp=$('adaptation-speed-help'),speedRange=$('adaptation-speed-help-range');
+    speedHelp=$('adaptation-speed-help'),speedRange=$('adaptation-speed-help-range'),
+    lookAhead=$('dtm-look-ahead');
   const formatSpeed=value=>value.toFixed(1)+'×';
 
   function speedPath(speed){
@@ -1208,39 +1209,34 @@ function startStudio() {
     return 'M37 98 L'+points.join(' L');
   }
   function renderSpeedExample(value){
-    const active=$('adaptation-speed-active'),key=String(value);
-    if(active.dataset.speed===key)return;
+    const active=$('adaptation-speed-active');
     $('adaptation-speed-readout').value=formatSpeed(value);
-    $('adaptation-speed-legend').textContent=formatSpeed(value);
+    $('adaptation-speed-legend').textContent=t('Response at {speed}').replace('{speed}',formatSpeed(value));
     active.setAttribute('d',speedPath(value));
-    active.dataset.speed=key;
-    for(const [role,reference] of [['slow',.5],['fast',2]]){
-      const path=$('adaptation-speed-'+role),label=$('adaptation-speed-legend-'+role);
-      path.setAttribute('d',speedPath(reference));
-      if(reference===value)path.setAttribute('display','none');
-      else path.removeAttribute('display');
-      label.hidden=reference===value;
-    }
   }
 
   function renderSpeed(value,disabled){
     speedInput.disabled=disabled;
     speedInfo.disabled=$('adaptation-speed-control').hidden;
     speedRange.disabled=disabled;
+    lookAhead.disabled=disabled;
+    lookAhead.checked=draft?.lookAhead!==false;
     speedRange.setAttribute('aria-label',t('Adaptation speed'));
     const label=speedInput.labels[0];
     const long=t('Adaptation speed');
     label.title=long;
     speedInput.setAttribute('aria-label',long);
     speedInfo.setAttribute('aria-label',t('How adaptation speed works'));
-    $('adaptation-speed-title').textContent=long;
+    $('adaptation-speed-title').textContent=t('DTM response');
+    for(const entry of speedHelp.querySelectorAll('[data-i18n]'))
+      entry.textContent=t(entry.dataset.i18n);
     $('adaptation-speed-smoother').textContent=t('Smoother');
     $('adaptation-speed-faster').textContent=t('Faster');
-    $('adaptation-speed-example').textContent=t('Example · Peak rises from 400 to 800 nits');
-    $('adaptation-speed-frames').textContent=t('Analysed frames');
-    $('adaptation-speed-measured').textContent=t('Measured peak');
+    $('adaptation-speed-example').textContent=t('Example · Highlights rise within a shot');
+    $('adaptation-speed-frames').textContent=t('Successive measurements');
+    $('adaptation-speed-measured').textContent=t('Measured highlight peak');
     $('adaptation-speed-plot').setAttribute('aria-label',
-      t('Response to a brighter peak over successive analysed frames.'));
+      t('Response to a brighter peak over successive measurements.'));
     if($('adaptation-speed-control').hidden&&speedHelp.matches(':popover-open'))
       speedHelp.hidePopover();
     if(document.activeElement===speedRange&&!disabled)return;
@@ -1275,6 +1271,14 @@ function startStudio() {
     if(speedHelp.matches(':popover-open'))speedHelp.hidePopover();
     else openCurvePopover(speedInfo,speedHelp);
   });
+  bind('dtm-look-ahead',e=>{
+    if(lookAhead.disabled||!isDynamicBase(draft?.advanced?.baseCurve))return;
+    const enabled=e.target.checked;
+    return changeTone(candidate=>{
+      if(enabled)delete candidate.lookAhead;
+      else candidate.lookAhead=false;
+    });
+  },'change');
   speedHelp.addEventListener('toggle',()=>
     speedInfo.setAttribute('aria-expanded',String(speedHelp.matches(':popover-open'))));
 

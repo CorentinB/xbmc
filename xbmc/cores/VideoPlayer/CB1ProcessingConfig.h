@@ -17,5 +17,6 @@ struct Config : dvbridge_curve_config
 {
   std::shared_ptr<const Lut1D> lutOwner{};
   LutXY lldvPrimaries{};
+  bool lookAhead{};
 };
 }

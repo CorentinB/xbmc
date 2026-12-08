@@ -171,7 +171,7 @@ public:
   static const char* ReadDraft(Json row, ToneCurves::Curve& profile)
   {
     if (!Fields(row, {"name", "route", "targetNits", "curveEnabled", "points", "tweaks"},
-                {"whiteNits", "blackNits", "gamma", "gamut", "lut", "advanced", "clf"}) ||
+                {"whiteNits", "blackNits", "gamma", "gamut", "lut", "advanced", "clf", "lookAhead"}) ||
         !ValidName(row["name"]) || !Unsigned(row["route"]) || row["route"] > 3 ||
         !row["targetNits"].is_number() || !row["curveEnabled"].is_boolean() ||
         !row["points"].is_array() || !row["tweaks"].is_object())

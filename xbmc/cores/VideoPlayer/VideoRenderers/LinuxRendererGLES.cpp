@@ -2301,6 +2301,7 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
   }
   if (m_dvRequested)
   {
+    ResetNativePeakLookahead();
     m_reportedUpscaler = -2;
     const bool rendered = m_currentField == FIELD_FULL && RenderDVBridge(index);
     AfterRenderHook(index);
@@ -2689,6 +2690,12 @@ void CLinuxRendererGLES::StageNativeCurve(const NativeCurveDraw& draw, const CPi
       SampleNativeStudioPeak(draw, buffer);
   }
 }
+void CLinuxRendererGLES::ResetNativePeakLookahead()
+{
+  if (m_nativeDynamicPeak && m_nativeDynamicPeak->UsesLookahead())
+    m_nativeDynamicPeak.reset();
+}
+
 std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNativeCurve(
     const CPictureBuffer& buffer, int field, CB1::Processing::Config* scaledProfile,
     bool multipass)
@@ -2704,8 +2711,13 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
   const auto preferences=rawSDR ? *rawSDR : DVBRIDGE::FrameOutputSettings();
   const auto native = NativeCircuitForFrame(buffer.curveSource, preferences);
   if (!native)
+  {
+    ResetNativePeakLookahead();
     return {};
+  }
   const auto circuit = *native;
+  if (circuit != CurveCircuit::Hdr10Native)
+    ResetNativePeakLookahead();
   const auto format = DomainForNativeCircuit(circuit);
   NativeCurveDraw draw{};
   draw.circuit = circuit;
@@ -2787,6 +2799,7 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
   }
   if (!draw.available)
   {
+    ResetNativePeakLookahead();
     RefuseNativeCurve(draw, buffer, requested);
     return draw;
   }
@@ -2799,6 +2812,7 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
   auto resolved = RunningCurves::Get().ConfiguredCurve(circuit, config, preferences, draw.name);
   if (!resolved)
   {
+    ResetNativePeakLookahead();
     RefuseNativeCurve(draw, buffer, requested);
     return draw;
   }
@@ -2814,10 +2828,12 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
   {
     if (!m_nativeDynamicPeak)
       m_nativeDynamicPeak = std::make_unique<NativeDynamicPeak>();
-    draw.lookahead = PeakLookaheadDepth() && !scaledProfile && !multipass &&
-        !UsesSinglePassConvolution() &&
+    const bool lookaheadEligible = circuit == CurveCircuit::Hdr10Native &&
+        !scaledProfile && !multipass && !UsesSinglePassConvolution() &&
         m_fps > 0 && m_fps <= 30 && buffer.curveSource == StreamHdrType::HDR_TYPE_HDR10 &&
-        !buffer.doviMetadata.Size() && SupportsNativePeakLookahead();
+        !buffer.doviMetadata.Size() && SupportsNativePeakLookahead() &&
+        window->GetDrm() && window->GetDrm()->IsAmdGpu();
+    draw.lookahead = UsePeakLookahead(resolved->lookAhead, lookaheadEligible, PeakLookaheadDepth());
     base.source_peak = m_nativeDynamicPeak->Begin(buffer.informationGeneration, resolved->revision,
         {buffer.sourceSerial, buffer.hdr10PlusCurvePts}, base.dynamic.adaptation_speed,
         draw.lookahead);
@@ -3152,7 +3168,7 @@ void CLinuxRendererGLES::SampleNativeYuvPeak(const NativeCurveDraw& draw, const 
         queued.m_srcColTransfer == buf.m_srcColTransfer && queued.m_srcBits == buf.m_srcBits &&
         queued.m_srcTextureBits == buf.m_srcTextureBits &&
         queued.m_srcFullRange == buf.m_srcFullRange && !m_nativeDynamicPeak->HasSample(future) &&
-        UploadTexture(slot))
+        UploadNativePeakTexture(slot))
     {
       ReplayNativeYuvPeak(draw, queued, false);
       AfterRenderHook(slot);

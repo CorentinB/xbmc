@@ -331,6 +331,7 @@ struct Curve
   Processing::Tweaks tweaks{};
   std::shared_ptr<const Processing::Lut1D> lut;
   std::optional<AdvancedSettings> advanced;
+  bool lookAhead{true};
 };
 
 inline bool HasConversionPreset(const Curve& curve)
@@ -1192,6 +1193,9 @@ inline bool Decode(const Json& doc, Snapshot& state)
     curve.blackNits = row.value("blackNits", -1.0f);
     curve.gamma = row.value("gamma", 0.0f);
     curve.gamut = row.value("gamut", 0);
+    if (row.contains("lookAhead") && !row.at("lookAhead").is_boolean())
+      return false;
+    curve.lookAhead = row.value("lookAhead", true);
     if ((version < 3 && row.contains("lut")) ||
         (version < 4 && (row.contains("advanced") || row.contains("clf"))) ||
         (row.contains("lut") && row.contains("clf")))
@@ -1312,6 +1316,8 @@ inline Json Encode(const Snapshot& state)
                       {"route", static_cast<unsigned>(curve.route)}, {"targetNits", curve.targetNits},
                       {"whiteNits", curve.whiteNits}, {"blackNits", curve.blackNits},
                       {"gamma", curve.gamma}, {"gamut", curve.gamut}, {"points", std::move(points)}};
+    if (!curve.lookAhead)
+      row["lookAhead"] = false;
     if (!curve.curveEnabled || !curve.tweaks.Neutral())
     {
       version=std::max(version,3u);

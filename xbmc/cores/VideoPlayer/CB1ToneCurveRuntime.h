@@ -152,6 +152,7 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
   config.conversion_preset = false;
   config.compressor = {};
   config.hdr_mapping = {};
+  config.lookAhead = adjusted && HasDynamicCompression(curve) && curve.lookAhead;
   config.lutOwner.reset();
   const auto route = RenderRoute(config.source_hdr, config.output_hdr10);
   const auto selected = circuit ? circuit : ManagedCircuit(route);

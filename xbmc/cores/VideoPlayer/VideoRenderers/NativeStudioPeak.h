@@ -191,6 +191,7 @@ public:
   float Begin(uint64_t generation, uint64_t revision, PeakFrame frame,
               float adaptationSpeed, bool lookahead);
   bool HasSample(PeakFrame frame) const;
+  bool UsesLookahead() const { return m_lookahead; }
   bool WantsSample() const { return m_sample && !m_fence && !m_unavailable; }
   bool WantsLookaheadSample() const
   {
@@ -220,7 +221,7 @@ private:
   GLuint m_buffer{};
   GLsync m_fence{};
   unsigned m_width{}, m_height{}, m_cadence{};
-  uint64_t m_generation{}, m_revision{};
+  uint64_t m_generation{}, m_revision{}, m_sceneSerial{}, m_measuredSerial{};
   NativePeakSignal m_signal{};
   AVPixelFormat m_format{AV_PIX_FMT_NONE};
   pl_cb1_scene_peak m_scene{};

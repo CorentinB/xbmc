@@ -465,10 +465,15 @@ void CRendererVAAPIGLES::DeleteTexture(int index)
 
 bool CRendererVAAPIGLES::UploadTexture(int index)
 {
+  return UploadTexture(index, true);
+}
+
+bool CRendererVAAPIGLES::UploadTexture(int index, [[maybe_unused]] bool publishImport)
+{
 #ifdef HAVE_DVBRIDGE
   auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
       CServiceBroker::GetWinSystem());
-  if (window) window->ObserveDVImport({}, {}, false);
+  if (publishImport && window) window->ObserveDVImport({}, {}, false);
 #endif
   if (!m_isVAAPIBuffer)
   {
@@ -549,7 +554,7 @@ bool CRendererVAAPIGLES::UploadTexture(int index)
 
   CalculateTextureSourceRects(index, 3);
 #ifdef HAVE_DVBRIDGE
-  if (window && buf.doviSourcePicture)
+  if (publishImport && window && buf.doviSourcePicture)
   {
     const bool layout = m_vaapiFourcc == VA_FOURCC_NV12 || m_vaapiFourcc == VA_FOURCC_P010 ||
         m_vaapiFourcc == VA_FOURCC_P012 || m_vaapiFourcc == VA_FOURCC_P016;

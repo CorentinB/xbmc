@@ -158,17 +158,20 @@
                       <input type="number" id="adaptation-speed" min="0.5" max="2" step="0.1"><span>×</span>
                     </span></div>
                     <div id="adaptation-speed-help" popover="auto" aria-labelledby="adaptation-speed-title">
-                      <h3 id="adaptation-speed-title">Adaptation speed</h3>
+                      <h3 id="adaptation-speed-title">DTM response</h3>
                       <input type="range" id="adaptation-speed-help-range" min="0.5" max="2" step="0.1">
                       <output id="adaptation-speed-readout" for="adaptation-speed-help-range"></output>
                       <div class="speed-ends"><span id="adaptation-speed-smoother">Smoother</span>
                         <span id="adaptation-speed-faster">Faster</span></div>
-                      <p id="adaptation-speed-example">Example · Peak rises from 400 to 800 nits</p>
+                      <label class="speed-lookahead" for="dtm-look-ahead">
+                        <input type="checkbox" id="dtm-look-ahead" aria-describedby="dtm-look-ahead-scope">
+                        <span data-i18n="Look-ahead">Look-ahead</span>
+                      </label>
+                      <small class="muted" id="dtm-look-ahead-scope" data-i18n="Available on eligible AMD HDR10 Native playback.">Available on eligible AMD HDR10 Native playback.</small>
+                      <p id="adaptation-speed-example">Example · Highlights rise within a shot</p>
                       <svg id="adaptation-speed-plot" viewBox="0 0 310 131" role="img">
                         <path class="speed-grid" d="M37 14H304 M37 56H304 M37 98H304 M67 14V98"/>
                         <path class="speed-measured" d="M37 98H67V14H304"/>
-                        <path id="adaptation-speed-slow" class="speed-slow"/>
-                        <path id="adaptation-speed-fast" class="speed-fast"/>
                         <path id="adaptation-speed-active" class="speed-active"/>
                         <g text-anchor="end">
                           <text x="31" y="18">800</text><text x="31" y="60">600</text><text x="31" y="102">400</text>
@@ -176,14 +179,24 @@
                         <g text-anchor="middle">
                           <text x="67" y="113">0</text><text x="126" y="113">2</text><text x="185" y="113">4</text>
                           <text x="245" y="113">6</text><text x="304" y="113">8</text>
-                          <text x="185" y="129" id="adaptation-speed-frames">Analysed frames</text>
+                          <text x="185" y="129" id="adaptation-speed-frames">Successive measurements</text>
                         </g>
                       </svg>
                       <div class="speed-legend">
-                        <span class="speed-slow" id="adaptation-speed-legend-slow">0.5×</span>
-                        <span class="speed-active" id="adaptation-speed-legend">1.0×</span>
-                        <span class="speed-fast" id="adaptation-speed-legend-fast">2.0×</span>
-                        <span class="speed-measured" id="adaptation-speed-measured">Measured peak</span>
+                        <span class="speed-active" id="adaptation-speed-legend">Response at 1.0×</span>
+                        <span class="speed-measured" id="adaptation-speed-measured">Measured highlight peak</span>
+                      </div>
+                      <div class="lookahead-timing">
+                        <p data-i18n="Example for a sampled frame">Example for a sampled frame</p>
+                        <div class="lookahead-lanes">
+                          <span class="lookahead-draw" data-i18n="First draw of frame N">First draw of frame N</span>
+                          <strong class="speed-active" data-i18n="With look-ahead">With look-ahead</strong>
+                          <span class="lookahead-before" data-i18n="Prepare while queued">Prepare while queued</span>
+                          <span class="lookahead-at" data-i18n="Use if ready">Use if ready</span>
+                          <strong data-i18n="Without look-ahead">Without look-ahead</strong>
+                          <span class="lookahead-before"></span>
+                          <span class="lookahead-after" data-i18n="Sample after draw, then use when ready">Sample after draw, then use when ready</span>
+                        </div>
                       </div>
                     </div>
                   </div>

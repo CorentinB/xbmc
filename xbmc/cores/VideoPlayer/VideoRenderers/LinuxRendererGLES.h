@@ -198,6 +198,8 @@ protected:
   virtual bool RenderDVBridge(int idx);
   virtual bool BuildDVBridgeLayer(int idx, CDVBridgeGLES::Layer& layer);
   virtual bool SupportsNativePeakLookahead() const { return false; }
+  virtual bool UploadNativePeakTexture(int index) { return false; }
+  void ResetNativePeakLookahead();
   void SetNativePeakLookaheadSlot(int index) override { m_nativePeakLookaheadSlot = index; }
   int m_nativePeakLookaheadSlot{-1};
   dvbridge_geometry DVBridgeGeometry();

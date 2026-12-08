@@ -641,12 +641,32 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #adaptation-speed-info { flex:0 0 16px; width:16px; height:16px; min-height:16px; }
 #adaptation-speed-control input[type=number] { width:32px; }
 #adaptation-speed-help {
-  position:fixed; inset:auto; margin:0; width:min(350px,calc(100vw - 24px));
+  position:fixed; inset:auto; margin:0; width:min(410px,calc(100vw - 24px));
   padding:12px 14px; color:var(--text); background:var(--panel);
   border:1px solid var(--line); border-radius:7px; box-shadow:0 6px 18px #0007;
   overflow:auto;
 }
 #adaptation-speed-help h3 { margin:0 0 5px; font-size:.92rem; }
+.speed-lookahead {
+  display:flex; align-items:center; gap:7px; margin:9px 0 2px; width:max-content;
+}
+.speed-lookahead input { accent-color:var(--dynamic-blue); }
+#dtm-look-ahead-scope { display:block; font-size:.73rem; }
+.lookahead-lanes {
+  display:grid; grid-template-columns: minmax(0,.95fr) minmax(0,1.05fr) minmax(0,1fr);
+  align-items:stretch; gap:3px 4px; font-size:.72rem;
+}
+.lookahead-lanes > * { min-width:0; align-self:stretch; text-align:start; padding:3px; }
+.lookahead-draw { grid-column:3; color:var(--muted); border-inline-start:1px dashed var(--line); }
+.lookahead-before { position:relative; color:var(--dynamic-blue); }
+.lookahead-before:not(:empty)::after {
+  content:"→"; display:block; text-align:end; line-height:1; border-bottom:1px solid currentColor;
+}
+.lookahead-at, .lookahead-after { border-inline-start:1px dashed var(--line); }
+.lookahead-at { color:var(--dynamic-blue); }
+.lookahead-after { color:var(--muted); }
+.lookahead-after::after { content:""; display:block; border-bottom:1px dotted currentColor; margin-top:5px; }
+
 #adaptation-speed-help input[type=range] {
   width:calc(100% - 61px); height:24px; margin:0 8px 0 0; vertical-align:middle; accent-color:var(--dynamic-blue);
 }
@@ -660,8 +680,6 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #adaptation-speed-plot path { fill:none; }
 #adaptation-speed-plot .speed-grid { stroke:#39464a; stroke-width:1; }
 #adaptation-speed-help .speed-active { color:var(--dynamic-blue); }
-#adaptation-speed-help .speed-slow { color:#91adba; stroke-dasharray:4 3; }
-#adaptation-speed-help .speed-fast { color:#d5e5ec; stroke-dasharray:1.5 3; }
 #adaptation-speed-help .speed-measured { color:var(--muted); stroke-dasharray:5 4; }
 #adaptation-speed-plot path:not(.speed-grid) { stroke:currentColor; stroke-width:1.4; }
 #adaptation-speed-plot path.speed-active { stroke-width:2.4; }

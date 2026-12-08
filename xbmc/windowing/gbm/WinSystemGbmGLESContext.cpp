@@ -976,6 +976,9 @@ bool CWinSystemGbmGLESContext::CompleteNativeCurveFrame(bool accepted)
   if (!m_nativeCurveDraw || !NativeCurveFrameCurrent() || (accepted && !NativeCurveSignalMatches()))
     return false;
   auto& frame = *m_nativeCurveDraw;
+  if (CB1::ToneCurves::TracePeakLookahead())
+    CLog::Log(LOGINFO, "CB1 DTM presentation: gen={} serial={} accepted={}",
+              frame.generation, frame.serial, accepted);
   if (accepted)
   {
     RecordNativeKodiPQ(frame);
