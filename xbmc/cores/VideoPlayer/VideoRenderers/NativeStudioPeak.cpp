@@ -325,7 +325,7 @@ void NativeDynamicPeak::Reset()
   m_scene = m_presentedScene = {};
   m_ready.clear();
   m_pending = m_current = {};
-  m_generation = m_revision = m_sceneSerial = m_measuredSerial = 0;
+  m_generation = m_revision = m_sceneSerial = m_measuredSerial = m_lastExactSerial = 0;
   m_exactSamples = m_frames = m_cadence = m_width = m_height = 0;
   m_lookahead = m_pendingFuture = m_sample = m_causalSample = m_exactFrame = m_unavailable = false;
 }
@@ -353,7 +353,7 @@ float NativeDynamicPeak::Begin(uint64_t generation, uint64_t revision, PeakFrame
   }
   else if (advanced)
     PresentLookahead(adaptationSpeed);
-  if (advanced && TracePeakLookahead())
+  if (TracePeakLookahead())
     CLog::Log(LOGINFO,
               "CB1 DTM frame: gen={} rev={} serial={} pts={} sample={} ahead={} exact={} peak={} avg={}",
               m_generation, m_revision, frame.serial, frame.pts,
@@ -385,7 +385,7 @@ void NativeDynamicPeak::PresentLookahead(float adaptationSpeed)
   if (m_exactFrame)
   {
     ++m_exactSamples;
-    m_measuredSerial = current->frame.serial;
+    m_lastExactSerial = m_measuredSerial = current->frame.serial;
     pl_cb1_update_scene_peak_with_speed(&m_presentedScene, current->histogram.data(),
                                        adaptationSpeed);
     bool flash = false;
@@ -446,8 +446,11 @@ void NativeDynamicPeak::Collect(float adaptationSpeed)
       m_unavailable = true;
     else if (!m_pendingFuture)
     {
-      DecodeNativeStudioPeak(pixels, m_signal, &m_scene, adaptationSpeed);
-      m_sceneSerial = m_pending.serial;
+      if (UseCausalPeakSample(m_lookahead, false, m_pending.serial, m_lastExactSerial))
+      {
+        DecodeNativeStudioPeak(pixels, m_signal, &m_scene, adaptationSpeed);
+        m_sceneSerial = m_pending.serial;
+      }
     }
     else if (m_pending.serial >= m_current.serial && m_pending.pts >= m_current.pts)
     {
@@ -472,7 +475,7 @@ void NativeDynamicPeak::Queue(unsigned width, unsigned height, int bits,
                               const NativePeakSignal& signal, PeakFrame frame)
 {
   const bool future = m_lookahead && FuturePeakFrame(m_current, frame);
-  if (!WantsSample() || (!future && !m_causalSample))
+  if (!WantsSample() || (!future && !WantsCausalSample()))
     return;
   GLint type = GL_UNSIGNED_BYTE;
   if (bits > 8)
@@ -508,5 +511,7 @@ void NativeDynamicPeak::Queue(unsigned width, unsigned height, int bits,
     m_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
   if (!m_fence)
     m_unavailable = true;
+  else if (future && TracePeakLookahead())
+    CLog::Log(LOGINFO, "CB1 DTM queued: gen={} serial={}", m_generation, m_pending.serial);
 }
 } // namespace CB1::ToneCurves

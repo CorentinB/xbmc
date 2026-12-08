@@ -37,10 +37,18 @@ inline bool UsePeakLookahead(bool requested, bool eligible, unsigned depth)
   return requested && eligible && depth > 0;
 }
 
+inline bool UseCausalPeakSample(bool lookahead, bool exact, uint64_t serial, uint64_t lastExact)
+{
+  return !lookahead || (!exact && serial > lastExact);
+}
+
 inline bool TracePeakLookahead()
 {
-  static const bool trace = std::string_view(
-      std::getenv("CB1_DTM_LOOKAHEAD_TRACE") ? std::getenv("CB1_DTM_LOOKAHEAD_TRACE") : "") == "1";
+  static const bool trace = []
+  {
+    const char* value = std::getenv("CB1_DTM_LOOKAHEAD_TRACE");
+    return value && std::string_view(value) == "1";
+  }();
   return trace;
 }
 

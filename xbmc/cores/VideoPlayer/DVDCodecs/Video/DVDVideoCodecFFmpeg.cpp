@@ -1285,14 +1285,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetBasePicture(VideoPicture* pVid
     return VC_ERROR;
   }
 
-  // The base advanced. During terminal drain an empty VAAPI output slot
-  // must not end playback before the remaining BL pictures are classified.
-#ifdef HAVE_DVBRIDGE
-  const bool continueBaseDrain = m_dvFel && (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN) &&
+  // FFmpeg produced a decoded frame. During terminal drain the hardware
+  // may consume it without producing a picture until it sees more frames.
+  const bool continueBaseDrain = m_pHardware && (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN) &&
                                  !(m_codecControlFlags & DVD_CODEC_CTRL_POLL);
-#else
-  constexpr bool continueBaseDrain = false;
-#endif
   if (!m_multiview)
     UpdateDropControl(m_pDecodedFrame->best_effort_timestamp);
 

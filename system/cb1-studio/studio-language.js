@@ -560,3 +560,19 @@ Object.assign(studioTranslations.fr_ca, {
   "Use if ready": "Utiliser si prête",
   "Sample after draw, then use when ready": "Mesurer après le rendu, puis utiliser dès que la mesure est prête"
 });
+Object.assign(studioTranslations.fr_fr, {"Standard DTM on this playback circuit.": "DTM standard sur ce circuit de lecture."});
+Object.assign(studioTranslations.fr_ca, {"Standard DTM on this playback circuit.": "DTM standard sur ce circuit de lecture."});
+Object.assign(studioTranslations.de_de, {"Standard DTM on this playback circuit.": "Standard-DTM in diesem Wiedergabemodus."});
+Object.assign(studioTranslations.es_es, {"Standard DTM on this playback circuit.": "DTM estándar en este circuito de reproducción."});
+Object.assign(studioTranslations.it_it, {"Standard DTM on this playback circuit.": "DTM standard in questo circuito di riproduzione."});
+Object.assign(studioTranslations.ja_jp, {"Standard DTM on this playback circuit.": "この再生回路では標準DTMを使用します。"});
+Object.assign(studioTranslations.ko_kr, {"Standard DTM on this playback circuit.": "이 재생 회로는 표준 DTM을 사용합니다."});
+Object.assign(studioTranslations.nl_nl, {"Standard DTM on this playback circuit.": "Standaard-DTM op dit weergavecircuit."});
+Object.assign(studioTranslations.pl_pl, {"Standard DTM on this playback circuit.": "Standardowy DTM w tym trybie odtwarzania."});
+Object.assign(studioTranslations.pt_br, {"Standard DTM on this playback circuit.": "DTM padrão neste circuito de reprodução."});
+Object.assign(studioTranslations.pt_pt, {"Standard DTM on this playback circuit.": "DTM padrão neste circuito de reprodução."});
+Object.assign(studioTranslations.ru_ru, {"Standard DTM on this playback circuit.": "Стандартный DTM для этого контура воспроизведения."});
+Object.assign(studioTranslations.tr_tr, {"Standard DTM on this playback circuit.": "Bu oynatma devresinde standart DTM kullanılır."});
+Object.assign(studioTranslations.zh_cn, {"Standard DTM on this playback circuit.": "此播放电路使用标准 DTM。"});
+Object.assign(studioTranslations.zh_tw, {"Standard DTM on this playback circuit.": "此播放電路使用標準 DTM。"});
+Object.assign(studioTranslations.hu_hu, {"Standard DTM on this playback circuit.": "Normál DTM ezen a lejátszási útvonalon."});

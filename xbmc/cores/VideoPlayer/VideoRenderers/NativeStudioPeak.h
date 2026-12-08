@@ -197,7 +197,11 @@ public:
   {
     return WantsSample() && (m_exactFrame || !m_causalSample);
   }
-  bool WantsCausalSample() const { return m_causalSample && WantsSample(); }
+  bool WantsCausalSample() const
+  {
+    return m_causalSample && WantsSample() &&
+           UseCausalPeakSample(m_lookahead, m_exactFrame, m_current.serial, m_lastExactSerial);
+  }
   bool Unavailable() const { return m_unavailable; }
   float AverageNits() const { return m_presentedScene.average_nits; }
   void Queue(unsigned width, unsigned height, int bits, const NativePeakSignal& signal,
@@ -221,7 +225,7 @@ private:
   GLuint m_buffer{};
   GLsync m_fence{};
   unsigned m_width{}, m_height{}, m_cadence{};
-  uint64_t m_generation{}, m_revision{}, m_sceneSerial{}, m_measuredSerial{};
+  uint64_t m_generation{}, m_revision{}, m_sceneSerial{}, m_measuredSerial{}, m_lastExactSerial{};
   NativePeakSignal m_signal{};
   AVPixelFormat m_format{AV_PIX_FMT_NONE};
   pl_cb1_scene_peak m_scene{};

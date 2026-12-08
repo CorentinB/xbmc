@@ -2540,6 +2540,7 @@ bool CLinuxRendererGLES::EnsureNativeCurveShader(int domain)
 std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareUnsupportedNativeCurve(
     const CPictureBuffer& buffer)
 {
+  ResetNativePeakLookahead();
   using namespace CB1::ToneCurves;
   if (!buffer.informationGeneration || !buffer.sourceSerial ||
       (buffer.curveSource != StreamHdrType::HDR_TYPE_HDR10 && buffer.curveSource != StreamHdrType::HDR_TYPE_HLG &&
@@ -2705,7 +2706,10 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
       CServiceBroker::GetWinSystem());
   m_nativeCurveDomain = 0;
   if (!window || !buffer.informationGeneration || !buffer.sourceSerial)
+  {
+    ResetNativePeakLookahead();
     return {};
+  }
   const auto rawSDR=buffer.curveSource==StreamHdrType::HDR_TYPE_NONE ?
       DVBRIDGE::NativeSDRFramePreferences(static_cast<size_t>(CurveCircuit::SdrDefault)) : std::nullopt;
   const auto preferences=rawSDR ? *rawSDR : DVBRIDGE::FrameOutputSettings();
@@ -2830,7 +2834,7 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
       m_nativeDynamicPeak = std::make_unique<NativeDynamicPeak>();
     const bool lookaheadEligible = circuit == CurveCircuit::Hdr10Native &&
         !scaledProfile && !multipass && !UsesSinglePassConvolution() &&
-        m_fps > 0 && m_fps <= 30 && buffer.curveSource == StreamHdrType::HDR_TYPE_HDR10 &&
+        m_fps >= 23.9f && m_fps <= 24.1f && buffer.curveSource == StreamHdrType::HDR_TYPE_HDR10 &&
         !buffer.doviMetadata.Size() && SupportsNativePeakLookahead() &&
         window->GetDrm() && window->GetDrm()->IsAmdGpu();
     draw.lookahead = UsePeakLookahead(resolved->lookAhead, lookaheadEligible, PeakLookaheadDepth());
