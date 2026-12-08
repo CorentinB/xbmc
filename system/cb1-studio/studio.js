@@ -1236,6 +1236,7 @@ function startStudio() {
     $('adaptation-speed-smoother').textContent=t('Smoother');
     $('adaptation-speed-faster').textContent=t('Faster');
     $('adaptation-speed-example').textContent=t('Example · Highlights rise within a shot');
+    $('adaptation-speed-diagram').setAttribute('aria-label',t('Example for a sampled frame'));
     $('adaptation-speed-frames').textContent=t('Successive measurements');
     $('adaptation-speed-measured').textContent=t('Measured highlight peak');
     $('adaptation-speed-plot').setAttribute('aria-label',
