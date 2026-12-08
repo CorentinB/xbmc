@@ -585,7 +585,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       points=points.filter(p=>BigInt(p.picture)<=BigInt(frame.picture));
     cancelAnimationFrame(animation);
     live.setAttribute('aria-pressed','false'); freeze.setAttribute('aria-pressed','true');
-    setStatus('Frozen');
+    setStatus('');
     last={};
     clipping=null;
     draw();
@@ -598,7 +598,7 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       if(match.clipping)clipping={...match.clipping,key};
       draw();
     } catch (error) {
-      if(token===epoch)setStatus('Frozen · no matching measurement');
+      if(token===epoch)setStatus('No matching measurement');
     }
   };
   live.onclick=()=>{

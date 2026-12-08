@@ -486,10 +486,11 @@ function startStudio() {
     if(!ok)throw Error('Copy unavailable. Select the text manually or download the log.');
   }
   const initialState={};let catalogue={profiles:[],assignments:{},circuits:[],descriptors:{}},state=initialState,page='profiles',tab='tone';
+  let onscreenSignal=null;
   const analyzer=typeof connectVideoAnalyzer==='function' ?
     connectVideoAnalyzer(api,()=>signedIn && (page==='editor' ||
       $('video-analyzer').classList.contains('detached')),t,()=>({
-        frame:captureFrame, picture:videoFrame, bars:frameCrop?.crop || 0, signals:state.videoInfo,
+        frame:captureFrame, picture:videoFrame, bars:frameCrop?.crop || 0, signals:presentedSignal(),
         show:captureFresh && !videoFrame.hidden && videoFrame.src===captureFrame?.image
       }),analyzerSelection):null;
   let row=null,draft=null,baseline=null,dirty=false,draftVersion=0,intentVersion=0,previewVersion=0,editCircuit='',dynamic=null;
@@ -1233,10 +1234,6 @@ function startStudio() {
     for(const entry of speedHelp.querySelectorAll('[data-i18n]'))
       entry.textContent=t(entry.dataset.i18n);
     lookAhead.title=t('Available on eligible AMD HDR10 Native playback.');
-    const scope=$('dtm-look-ahead-scope');
-    scope.hidden=!(state.player?.playing && state.playback?.circuit &&
-      state.playback.circuit!=='hdr10-native');
-    if(!scope.hidden)scope.textContent=t('Standard DTM on this playback circuit.');
     $('adaptation-speed-smoother').textContent=t('Smoother');
     $('adaptation-speed-faster').textContent=t('Faster');
     $('adaptation-speed-example').textContent=t('Example · Highlights rise within a shot');
@@ -1917,7 +1914,9 @@ function startStudio() {
       graphInput.innerHTML=options;graphInput.dataset.options=options;
     }
     graphInput.value=peak??'';
-    $('input-peak-metadata').textContent=(detached?t('Detached preview')+' · ':'')+t(kind);
+    const metadata=$('input-peak-metadata');
+    metadata.textContent=detached||kind==='Mastering peak'?'':t(kind);
+    metadata.hidden=!metadata.textContent;
   }
   for(const [button,manual] of [[inputAuto,false],[inputManual,true]])button.addEventListener('click',()=>{
     if(!draft||inputPeakFor(draft).locked||inputPeakManual===manual)return;
@@ -2115,20 +2114,19 @@ function startStudio() {
     const [inputText,outputText]=group?.querySelectorAll('text')??[];
     const {left,top,plotWidth:width,plotHeight:height}=layout;
     const right=left+width,bottom=top+height,badgeWidth=124,badgeHeight=22;
+    const inputAxis=graph.querySelector('.axis-input'),outputAxis=graph.querySelector('.axis-output');
     const bound=(value,min,max)=>Math.min(max,Math.max(min,value));
     return ()=>{
       group?.setAttribute('visibility','hidden');
       if(!group||!graphPointer)return;
-      const matrix=graph.getScreenCTM();
-      if(!matrix)return;
       const [clientX,clientY]=graphPointer;
-      const cursor=new DOMPoint(clientX,clientY).matrixTransform(matrix.inverse());
+      const x=inputAxis.getBoundingClientRect(),y=outputAxis.getBoundingClientRect();
+      if(!x.width||clientX<x.left||clientX>x.right||clientY<y.top||clientY>y.bottom)return;
       if(peak){
         const box=peak.getBoundingClientRect();
         if(Math.hypot(clientX-box.x-box.width/2,clientY-box.y-box.height/2)<=12)return;
       }
-      if(cursor.x<left||cursor.x>right||cursor.y<top||cursor.y>bottom)return;
-      const point=curvePointAt(points,(cursor.x-left)/width*max);
+      const point=curvePointAt(points,(clientX-x.left)/x.width*max);
       if(!point||point[1]<0||point[1]>outputMax)return;
       const [nitsIn,nitsOut]=point;
       const px=left+nitsIn/max*width,py=bottom-nitsOut/outputMax*height;
@@ -2185,7 +2183,7 @@ function startStudio() {
     if(dynamic)
       $('scene-live-values').textContent=Number.isFinite(scenePeak)?num(Math.round(scenePeak))+' '+t('nits'):'—';
     const outputLabelY=(top+bottom)/2;
-    svg+='<text x="12" y="'+outputLabelY+'" text-anchor="middle" transform="rotate(-90 12 '+outputLabelY+')">'+esc(outputLabel)+'</text><text x="'+(left+width/2)+'" y="'+(layout.height-6)+'" text-anchor="middle">'+esc(inputLabel)+'</text><line class="axis" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+bottom+'"/><line class="axis" x1="'+left+'" y1="'+bottom+'" x2="'+right+'" y2="'+bottom+'"/>';
+    svg+='<text x="12" y="'+outputLabelY+'" text-anchor="middle" transform="rotate(-90 12 '+outputLabelY+')">'+esc(outputLabel)+'</text><text x="'+(left+width/2)+'" y="'+(layout.height-6)+'" text-anchor="middle">'+esc(inputLabel)+'</text><line class="axis axis-output" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+bottom+'"/><line class="axis axis-input" x1="'+left+'" y1="'+bottom+'" x2="'+right+'" y2="'+bottom+'"/>';
     const coordinates=points=>points.filter(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)).map(p=>x(p[0]).toFixed(2)+','+y(p[1]).toFixed(2)).join(' ');
     svg+='<defs><clipPath id="curve-clip"><rect x="'+left+'" y="'+top+'" width="'+width+'" height="'+height+'"/></clipPath></defs><g clip-path="url(#curve-clip)">';
     const base=sourceAxis&&draft.advanced?.tonalRanges?.length?ctx?.basePoints:null;
@@ -2205,9 +2203,6 @@ function startStudio() {
       if(!curve)continue;
       const level=num(curve.peak)+' '+t('nits');
       legend.querySelector('strong').textContent=level;
-      const explanation=type==='target'?'Input scene peak at the output target':
-        (ref.input.kind==='Mastering peak'?'Input scene peak at the mastering peak':'Input scene peak at the source reference');
-      legend.title=t(explanation)+' · '+level;
       const end=Math.min(curve.peak,max);
       const point=curvePointAt(curve.points,end);
       if(!point)continue;
@@ -2470,19 +2465,28 @@ function startStudio() {
     const choices=$('playback-'+key+'-choices');
     if(choices.dataset.markup!==html){choices.innerHTML=html;choices.dataset.markup=html;}
   }
-  function renderOnscreenInfo(){
+  function presentedSignal(){
+    const {player,videoInfo}=state;
+    if(!player?.playing||!equalId(onscreenSignal?.serial,player.serial))onscreenSignal=null;
+    // A seek can temporarily invalidate presentation telemetry for the same title.
+    if(player?.playing&&videoInfo?.input?.format&&videoInfo?.output?.format)
+      onscreenSignal={serial:player.serial,video:videoInfo};
+    return onscreenSignal?.video;
+  }
+  function renderOnscreenInfo(video){
     const put=(id,value)=>{const node=$(id);if(node.textContent!==value)node.textContent=value;};
     put('onscreen-input-label',nativeText(41654,'Input'));
     put('onscreen-output-label',nativeText(40879,'Output'));
-    const video=state.videoInfo,status=state.player?.playing?'Waiting for Kodi\u2026':'Nothing playing';
-    const details=video?.input&&video?.output?studioSignalLabels(video,languageTag,t):[[t(status),'',''],['\u2014','','']];
+    const status=state.player?.playing?'Waiting for Kodi\u2026':'Nothing playing';
+    const details=video?studioSignalLabels(video,languageTag,t):[[t(status),'',''],['\u2014','','']];
     for(const [index,side] of ['input','output'].entries()){
       ['format','mode','detail'].forEach((field,position)=>put(`onscreen-${side}-${field}`,details[index][position]));
     }
     $('onscreen-info').dataset.presented=String(Boolean(video));
   }
   function renderCircuits(){
-    renderOnscreenInfo();
+    const signal=presentedSignal();
+    renderOnscreenInfo(signal);
     const player=state.player,p=state.playback,observed=state.observation??p;
     const data=circuitChoices,current=presentedChoice(data,player),c=circuit(p?.circuit);
     const fresh=current&&!circuitPending()&&p?.state!=='pending'&&
@@ -2509,7 +2513,7 @@ function startStudio() {
     $('playback-live').hidden=!liveConfirmed;
     if(!shown){if(playbackOpen())playbackMenu.hidePopover();return;}
     $('playback-input').textContent=shown.source||t('Unavailable');
-    $('playback-output').textContent=studioFormatSummary(state.videoInfo?.output?.format||shown.output)||t('Output pending');
+    $('playback-output').textContent=studioFormatSummary(signal?.output?.format||shown.output)||t('Output pending');
     $('playback-route').textContent=shown.route;
     $('playback-route').hidden=!shown.route;
     $('playback-active').textContent=shown.label;
