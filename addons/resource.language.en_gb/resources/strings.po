@@ -29194,3 +29194,43 @@ msgstr ""
 msgctxt "#43870"
 msgid "This HDMI output cannot verify the selected SDR link depth."
 msgstr ""
+
+msgctxt "#42800"
+msgid "Restart into…"
+msgstr ""
+
+msgctxt "#42802"
+msgid "This choice applies to the next start only."
+msgstr ""
+
+msgctxt "#42803"
+msgid "No other bootable system found."
+msgstr ""
+
+msgctxt "#42804"
+msgid "The selected boot entry or disk has changed. Open the list again."
+msgstr ""
+
+msgctxt "#42805"
+msgid "The next boot target is already set."
+msgstr ""
+
+msgctxt "#42806"
+msgid "An update or restart is already pending."
+msgstr ""
+
+msgctxt "#42807"
+msgid "Stop playback and restore Live Edit before restarting."
+msgstr ""
+
+msgctxt "#42808"
+msgid "A recording is active or about to start."
+msgstr ""
+
+msgctxt "#42809"
+msgid "Check the next boot target in the firmware before restarting."
+msgstr ""
+
+msgctxt "#42810"
+msgid "The next boot could not be scheduled."
+msgstr ""

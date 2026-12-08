@@ -888,7 +888,8 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .system-columns { display:grid; grid-template-columns:minmax(0, .9fr) minmax(0, 1.1fr); align-items:start; gap:14px; }
 .system-stack { display:grid; gap:14px; min-width:0; }
 .system-columns .build-card { max-width:none; }
-.system-restart { display:flex; justify-content:flex-start; }
+.system-restart-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.system-restart #system-boot-status { margin:8px 0 0; }
 .system-build-name { color:var(--green); font-weight:700; overflow-wrap:anywhere; }
 .system-updates .panel-heading { flex-wrap:wrap; gap:10px; }
 #system-status:empty, #system-version-detail:empty { display:none; }

@@ -556,6 +556,7 @@ constexpr uint32_t SYSTEM_CAN_POWERDOWN              = 750;
 constexpr uint32_t SYSTEM_CAN_SUSPEND                = 751;
 constexpr uint32_t SYSTEM_CAN_HIBERNATE              = 752;
 constexpr uint32_t SYSTEM_CAN_REBOOT                 = 753;
+constexpr uint32_t SYSTEM_CAN_RESTART_INTO           = 799;
 constexpr uint32_t SYSTEM_MEDIA_AUDIO_CD             = 754;
 constexpr uint32_t SYSTEM_PLATFORM_DARWIN_TVOS       = 755;
 constexpr uint32_t SYSTEM_SUPPORTED_HDR_TYPES        = 756;

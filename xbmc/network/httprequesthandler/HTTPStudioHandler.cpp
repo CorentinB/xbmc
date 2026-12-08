@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "HTTPStudioHandler.h"
 #include "CB1StudioProtocol.h"
+#if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+#include "dialogs/CB1BootTargets.h"
+#endif
 #include <atomic>
 #include "ServiceBroker.h"
 #include "rendering/RenderSystem.h"
@@ -617,10 +620,19 @@ Json Dispatch(const Json& request)
   {
     auto status=CB1::Studio::SystemStatus();
     status["canRestart"]=CServiceBroker::GetPowerManager().CanReboot();
+#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+    status["canBootOnce"]=CB1::BootTargets::Available() && status["canRestart"].get<bool>();
+#endif
     return status;
   }
   if(op=="systemJob")
   {
+#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+    if(request["command"]=="boot_targets")
+      return CB1::BootTargets::List();
+    if(request["command"]=="boot_once")
+      return OnNativeOwner([request]{return CB1::BootTargets::Restart(request.at("target").get<std::string>());});
+#endif
     if(request["command"]=="confirm" || request["command"]=="restart" || request["command"]=="recover_profile")
       return OnNativeOwner([request]{
         const auto reason=CDVPlaybackModes::StudioSystemBlocked();

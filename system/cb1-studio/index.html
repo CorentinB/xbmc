@@ -319,7 +319,11 @@
             <a href="https://github.com/CroqueMr/libreelec-CB1" target="_blank" rel="noopener noreferrer">LibreELEC CB1 on GitHub ↗</a>
           </section>
           <section class="panel system-restart">
-            <button type="button" id="system-restart" disabled>Restart device</button>
+            <div class="system-restart-actions">
+              <button type="button" id="system-restart" disabled>Restart device</button>
+              <button type="button" id="system-boot-once" hidden disabled>Restart into…</button>
+            </div>
+            <p id="system-boot-status" class="muted" role="status" hidden></p>
           </section>
         </div>
         <section class="panel system-updates">

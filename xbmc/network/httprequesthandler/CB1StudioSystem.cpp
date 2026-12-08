@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "CB1StudioSystem.h"
+#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+#include "dialogs/CB1BootTargets.h"
+#endif
 
 #include <mutex>
 #include <thread>
@@ -196,6 +199,18 @@ bool ValidSystemRequest(const Json& request)
   if (*command == "status" || *command == "catalogue" || *command == "restart" ||
       *command == "discard")
     return request.size() == 3;
+  if (*command == "boot_targets")
+    return request.size() == 3;
+  if (*command == "boot_once")
+  {
+#if defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+    const auto target = request.find("target");
+    return request.size() == 4 && target != request.end() && target->is_string() &&
+           CB1::BootTargets::ValidTarget(target->get_ref<const std::string&>());
+#else
+    return false;
+#endif
+  }
   if (*command == "recover_profile")
   {
     const auto digest = request.find("digest");

@@ -3053,6 +3053,7 @@ function startStudio() {
     if(page==='system'){
       const blocked=systemOpening||systemBusy||Boolean(p.playing||live||systemState.pending||systemState.restarting);
       $('system-restart').disabled=!restartAvailable||blocked;$('system-install').disabled=!systemAvailable||blocked;
+      $('system-boot-once').disabled=!canBootOnce||blocked||bootBusy;
     }
   }
   async function playback(action,value,serial=state.player?.serial){
@@ -3369,6 +3370,21 @@ function startStudio() {
     }catch{status('build-status','Could not read build info.');}
   }
   let systemEntries=[],systemState={},systemEntry='',systemAvailable=false,restartAvailable=false,systemOpening=false,systemBusy=false,systemMessage='';
+  let canBootOnce=false,bootBusy=false,bootMessage='';
+  const bootReasons={
+    'boot-firmware-unavailable':'Restart into another system is unavailable.',
+    'boot-target-changed':'The selected boot entry or disk has changed. Open the list again.',
+    'boot-next-already-set':'The next boot target is already set.',
+    'system-job-busy':'An update or restart is already pending.',
+    'system-legacy-update-pending':'A manual update is already staged. Use Kodi to continue.',
+    'system-playback-active':'Stop playback before restarting.',
+    'live-edit-active':'Restore Live Edit before continuing.',
+    'boot-pvr-active':'A recording is active or about to start.',
+    'boot-next-rejected':'The firmware refused the next boot target.',
+    'boot-restart-failed':'The next boot could not be scheduled.',
+    'boot-next-still-armed':'Check the next boot target in the firmware before restarting.',
+    'boot-result-unknown':'Restart status is unknown. The selected system may still start on the next reboot.'
+  };
   const systemReasons={'Unsupported update protocol':'32530','Below security floor':'32531',
     'Recovery policy must authorize the new security epoch':'32532','Revoked release':'32533','Already installed':'32534'};
   function releaseLabel(entry){
@@ -3379,6 +3395,11 @@ function startStudio() {
     const restartBlocked=state.player?.playing||live||systemState.pending||systemState.restarting;
     const busy=systemOpening||systemBusy;
     $('system-restart').disabled=!restartAvailable||busy||Boolean(restartBlocked);
+    $('system-boot-once').hidden=!canBootOnce;
+    $('system-boot-once').disabled=!canBootOnce||busy||bootBusy||Boolean(restartBlocked);
+    $('system-boot-once').textContent=t('Restart into…');
+    $('system-boot-status').hidden=!bootMessage;
+    $('system-boot-status').textContent=t(bootMessage);
     $('system-check').disabled=!systemAvailable||busy;
     $('system-discard').hidden=!systemAvailable||systemState.recovery_required||
       !['rejected','installing'].includes(systemState.pending?.state);
@@ -3476,6 +3497,11 @@ function startStudio() {
       const status=await api('systemStatus');
       systemAvailable=status.available;
       restartAvailable=status.canRestart??systemAvailable;
+      canBootOnce=status.canBootOnce===true;
+      if(canBootOnce){
+        try{await readBootTargets();}
+        catch(error){bootMessage=bootReasons[error.message]||'Restart into another system is unavailable.';}
+      }else bootMessage='';
       if(systemAvailable&&!systemBusy){
         const job=status.job;
         if(job?.running){
@@ -3535,6 +3561,37 @@ function startStudio() {
         applySystemReceipt('confirm',await systemJob('confirm',{release:entry.id,action:entry.action}));
       }catch(error){systemFailure(error);}
     });
+  });
+  async function readBootTargets(){
+    const result=await api('systemJob',{command:'boot_targets'});
+    const targets=result.targets||[];
+    bootMessage=targets.length?'':'No other bootable system found.';
+    return targets;
+  }
+  bind('system-boot-once',async()=>{
+    if(bootBusy||$('system-boot-once').disabled)return;
+    bootBusy=true;renderSystem();
+    try{
+      const targets=await readBootTargets();
+      if(!targets.length||page!=='system')return;
+      const options=targets.map(target=>option(target.target,
+        [target.label,target.partition].filter(Boolean).join(' · '))).join('');
+      dialog(t('Restart into…'),field(esc(t('Boot target')),'boot-target',
+        '<select id="boot-target">'+options+'</select>')+
+        '<p>'+esc(t('This choice applies to the next start only.'))+'</p>',t('Restart device'),async()=>{
+        bootBusy=true;renderSystem();
+        try{
+          const result=await api('systemJob',{command:'boot_once',target:$('boot-target').value});
+          if(result.restarting!==true)throw Error('boot-result-unknown');
+          systemState.restarting=true;
+          bootMessage='Restarting…';
+        }catch(error){
+          bootMessage=bootReasons[error.message]||'Restart status is unknown. The selected system may still start on the next reboot.';
+        }finally{bootBusy=false;renderSystem();}
+      });
+    }catch(error){
+      bootMessage=bootReasons[error.message]||'Restart into another system is unavailable.';
+    }finally{bootBusy=false;renderSystem();}
   });
   bind('system-restart',()=>dialog(t('Restart device'),'<p>'+esc(t('Restart now'))+'?</p>',t('Restart device'),async()=>{
     try{

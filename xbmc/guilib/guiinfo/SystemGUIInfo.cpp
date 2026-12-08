@@ -18,6 +18,9 @@
 #include "application/AppParams.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPowerHandling.h"
+#if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+#include "dialogs/CB1BootTargets.h"
+#endif
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "guilib/guiinfo/GUIInfo.h"
@@ -552,6 +555,13 @@ bool CSystemGUIInfo::GetBool(bool& value,
       return true;
     case SYSTEM_CAN_REBOOT:
       value = CServiceBroker::GetPowerManager().CanReboot();
+      return true;
+    case SYSTEM_CAN_RESTART_INTO:
+#if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+      value = CB1::BootTargets::Available() && CServiceBroker::GetPowerManager().CanReboot();
+#else
+      value = false;
+#endif
       return true;
     case SYSTEM_SCREENSAVER_ACTIVE:
     case SYSTEM_IS_SCREENSAVER_INHIBITED:

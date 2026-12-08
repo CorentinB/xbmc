@@ -480,3 +480,21 @@ Object.assign(studioTranslations.tr_tr, {"Standard DTM on this playback circuit.
 Object.assign(studioTranslations.zh_cn, {"Standard DTM on this playback circuit.": "此播放电路使用标准 DTM。"});
 Object.assign(studioTranslations.zh_tw, {"Standard DTM on this playback circuit.": "此播放電路使用標準 DTM。"});
 Object.assign(studioTranslations.hu_hu, {"Standard DTM on this playback circuit.": "Normál DTM ezen a lejátszási útvonalon."});
+
+const bootOnceFrench = {
+  'Restart into…': 'Redémarrer vers…',
+  'Boot target': 'Système à démarrer',
+  'This choice applies to the next start only.': 'Ce choix s’applique uniquement au prochain démarrage.',
+  'No other bootable system found.': 'Aucun autre système détecté.',
+  'Restart into another system is unavailable.': 'Le redémarrage vers un autre système est indisponible.',
+  'The selected boot entry or disk has changed. Open the list again.': 'Le disque ou l’entrée de démarrage a changé. Rouvrez la liste.',
+  'The next boot target is already set.': 'Le prochain système de démarrage est déjà défini.',
+  'An update or restart is already pending.': 'Une mise à jour ou un redémarrage est déjà prévu.',
+  'A recording is active or about to start.': 'Un enregistrement est en cours ou va commencer.',
+  'The firmware refused the next boot target.': 'Le firmware a refusé le système choisi.',
+  'The next boot could not be scheduled.': 'Impossible de programmer le redémarrage vers ce système.',
+  'Check the next boot target in the firmware before restarting.': 'Vérifiez le prochain démarrage dans le firmware avant de redémarrer.',
+  'Restart status is unknown. The selected system may still start on the next reboot.': 'État du redémarrage inconnu. Le système choisi peut encore démarrer au prochain redémarrage.'
+};
+Object.assign(studioTranslations.fr_fr, bootOnceFrench);
+Object.assign(studioTranslations.fr_ca, bootOnceFrench);
