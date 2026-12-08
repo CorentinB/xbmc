@@ -71,9 +71,9 @@ function stepFilterValue(key,value,direction) {
   const magnitude=Math.abs(value);
   const below=limit=>magnitude<limit||(magnitude===limit&&value*direction<0);
   let step=.1;
-  if(key==='anchorNits'||key==='offsetNits'){
+  if(key==='offsetNits')return Number((value+direction*.5).toFixed(2));
+  if(key==='anchorNits'){
     step=below(1)?.01:below(10)?.1:below(100)?1:below(1000)?5:25;
-    if(key==='offsetNits')step=Math.max(.1,step);
   }else if(key==='blackLiftNits')return Number((value+direction*.001).toFixed(4));
   else if(key==='ratio'&&!below(4))step=.5;
   else if(key==='widthStops'&&!below(1))step=.25;
@@ -1492,7 +1492,7 @@ function startStudio() {
         (range.anchorNits<=black&&!(zeroStart&&range.anchorNits===0)));
       return '<div class="tonal-row" data-range="'+index+'">'+
         '<div class="tonal-identity">'+filterIcon(icon)+'<div>'+control('name','Name','<input type="text" placeholder="'+label+'" value="'+esc(range.name??'')+'"')+picker+'</div></div>'+
-        (offset?number('offsetNits','Offset',-1000,1000,'nits')+'<span class="tonal-empty"></span>':
+        (offset?number('offsetNits','Offset',-10,10,'nits')+'<span class="tonal-empty"></span>':
           lift?number('anchorNits','Shadows up to',shadowLiftMin(black),nextNits(resolvedPeak,-1),'nits'):
           number('anchorNits',range.type==='around'?'Center':expansion?'Start at':'Threshold',zeroStart?0:.01,legacy?nextNits(draft.targetNits,-1):10000,'nits'))+
         (offset?'':lift?number('strength','Strength',0,2,''):
