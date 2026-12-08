@@ -74,7 +74,7 @@ function stepFilterValue(key,value,direction) {
   if(key==='offsetNits')return Number((value+direction*.5).toFixed(2));
   if(key==='anchorNits'){
     step=below(1)?.01:below(10)?.1:below(100)?1:below(1000)?5:25;
-  }else if(key==='blackLiftNits')return Number((value+direction*.001).toFixed(4));
+  }else if(key==='blackLiftNits')return Number((Number(value.toFixed(2))+direction*.01).toFixed(2));
   else if(key==='ratio'&&!below(4))step=.5;
   else if(key==='widthStops'&&!below(1))step=.25;
   return Number((value+direction*step).toFixed(2));
@@ -438,8 +438,10 @@ function startStudio() {
   const nits=v=>typeof v==='number'&&Number.isFinite(v)?num(v)+' nits':'Unavailable';
   const blackNits=v=>v>0&&v<.01?'<' + num(.01) + ' nits':nits(v);
   const decimalValue=v=>Number(v.toFixed(2));
-  function sliderReadout(value,key){
-    const digits=key==='blackLiftNits'||key==='blackNits'||key==='blackLevel'?2:1;
+  function sliderReadout(value,key,filterType){
+    const twoDecimals=key==='blackLiftNits'||key==='blackNits'||key==='blackLevel'||
+      (key==='anchorNits'&&filterType==='shadowLift');
+    const digits=twoDecimals?2:1;
     return Number(value.toFixed(digits)).toFixed(digits);
   }
   const graphNits=(value,places=0)=>Number.isFinite(value)?value.toLocaleString(languageTag,{
@@ -1457,7 +1459,7 @@ function startStudio() {
         label=esc(t(label));
         const step=(direction,symbol,verb)=>'<button type="button" class="tonal-step" data-step="'+direction+
           '" aria-label="'+verb+' '+prefix.toLowerCase()+' '+label+'"'+attrs+'>'+symbol+'</button>';
-        const value=range[key]??0,display=sliderReadout(value,key);
+        const value=range[key]??0,display=sliderReadout(value,key,range.type);
         const ariaLabel=label+(unit&&unit!==':1'?' ('+unit+')':'');
         const sliderMax=key==='anchorNits'?Math.min(max,Math.max(min,resolvedPeak,value)):max;
         const position=tonalSliderPosition(key,min,sliderMax,value);
@@ -1715,7 +1717,7 @@ function startStudio() {
     }
     if(max<min){renderQuick();return;}
     const bounded=Math.min(max,Math.max(min,value));
-    input.value=sliderReadout(bounded,key);
+    input.value=sliderReadout(bounded,key,range.type);
     return changeTone(candidate=>{
       const edited=candidate.advanced.tonalRanges[index];
       edited[key]=bounded;
@@ -1792,7 +1794,9 @@ function startStudio() {
     if(!t.dataset.tonal){quickChange(t);return;}
     const input=t.parentElement.querySelector('input[type=number]');
     const key=t.dataset.tonal;
-    input.value=sliderReadout(tonalSliderPosition(key,Number(input.min),Number(t.dataset.max),t.valueAsNumber,true),key);
+    const range=draft.advanced.tonalRanges[Number(t.closest('[data-range]').dataset.range)];
+    const value=tonalSliderPosition(key,Number(input.min),Number(t.dataset.max),t.valueAsNumber,true);
+    input.value=sliderReadout(value,key,range.type);
     t.style.setProperty('--progress',t.valueAsNumber/10+'%');
     t.setAttribute('aria-valuetext',input.value+' '+input.nextElementSibling.textContent);
   }));
