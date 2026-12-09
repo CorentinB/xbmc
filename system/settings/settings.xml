@@ -591,6 +591,17 @@
           </options></constraints>
           <control type="list" format="string"><usedetails>true</usedetails></control>
         </setting>
+        <setting id="dvbridge.hdr10reference42212" type="integer" label="43899" help="43850">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>2</level>
+          <default>0</default>
+          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
+          <constraints><options>
+            <option label="16316">0</option>
+            <option label="43851">1</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
         <setting id="dvbridge.expertpeak" type="number" label="41030" help="41031">
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
           <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>

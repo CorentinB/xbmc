@@ -21,6 +21,7 @@ struct OutputSelection
   unsigned lldvRgbScanoutBits{8};
   std::optional<CB1::Processing::Config> curve{};
   std::string curveName{};
+  bool hdr10Reference42212{};
 };
 
 inline bool WantsPlayerLedResolution(const OutputPreferences& prefs, const VideoPicture* picture)

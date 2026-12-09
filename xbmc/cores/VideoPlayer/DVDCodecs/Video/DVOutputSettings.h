@@ -83,6 +83,7 @@ struct OutputPreferences
   double peak{0};
   double expertPeak{}, expertBlack{};
   int expertGamut{};
+  bool hdr10Reference42212{};
   int lldvFormat{};
   bool hdr10TransportFallback{};
   bool optimizedDV{true};
@@ -147,6 +148,7 @@ struct OutputPreferences
         processingOptimizations == other.processingOptimizations &&
         ((output!=OutputMode::HDR10 || method!=1) ||
          (expertPeak == other.expertPeak && expertBlack == other.expertBlack && expertGamut == other.expertGamut)) &&
+        hdr10Reference42212 == other.hdr10Reference42212 &&
         (transport!=OutputTransport::LLDV || lldvFormat==other.lldvFormat) &&
         std::bit_cast<uint64_t>(peak) == std::bit_cast<uint64_t>(other.peak);
   }
@@ -963,6 +965,7 @@ inline OutputPreferences ReadOutputTuning()
     {
       next.expertPeak=settings->GetNumber("dvbridge.expertpeak");
       next.expertGamut=settings->GetInt("dvbridge.expertgamut");
+      next.hdr10Reference42212=settings->GetInt("dvbridge.hdr10reference42212")==1;
       const int black=settings->GetInt("dvbridge.expertblack");
       next.expertBlack=black==0 ? 0 : black==1 ? 0.005 : black==2 ? 0.05 :
           black==3 ? settings->GetNumber("dvbridge.expertblackcustom") : -1;

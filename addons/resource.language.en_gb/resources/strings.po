@@ -29106,3 +29106,15 @@ msgstr ""
 msgctxt "#43849"
 msgid "L2 skipped by profile"
 msgstr ""
+
+msgctxt "#43899"
+msgid "- HDR10 HDMI output"
+msgstr ""
+
+msgctxt "#43850"
+msgid "Choose the HDMI format for HDR10 LLDV Reference. Uses Auto when the display, driver or current mode cannot use 12-bit 4:2:2."
+msgstr ""
+
+msgctxt "#43851"
+msgid "YCbCr 4:2:2 12 bits · Experimental"
+msgstr ""

@@ -149,6 +149,27 @@ bool CWinSystemGbmEGLContext::HasLldvRgb10Scanout() const
   });
 }
 
+bool CWinSystemGbmEGLContext::SupportsHDR10Reference42212() const
+{
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  const auto* display = GetDisplayInfo();
+  return m_hdr10Reference42212Rejected != SDRBT2020OutputKey() &&
+      connector && connector->IsConnected() &&
+      connector->GetType() == "HDMI-A" && display && display->SupportsYCbCr422() &&
+      display->SupportsColorimetry(KODI::UTILS::Colorimetry::BT2020_YCC) &&
+      connector->GetPropertyEnumValue("DVBRIDGE_HDR10_DEEP_COLOR", "YCbCr 4:2:2 12 bits") == 2 &&
+      connector->GetPropertyEnumValue("color format", "YUV 4:2:2").has_value() &&
+      HasLldvRgb16Scanout();
+}
+
+bool CWinSystemGbmEGLContext::RejectHDR10Reference42212(bool requested)
+{
+  if (!requested) return false;
+  m_hdr10Reference42212Rejected = SDRBT2020OutputKey();
+  CLog::Log(LOGWARNING, "CB1 HDR10 Reference: experimental 4:2:2 12-bit output refused; retrying Auto");
+  return true;
+}
+
 bool CWinSystemGbmEGLContext::FloatOutputUsable() const
 {
   if (m_floatOutputBlocked || m_renderableType == EGL_OPENGL_BIT || !m_DRM) return false;
