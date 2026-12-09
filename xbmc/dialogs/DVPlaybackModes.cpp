@@ -2673,10 +2673,14 @@ struct StudioSetting
   const char* scope;
 };
 
+constexpr auto SDR_HDMI_FORMAT_SETTING = "dvbridge.sdrhdmiformat";
+constexpr auto SDR_HDMI_DEPTH_SETTING = "dvbridge.sdrhdmidepth";
+
 constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"output-formats","dvbridge.outputtransport","next"},
     {"output-formats","dvbridge.hdr10reference42212","transport"},
-    {"output-formats","dvbridge.sdrhdmidepth","transport"},
+    {"output-formats",SDR_HDMI_FORMAT_SETTING,"transport"},
+    {"output-formats",SDR_HDMI_DEPTH_SETTING,"transport"},
     {"output-formats","dvbridge.masteroutput","live"},
     {"dolby","dvbridge.disablel2","live"}, {"dolby","dvbridge.cmv40","live"},
     {"dolby","dvbridge.cmv40trigger","live"}, {"dolby","dvbridge.cmv40headroom","live"},
@@ -2986,6 +2990,31 @@ StudioJson DefaultItem(const CSettings& settings, const StudioDefault& entry,
   return row;
 }
 
+bool IsSDRHDMISetting(std::string_view id)
+{
+  return id==SDR_HDMI_FORMAT_SETTING || id==SDR_HDMI_DEPTH_SETTING;
+}
+
+int SDRHDMISettingUnavailableReason(const CSettings& settings, std::string_view id, unsigned selection)
+{
+  // Either preference can always return to Auto, even if the other is unsupported.
+  if (!selection)
+    return 0;
+#if defined(HAVE_GBM) && defined(HAVE_DVBRIDGE)
+  if (const auto* window=dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(
+          CServiceBroker::GetWinSystem()))
+  {
+    const unsigned format=id==SDR_HDMI_FORMAT_SETTING ? selection : settings.GetInt(SDR_HDMI_FORMAT_SETTING);
+    const unsigned depth=id==SDR_HDMI_DEPTH_SETTING ? selection : settings.GetInt(SDR_HDMI_DEPTH_SETTING);
+    return window->GetSDRHDMIFormatUnavailableReason(format,depth);
+  }
+#else
+  static_cast<void>(settings);
+  static_cast<void>(id);
+#endif
+  return 43870;
+}
+
 StudioJson SDRGamutItem(const CSettings& settings,const std::string& blocked)
 {
   const StudioSetting entry{"output-formats","dvbridge.sdrgamutvalue","live"};
@@ -3079,8 +3108,7 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
       if (std::string_view(entry.group)==key)
       {
         const bool displaySetting = std::string_view(entry.scope)=="display" ||
-            std::string_view(entry.id)=="dvbridge.hdr10reference42212" ||
-            std::string_view(entry.id)=="dvbridge.sdrhdmidepth";
+            std::string_view(entry.id)=="dvbridge.hdr10reference42212" || IsSDRHDMISetting(entry.id);
         auto row=NativeItem(settings,entry,playing && displaySetting ? "stop-playback-to-change-display" : blocked);
         if (!row.is_null() && playing)
         {
@@ -3101,30 +3129,25 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
       for (auto& row : items)
       {
         const auto id=row["id"].get<std::string>();
-        const int label=id=="dvbridge.outputtransport" ? 43855 :
-            id=="dvbridge.hdr10reference42212" ? 43856 :
-            id=="dvbridge.sdrhdmidepth" ? 43866 : 43857;
-        row["labelId"]=label;
-        row["label"]=StudioStrings().Get(label);
-        if (id=="dvbridge.sdrhdmidepth")
+        if (IsSDRHDMISetting(id))
         {
           for (auto& option : row["options"])
           {
-            const unsigned depth=option["value"].get<unsigned>();
-            if (!depth)
-              continue;
-            bool available=false;
-#ifdef HAVE_GBM
-            if (const auto* window=dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbm*>(
-                    CServiceBroker::GetWinSystem()))
-              available=window->SupportsSDRHDMIDepth(depth);
-#endif
-            option["enabled"]=available;
-            if (!available)
-              option["reason"]=StudioStrings().Get(43870);
+            const auto selection=option["value"].get<unsigned>();
+            const auto reason=SDRHDMISettingUnavailableReason(settings,id,selection);
+            option["enabled"]=!reason;
+            if (id==SDR_HDMI_FORMAT_SETTING && selection==2)
+              option["experimental"]=true;
+            if (reason)
+              option["reason"]=StudioStrings().Get(reason);
           }
+          continue;
         }
-        else if (id=="dvbridge.hdr10reference42212")
+        const int label=id=="dvbridge.outputtransport" ? 43855 :
+            id=="dvbridge.hdr10reference42212" ? 43856 : 43857;
+        row["labelId"]=label;
+        row["label"]=StudioStrings().Get(label);
+        if (id=="dvbridge.hdr10reference42212")
         {
           bool supported=false;
 #ifdef HAVE_GBM
@@ -3266,12 +3289,14 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   const auto freshDisplay=ReadLldvConnector();
   if (SettingsContext(profile,freshDisplay)!=context) return StudioSettingError("stale-display");
   if (const auto blocked=SettingsBlocked();!blocked.empty()) return StudioSettingError(blocked);
-  if (item["scope"]=="display" || id=="dvbridge.hdr10reference42212" || id=="dvbridge.sdrhdmidepth")
+  if (item["scope"]=="display" || id=="dvbridge.hdr10reference42212" || IsSDRHDMISetting(id))
   {
     const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
     if (player && player->IsPlayingVideo())
       return StudioSettingError("stop-playback-to-change-display");
   }
+  if (IsSDRHDMISetting(id) && SDRHDMISettingUnavailableReason(*settings,id,value.get<unsigned>()))
+    return StudioSettingError("sdr-format-unavailable");
   if (id=="sdr.gamut" && value==1 && SDRBT2020Unavailable())
     return StudioSettingError("gamut-unavailable");
   if (id=="lldv.format")

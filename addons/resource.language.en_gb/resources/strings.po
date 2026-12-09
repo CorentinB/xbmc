@@ -29180,19 +29180,35 @@ msgid "SDR HDMI format"
 msgstr ""
 
 msgctxt "#43867"
-msgid "Choose the RGB link depth for SDR playback and conversions. Kodi uses Auto if the HDMI mode cannot carry the selection."
+msgid "Choose the HDMI colour format for SDR playback and conversions. Kodi uses Auto if the selected combination is unavailable."
 msgstr ""
 
 msgctxt "#43868"
-msgid "RGB 4:4:4 · 8-bit"
+msgid "8-bit"
 msgstr ""
 
 msgctxt "#43869"
-msgid "RGB 4:4:4 · 10-bit"
+msgid "10-bit"
 msgstr ""
 
 msgctxt "#43870"
-msgid "This HDMI output cannot verify the selected SDR link depth."
+msgid "The graphics driver cannot verify this SDR format and bit depth."
+msgstr ""
+
+msgctxt "#43871"
+msgid "The connected display does not advertise this SDR format or bit depth."
+msgstr ""
+
+msgctxt "#43872"
+msgid "This SDR format and bit depth are unavailable in the current HDMI mode."
+msgstr ""
+
+msgctxt "#43873"
+msgid "SDR HDMI bit depth"
+msgstr ""
+
+msgctxt "#43874"
+msgid "Choose an exact SDR HDMI bit depth, or use Auto to let the driver negotiate. With HDMI format set to Auto, an exact bit depth uses RGB."
 msgstr ""
 
 msgctxt "#42800"

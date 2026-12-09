@@ -498,7 +498,17 @@
           <constraints><options><option label="41135">0</option><option label="41136">1</option><option label="41137">2</option></options></constraints>
           <control type="list" format="string" />
         </setting>
-        <setting id="dvbridge.sdrhdmidepth" type="integer" label="43866" help="43867">
+        <setting id="dvbridge.sdrhdmiformat" type="integer" label="43866" help="43867">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>3</level><visible>false</visible><default>0</default>
+          <constraints><options>
+            <option label="40984">0</option>
+            <option label="36928">1</option>
+            <option label="36929">2</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
+        <setting id="dvbridge.sdrhdmidepth" type="integer" label="43873" help="43874">
           <requirement>HAVE_DVBRIDGE</requirement>
           <level>3</level><visible>false</visible><default>0</default>
           <constraints><options>

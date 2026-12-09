@@ -3103,6 +3103,7 @@ function startStudio() {
       'playback-switch-pending':'Wait for the current playback switch to finish.',
       'active-lldv-use-kodi':'Stop playback before changing the LLDV format, or use Kodi.',
       'lldv-format-unavailable':'The selected format is not available on the current display.',
+      'sdr-format-unavailable':'The selected SDR format and bit depth are unavailable in the current HDMI mode.',
       'gamut-unavailable':'The selected gamut is not available on the current display.',
       'save-failed':'Kodi could not save the preference. The previous value was restored.',
       'rollback-failed':'Kodi could not restore every value. Review the refreshed settings.',
@@ -3250,7 +3251,9 @@ function startStudio() {
     if(item.scope==='transport'){
       renderPlaybackSettings();
       const selected=item.options?.find(o=>JSON.stringify(o.value)===JSON.stringify(value));
-      const warning=selected?.experimental||selected?.forced?'<p class="muted">This format uses the experimental forced transport. Verify your display accepts it.</p>':'';
+      const warningText=selected?.forced?'This format uses the experimental forced transport. Verify your display accepts it.':
+        selected?.experimental?'This HDMI format is experimental. Verify your display accepts it.':'';
+      const warning=warningText?'<p class="muted">'+esc(t(warningText))+'</p>':'';
       dialog('Change HDMI format?','<p>Save '+esc(selected?.label||item.label)+' for the next playback.</p>'+warning,'Apply',()=>savePlaybackSetting(snapshot,item,value));
       return;
     }
