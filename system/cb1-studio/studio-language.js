@@ -64,12 +64,12 @@ for(const locale of ['fr_fr','fr_ca'])
 
 Object.assign(studioTranslations.hu_hu ??= {}, {
   'Playback':'Lejátszás', 'Playback Settings':'Lejátszási beállítások',
-  'Circuit':'Útvonal', 'Circuit Profiles':'Útvonalprofilok',
-  'Default circuit':'Alapértelmezett útvonal', 'Processing profile':'Feldolgozási profil',
-  'Choose how processing profiles are assigned to each circuit.':'Válaszd ki, hogyan legyenek hozzárendelve a feldolgozási profilok az egyes útvonalakhoz.',
-  'Default circuits apply to the next playback. Assign profiles in Circuit Profiles.':'Az alapértelmezett útvonalak a következő lejátszásra érvényesek. A profilokat az Útvonalprofilok menüben rendelheted hozzá.',
+  'Circuit':'Lejátszási lánc', 'Circuit Profiles':'Lejátszási lánc profiljai',
+  'Default circuit':'Alapértelmezett lejátszási lánc', 'Processing profile':'Feldolgozási profil',
+  'Choose how processing profiles are assigned to each circuit.':'Válaszd ki, hogyan rendeld hozzá a feldolgozási profilokat az egyes lejátszási láncokhoz.',
+  'Default circuits apply to the next playback. Assign profiles in Circuit Profiles.':'Az alapértelmezett lejátszási láncok a következő lejátszásra érvényesek. A profilokat a Lejátszási lánc profiljai menüben rendelheted hozzá.',
   'Profile and playback routes differ.':'A profil útvonala eltér a lejátszás útvonalától.',
-  'This preset requires a compatible conversion circuit.':'Ehhez az előbeállításhoz kompatibilis konverziós útvonal szükséges.',
+  'This preset requires a compatible conversion circuit.':'Ehhez az előbeállításhoz kompatibilis konverziós lejátszási lánc szükséges.',
   'Dolby Vision TV-Led':'Dolby Vision TV-led', 'TV-led Dolby Vision':'Dolby Vision TV-led',
   'Dolby Vision LLDV':'Dolby Vision Player-Led (LLDV)',
   'LLDV output compatibility':'LLDV-kimenet kompatibilitása',
@@ -479,7 +479,7 @@ Object.assign(studioTranslations.ru_ru, {"Standard DTM on this playback circuit.
 Object.assign(studioTranslations.tr_tr, {"Standard DTM on this playback circuit.": "Bu oynatma devresinde standart DTM kullanılır."});
 Object.assign(studioTranslations.zh_cn, {"Standard DTM on this playback circuit.": "此播放电路使用标准 DTM。"});
 Object.assign(studioTranslations.zh_tw, {"Standard DTM on this playback circuit.": "此播放電路使用標準 DTM。"});
-Object.assign(studioTranslations.hu_hu, {"Standard DTM on this playback circuit.": "Normál DTM ezen a lejátszási útvonalon."});
+Object.assign(studioTranslations.hu_hu, {"Standard DTM on this playback circuit.": "Normál DTM ezen a lejátszási láncon."});
 
 const bootOnceFrench = {
   'Restart into…': 'Redémarrer vers…',

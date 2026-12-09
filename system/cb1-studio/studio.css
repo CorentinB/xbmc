@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --studio-scale:1; --studio-height:calc(100dvh / var(--studio-scale));
+  --studio-scale:.9; --studio-height:calc(100dvh / var(--studio-scale));
   zoom:var(--studio-scale);
   --bg:#0c0f11; --bar:#111518; --panel:#181c1f; --line:#31373b;
   --text:#f1f4f6; --muted:#a8b4bb; --green:#67e28e; --active:#272d30;
@@ -1214,7 +1214,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #editor .tonal-slider input[type=range]::-moz-range-thumb { width:12px;height:12px; }
 
 @media (min-width:1201px) and (min-height:840px) {
-  :root { --studio-scale:1.05; }
+  :root { --studio-scale:.945; }
   #graph-panel .panel-heading h2,#onscreen > .panel-heading h2 { font-size:1.356rem; }
   #editor #onscreen .onscreen-info { column-gap:0;padding-block:8px; }
   #onscreen .onscreen-info-side {
