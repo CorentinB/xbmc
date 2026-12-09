@@ -126,6 +126,26 @@ for(const [locales,idle,pending] of [
     Object.assign(studioTranslations[locale] ??= {}, {'Nothing playing':idle,'Waiting for Kodi\u2026':pending});
 }
 
+for(const [locales,message] of [
+  [["fr_fr","fr_ca"],"Kodi est occup\u00e9. La commande n\u2019a pas \u00e9t\u00e9 appliqu\u00e9e."],
+  [["de_de"],"Kodi ist besch\u00e4ftigt. Der Befehl wurde nicht ausgef\u00fchrt."],
+  [["es_es","es_mx","es_ar"],"Kodi est\u00e1 ocupado. No se ha aplicado el comando."],
+  [["it_it"],"Kodi \u00e8 occupato. Il comando non \u00e8 stato eseguito."],
+  [["nl_nl"],"Kodi is bezig. De opdracht is niet uitgevoerd."],
+  [["pt_pt","pt_br"],"O Kodi est\u00e1 ocupado. O comando n\u00e3o foi executado."],
+  [["pl_pl"],"Kodi jest zaj\u0119te. Polecenie nie zosta\u0142o wykonane."],
+  [["ru_ru"],"Kodi \u0437\u0430\u043d\u044f\u0442. \u041a\u043e\u043c\u0430\u043d\u0434\u0430 \u043d\u0435 \u0431\u044b\u043b\u0430 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d\u0430."],
+  [["zh_cn"],"Kodi \u6b63\u5fd9\uff0c\u672a\u6267\u884c\u8be5\u547d\u4ee4\u3002"],
+  [["zh_tw"],"Kodi \u6b63\u5728\u5fd9\u788c\uff0c\u672a\u57f7\u884c\u6307\u4ee4\u3002"],
+  [["ja_jp"],"Kodi \u306f\u51e6\u7406\u4e2d\u3067\u3059\u3002\u30b3\u30de\u30f3\u30c9\u306f\u5b9f\u884c\u3055\u308c\u307e\u305b\u3093\u3067\u3057\u305f\u3002"],
+  [["ko_kr"],"Kodi\uac00 \uc791\uc5c5 \uc911\uc785\ub2c8\ub2e4. \uba85\ub839\uc774 \uc801\uc6a9\ub418\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4."],
+  [["uk_ua"],"Kodi \u0437\u0430\u0439\u043d\u044f\u0442\u0438\u0439. \u041a\u043e\u043c\u0430\u043d\u0434\u0443 \u043d\u0435 \u0432\u0438\u043a\u043e\u043d\u0430\u043d\u043e."],
+  [["hu_hu"],"A Kodi foglalt. A parancs nem futott le."],
+]){
+  for(const locale of locales)
+    Object.assign(studioTranslations[locale] ??= {}, {'Kodi is busy. The command was not applied.':message});
+}
+
 for(const [locales,label] of [
   [["fr_fr", "fr_ca"], "Lecture chang\u00e9e. Brouillon conserv\u00e9."],
   [["de_de"], "Wiedergabe gewechselt. Entwurf beibehalten."],

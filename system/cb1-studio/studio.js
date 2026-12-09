@@ -245,6 +245,19 @@ function playbackSettingValue(item,raw) {
   }
   throw Error('Choose a valid value.');
 }
+const ownerBusy=e=>e.message==='owner-busy'||e.message==='owner-timeout';
+const ownerCommandRefused='Kodi is busy. The command was not applied.';
+async function readStudioState(read,waiting,delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))){
+  for(const ms of [200,400]){
+    try{return await read();}
+    catch(e){
+      if(!ownerBusy(e))throw e;
+      waiting();
+      await delay(ms);
+    }
+  }
+  return read();
+}
 function createApi(fetcher) {
   return async (op,args={})=>{
     // Use the Studio cookie even when this browser remembers Kodi HTTP Basic authentication.
@@ -366,7 +379,7 @@ function releaseNotesHtml(notes, buildId) {
   return html;
 }
 
-if(typeof module==='object')module.exports={releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -450,14 +463,20 @@ function startStudio() {
   const call=createApi((url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(30000)}));
   const ownerOps=new Set(['studioState','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
     'apply','receipt','cancel','update','delete','settingsRead','settingsApply','liveStart','liveUpdate','liveCompare','liveRestore','liveReceipt','liveSave','circuitChoices','circuitSwitch']);
-  let ownerTail=Promise.resolve(),signedIn=false;
+  let ownerTail=Promise.resolve(),signedIn=false,ownerRecovering=false,checkingSession=false;
   function api(op,args={}){
     if(!ownerOps.has(op))return call(op,args);
-    const next=ownerTail.then(()=>call(op,args));
+    const next=ownerTail.then(async()=>{
+      if(ownerRecovering&&op!=='studioState')throw Error('owner-busy');
+      try{return await call(op,args);}
+      catch(e){
+        if(ownerBusy(e))waitForStudioOwner();
+        throw e;
+      }
+    });
     ownerTail=next.catch(()=>{});
     return next;
   }
-  const ownerBusy=e=>['owner-busy','owner-timeout'].includes(e.message);
   const option=(v,l,s=false,d=false)=>'<option value="'+esc(v)+'"'+(s?' selected':'')+(d?' disabled':'')+'>'+esc(l)+'</option>';
   const byId=id=>catalogue.profiles.find(p=>equalId(p.id,id)), circuit=k=>catalogue.circuits.find(c=>c.key===k);
   const circuitLabel=c=>t(c?.label??'No active circuit');
@@ -474,7 +493,7 @@ function startStudio() {
     }
   }
   const status=(id,message,good=false)=>{$(id).textContent=t(message);$(id).classList.toggle('good',good);};
-  const handle=fn=>async e=>{try{await fn(e);}catch(err){notice(t(err.message),true);}};
+  const handle=fn=>async e=>{try{await fn(e);}catch(err){const busy=ownerBusy(err);notice(t(busy?ownerCommandRefused:err.message),!busy);}};
   const bind=(id,fn,event='click')=>$(id).addEventListener(event,handle(fn));
   bind('dismiss-notice',()=>notice(''));
   function download(name,content,type){
@@ -3057,7 +3076,7 @@ function startStudio() {
     const s=Math.max(0,Math.floor(value));return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(v=>String(v).padStart(2,'0')).join(':');
   }
   function updatePlayer(){
-    const p=state.player||{},enabled=p.playing&&!playerBusy&&!circuitSwitching;
+    const p=state.player||{},enabled=p.playing&&!playerBusy&&!circuitSwitching&&!ownerRecovering;
     $('elapsed').textContent=clock(p.time);$('duration').textContent=clock(p.duration);
     const timeline=$('timeline');
     if(!seekDragging&&document.activeElement!==timeline){timeline.max=p.duration||1;timeline.value=p.time||0;}
@@ -3072,6 +3091,7 @@ function startStudio() {
     }
   }
   async function playback(action,value,serial=state.player?.serial){
+    if(ownerRecovering)throw Error('owner-busy');
     if(playerBusy||circuitSwitching||!state.player?.playing||serial==null)throw Error('No active playback.');
     const args={action,serial};if(value!==undefined)args.value=value;
     playerBusy=true;updatePlayer();
@@ -3106,7 +3126,8 @@ function startStudio() {
     try{await api('bypass',{enabled:requested});}finally{await refreshState();}
   },'change');
   function playbackSettingsError(reason){
-    return ({'stale-value':'This preference changed in Kodi. Review the refreshed value and try again.',
+    return ({'owner-busy':ownerCommandRefused,'owner-timeout':ownerCommandRefused,
+      'stale-value':'This preference changed in Kodi. Review the refreshed value and try again.',
       'stale-profile':'The Kodi profile changed. Settings have been refreshed.',
       'stale-profile-or-display':'The Kodi profile or display changed. Review the refreshed settings.',
       'stale-display':'The connected display changed. Review the refreshed settings.',
@@ -3249,10 +3270,10 @@ function startStudio() {
     }
   }
   async function loadPlaybackSettings(force=false){
-    if(!settingsPage()||settingsReading||settingsWriting||document.hidden||(!force&&(settingsRoot().contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;
+    if(!settingsPage()||settingsReading||settingsWriting||document.hidden||ownerRecovering||(!force&&(settingsRoot().contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;
     settingsReading=true;
     try{const next=await api('settingsRead');if(!settingsPage()||settingsWriting||(!force&&(settingsRoot().contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;const recovered=!playbackSettings,changed=JSON.stringify(playbackSettings)!==JSON.stringify(next);playbackSettings=next;if(changed||force)renderPlaybackSettings();if(force||recovered)playbackSettingsStatus('Preferences synchronized with Kodi',true);}
-    catch(e){if(settingsPage()){playbackSettingsStatus(playbackSettingsError(e.message),false,true);playbackSettings=null;settingsRoot().querySelectorAll('[data-setting]').forEach(e=>e.disabled=true);}}
+    catch(e){if(settingsPage()&&!ownerBusy(e)){playbackSettingsStatus(playbackSettingsError(e.message),false,true);playbackSettings=null;settingsRoot().querySelectorAll('[data-setting]').forEach(e=>e.disabled=true);}}
     finally{settingsReading=false;}
   }
   async function applyPlaybackSetting(element){
@@ -3282,7 +3303,7 @@ function startStudio() {
       const next=await api('settingsApply',{id:item.id,value,expected:item.value,context:snapshot.context});
       playbackSettings=next;playbackSettingsStatus(next.result==='next-playback'?'Saved · next playback':'Saved in Kodi',true);
       await refreshState();if(item.family||item.id==='dvbridge.outputtransport')await refreshCatalogue();
-    }catch(e){playbackSettingsStatus(playbackSettingsError(e.message),false,true);}
+    }catch(e){playbackSettingsStatus(playbackSettingsError(e.message),false,!ownerBusy(e));}
     finally{settingsWriting=false;renderPlaybackSettings();await loadPlaybackSettings();}
   }
   bind('refresh-settings',async()=>{await loadPlaybackSettings(true);await refreshCatalogue();});
@@ -3634,12 +3655,13 @@ function startStudio() {
     },'change');
     applyLanguage();
   }
-  async function refreshState(){
+  async function refreshState(snapshot){
     if(stateBusy||document.hidden)return;
     stateBusy=true;
     try{
       const previous=state,refs=page==='editor'&&draft?currentRef():null;
-      state=await api('studioState');status('connection','Connected',true);
+      state=snapshot??await readStudioState(()=>api('studioState'),waitForStudioOwner);
+      ownerRecovering=false;status('connection','Connected',true);
       if(!equalId(previous.player?.serial,state.player?.serial)){circuitFeedback='';circuitReconciling=false;}
       if(live&&!equalId(live.serial,state.player?.serial)){
         live=null;clearTimeout(liveTimer);
@@ -3675,6 +3697,7 @@ function startStudio() {
       if(!previous.ok&&!catalogue.circuits.length&&previous!==initialState)refreshCatalogue().catch(e=>notice(e.message,true));
     }catch(e){
       if(ownerBusy(e))return;
+      ownerRecovering=false;
       if(e.httpStatus===401||e.httpStatus===404){
         showLogin(e.httpStatus===404?'Enable CB1 Studio in Kodi Settings.':'Your session has ended. Sign in again.');
         return;
@@ -3768,9 +3791,25 @@ function startStudio() {
     if(document.hidden){clearTimeout(liveTimer);clearTimeout(previewTimer);previewTimer=0;clearCapture('Unavailable','Tab hidden');}
     else if(signedIn){refreshState();if(live)heartbeat();if(page==='editor')queuePreview();if(page==='logs')loadLog();if(settingsPage())loadPlaybackSettings();}
   });
+  function showLoginFields(visible){
+    for(const id of ['login-intro','login-form','login-help'])$(id).hidden=!visible;
+    $('login-wait').hidden=visible;
+  }
+  function waitForStudioOwner(){
+    if(ownerRecovering)return;
+    ownerRecovering=true;
+    if(signedIn){
+      status('connection','Waiting for Kodi…');
+      $('enabled').disabled=true;
+      if(state.player?.playing)updatePlayer();
+    }else{
+      $('login-wait').textContent=t('Waiting for Kodi…');
+      showLoginFields(false);
+    }
+  }
   function showLogin(message=''){
     if($('release-notes-dialog').open)$('release-notes-dialog').close();
-    signedIn=false;
+    signedIn=false;ownerRecovering=false;showLoginFields(true);
     state={};live=null;log=null;circuitChoices=null;circuitReconciling=false;circuitFeedback='';renderCircuits();
     clearTimeout(liveTimer);clearTimeout(previewTimer);previewTimer=0;
     clearCapture('Unavailable','Sign in to see Onscreen');
@@ -3778,12 +3817,13 @@ function startStudio() {
     $('login-error').textContent=message;
     status('connection','Sign in');
   }
-  async function activateStudio(){
+  async function activateStudio(snapshot){
     signedIn=true;
+    status('connection','Connecting');
     $('studio-login').hidden=true;$('studio-shell').hidden=false;$('sign-out').hidden=false;$('studio-header').hidden=false;
     $('login-error').textContent='';
-    await refreshState();
-    if(signedIn)await refreshCatalogue();
+    await refreshState(snapshot);
+    if(signedIn)await refreshCatalogue().catch(e=>{if(!ownerBusy(e))notice(e.message,true);});
   }
   async function signOut(){
     analyzer?.close();
@@ -3830,18 +3870,28 @@ function startStudio() {
     }catch{ $('login-error').textContent='Could not connect to Kodi.'; }
     finally{field.value='';button.disabled=false;label.textContent='Sign in';if(!signedIn)field.focus();}
   });
-  call('studioState').then(()=>activateStudio()).catch(e=>{
-    if(e.httpStatus===404)showLogin('Enable CB1 Studio in Kodi Settings.');
-    else showLogin(e.httpStatus===401?'':'Could not connect to Kodi.');
-  });
+  async function connectStudio(){
+    if(checkingSession||signedIn)return;
+    checkingSession=true;
+    showLoginFields(false);
+    try{
+      const snapshot=await readStudioState(()=>api('studioState'),waitForStudioOwner);
+      await activateStudio(snapshot);
+    }catch(e){
+      if(ownerBusy(e))return;
+      if(e.httpStatus===404)showLogin('Enable CB1 Studio in Kodi Settings.');
+      else showLogin(e.httpStatus===401?'':'Could not connect to Kodi.');
+    }finally{checkingSession=false;}
+  }
+  connectStudio();
   setInterval(()=>{if(signedIn&&canRefreshCatalogue())refreshCatalogue(true).catch(()=>{});},5000);
-  setInterval(()=>{if(signedIn)refreshState();},1250);
+  setInterval(()=>{if(signedIn)refreshState();else if(ownerRecovering&&!document.hidden)connectStudio();},1250);
   setInterval(()=>{if(signedIn)heartbeat();},1250);
   const testOptions = new URLSearchParams(location.search);
   const testOnscreenFps = testOptions.get('onscreenFps');
   const testPreviewPipeline = testOptions.get('previewPipeline')==='1';
   function pollOnscreen(){
-    if(signedIn)capture();
+    if(signedIn&&!ownerRecovering)capture();
     const gpuPreview=captureFrame?.gpuPreview&&captureMatches(captureFrame,expectedFrame());
     setTimeout(pollOnscreen,onscreenCaptureInterval(testOnscreenFps,gpuPreview));
   }
