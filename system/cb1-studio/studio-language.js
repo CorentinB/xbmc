@@ -233,3 +233,5 @@ for(const [locale, title, action] of [
 ]){
   Object.assign(studioTranslations[locale],{'Compare references':title,'Change comparison references':action});
 }
+
+studioNativeEnglish["41271"] = "Choose the colour gamut for SDR output. Auto follows the source gamut, including during conversion to SDR. If BT.2020 is unavailable, the output uses BT.709.";

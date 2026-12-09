@@ -340,32 +340,28 @@ std::string PlaybackOutputName(const VideoProcessingInfo& video)
   return strings.Get(40877);
 }
 
-std::optional<CB1::Processing::LutPrimaries> ProfileMenuPrimaries(CurveCircuit circuit,
-    const DVBRIDGE::OutputPreferences& preferences)
-{
-  const auto route = CB1::ToneCurves::Describe(circuit)->route;
-  const bool hdr = route == CB1::ToneCurves::Route::HdrToHdr10 ||
-      route == CB1::ToneCurves::Route::SdrToHdr10;
-  return CB1::ToneCurves::ProcessingPrimaries(
-      circuit == CurveCircuit::DvToHdr10Calibrated ? static_cast<dvbridge_gamut>(preferences.expertGamut) :
-          hdr || preferences.sdrBT2020 ? DVBRIDGE_GAMUT_BT2020 : DVBRIDGE_GAMUT_BT709, hdr, circuit);
-}
-
 CB1::Processing::ProfileTarget ReadCurveTarget(CurveCircuit circuit,
-    const DVBRIDGE::OutputPreferences& preferences, bool currentLldv = false)
+    const DVBRIDGE::OutputPreferences& preferences, bool current = false)
 {
   using namespace CB1::ToneCurves;
   if (circuit == CurveCircuit::DvToLldv)
-    return ReadLldvProfileTarget(preferences,currentLldv);
+    return ReadLldvProfileTarget(preferences,current);
   const auto route = Describe(circuit)->route;
   const bool sdr = route == Route::HdrToSdr || route == Route::SdrToSdr;
   const bool expert = circuit == CurveCircuit::DvToHdr10Calibrated;
   const float black = expert ? preferences.expertBlack :
       (sdr && circuit != CurveCircuit::SdrDefault && preferences.sdrPreset == 2 ? preferences.sdrBlack : 0);
-  const int gamut = expert ? preferences.expertGamut :
-      !sdr || preferences.sdrBT2020 ? DVBRIDGE_GAMUT_BT2020 : DVBRIDGE_GAMUT_BT709;
+  auto gamut = expert ? static_cast<dvbridge_gamut>(preferences.expertGamut) :
+      sdr ? preferences.SDRGamut() : DVBRIDGE_GAMUT_BT2020;
+  if (sdr && current)
+  {
+    const auto video = CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo();
+    if (video.outputType == VideoOutputType::SDR && CircuitPresented(circuit, video) &&
+        (video.output.gamut == DVBRIDGE_GAMUT_BT709 || video.output.gamut == DVBRIDGE_GAMUT_BT2020))
+      gamut = static_cast<dvbridge_gamut>(video.output.gamut);
+  }
   return {static_cast<float>(CurveTarget(circuit, preferences)),black,gamut,
-      ProfileMenuPrimaries(circuit,preferences),{},{}};
+      ProcessingPrimaries(gamut,!sdr,circuit),{},{}};
 }
 
 bool FitsMenuProfile(CurveCircuit circuit, const CB1::ToneCurves::Curve& profile,

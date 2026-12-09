@@ -10,6 +10,7 @@
 #include "DVMetadataBuffer.h"
 #include "DVOutputTransport.h"
 #include "utils/DVBridgeEdid.h"
+#include "utils/SDROutputGamut.h"
 #include <array>
 #include <atomic>
 #include <bit>
@@ -77,7 +78,7 @@ struct OutputPreferences
   SDRSourceMode sdrSource{SDRSourceMode::Native};
   double curveHdrPeak{1000};
   int sdrPreset{0};
-  bool sdrBT2020{};
+  KODI::UTILS::SDROutputGamut sdrGamut{KODI::UTILS::SDROutputGamut::Auto};
   double sdrPeak{100}, sdrGamma{2.4}, sdrBlack{0};
   int method{0}, panel{0}, gamut{0};
   double peak{0};
@@ -135,7 +136,7 @@ struct OutputPreferences
         hdr10Source == other.hdr10Source &&
         hdr10PlusSource == other.hdr10PlusSource && hlgSource == other.hlgSource &&
         processingTweaks == other.processingTweaks && curveHdrPeak == other.curveHdrPeak && curveChoices == other.curveChoices &&
-        sdrSource == other.sdrSource && sdrPreset == other.sdrPreset && sdrBT2020 == other.sdrBT2020 &&
+        sdrSource == other.sdrSource && sdrPreset == other.sdrPreset && sdrGamut == other.sdrGamut &&
         std::bit_cast<uint64_t>(sdrPeak) == std::bit_cast<uint64_t>(other.sdrPeak) &&
         std::bit_cast<uint64_t>(sdrGamma) == std::bit_cast<uint64_t>(other.sdrGamma) &&
         std::bit_cast<uint64_t>(sdrBlack) == std::bit_cast<uint64_t>(other.sdrBlack) && method == other.method &&
@@ -178,12 +179,18 @@ struct OutputPreferences
     return {static_cast<cb1_cmv40_mode>(cmv40Mode), static_cast<unsigned>(cmv40Trigger),
         static_cast<unsigned>(cmv40Headroom), peak};
   }
-  dvbridge_policy Policy() const
+  dvbridge_gamut SDRGamut(bool sourceBT2020 = false) const
+  {
+    return KODI::UTILS::WantsSDRBT2020(sdrGamut, sourceBT2020) ?
+        DVBRIDGE_GAMUT_BT2020 : DVBRIDGE_GAMUT_BT709;
+  }
+
+  dvbridge_policy Policy(bool sourceBT2020 = false) const
   {
     dvbridge_policy result{};
     result.revision = revision;
     result.sdr={static_cast<dvbridge_sdr_preset>(sdrPreset),sdrPeak,sdrGamma,sdrBlack,
-        sdrBT2020 ? DVBRIDGE_GAMUT_BT2020 : DVBRIDGE_GAMUT_BT709};
+        SDRGamut(sourceBT2020)};
     switch (output)
     {
       case OutputMode::PlayerLed: result.mode = DVBRIDGE_MODE_PLAYER_LED; break;
@@ -226,9 +233,9 @@ struct OutputPreferences
   {
     return HDR10PolicyFor(HDR10Mode(hdr10Plus));
   }
-  dvbridge_policy HDR10PolicyFor(HDR10SourceMode source) const
+  dvbridge_policy HDR10PolicyFor(HDR10SourceMode source, bool sourceBT2020 = false) const
   {
-    auto result = Policy();
+    auto result = Policy(sourceBT2020);
     result.master_ipt=false;
     result.expert_black_nits=0;
     result.mode = source == HDR10SourceMode::ReferenceDV ||
@@ -958,7 +965,8 @@ inline OutputPreferences ReadOutputTuning()
   {
     next.curveHdrPeak=settings->GetNumber("dvbridge.curvehdrpeak");
     next.sdrPreset=settings->GetInt("dvbridge.sdrpreset");
-    next.sdrBT2020=settings->GetInt("dvbridge.sdrgamutvalue")==1;
+    next.sdrGamut = static_cast<KODI::UTILS::SDROutputGamut>(
+        settings->GetInt("dvbridge.sdrgamutvalue"));
     next.sdrPeak=settings->GetNumber("dvbridge.sdrpeak");
     next.sdrGamma=settings->GetNumber("dvbridge.sdrgamma");
     next.sdrBlack=settings->GetNumber("dvbridge.sdrblack");

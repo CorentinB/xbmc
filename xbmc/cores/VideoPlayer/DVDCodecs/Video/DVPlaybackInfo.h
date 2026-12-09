@@ -18,6 +18,7 @@ struct ModeAdmission { bool usable{}; OutputReason reason{OutputReason::None}; }
 struct OutputCapabilities
 {
   bool sourceKnown{}, isDV{}, processingKnown{}, nativeDV{}, hdr10{};
+  bool sourceBT2020{};
   bool stereoSource{};
   uint64_t generation{};
   std::array<ModeAdmission, 10> processing{};

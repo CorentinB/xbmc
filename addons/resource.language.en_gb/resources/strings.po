@@ -27140,7 +27140,7 @@ msgid "SDR output gamut"
 msgstr ""
 
 msgctxt "#41271"
-msgid "Choose the colour gamut for SDR video playback. Auto preserves supported native SDR and uses BT.709 for SDR conversion."
+msgid "Choose the colour gamut for SDR output. Auto follows the source gamut, including during conversion to SDR. If BT.2020 is unavailable, the output uses BT.709."
 msgstr ""
 
 msgctxt "#41272"

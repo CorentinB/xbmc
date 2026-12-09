@@ -2338,6 +2338,7 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLContext::GetDVOutputCapabilities(
   }
   if (!picture) return caps;
   caps.sourceKnown = true;
+  caps.sourceBT2020 = picture->color_primaries == AVCOL_PRI_BT2020;
   caps.hdr10AIMemoryLimited = picture->hdr10AIMemoryLimited;
   caps.stereoSource = !picture->stereoMode.empty();
   caps.isSDR = DVBRIDGE::IsSDRExpansionSource(*picture);

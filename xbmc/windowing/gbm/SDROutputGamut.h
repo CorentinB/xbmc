@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "utils/SDROutputGamut.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <optional>
@@ -15,18 +17,9 @@
 
 namespace KODI::WINDOWING::GBM
 {
-enum class SDROutputGamut
-{
-  Auto = 0,
-  BT2020 = 1,
-  BT709 = 2,
-};
+using KODI::UTILS::SDROutputGamut;
+using KODI::UTILS::WantsSDRBT2020;
 
-constexpr bool WantsSDRBT2020(SDROutputGamut preference, bool nativeBT2020)
-{
-  return preference == SDROutputGamut::BT2020 ||
-         (preference == SDROutputGamut::Auto && nativeBT2020);
-}
 inline constexpr const char* SDR_BT2020_DEEP_COLOR = "CB1_SDR_BT2020_DEEP_COLOR";
 inline constexpr uint64_t SDR_HDMI_RGB8 = 2;
 inline constexpr uint64_t SDR_HDMI_RGB10 = 3;

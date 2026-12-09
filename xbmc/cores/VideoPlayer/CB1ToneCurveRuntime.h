@@ -136,7 +136,7 @@ inline CB1::Processing::Config BaseCurveConfig(bool sourceHdr, bool targetHdr,
   config.sdr_white_nits = std::min(203.0f, config.target_nits);
   config.sdr_gamma = prefs.sdrPreset == 1 ? 2.2 : prefs.sdrPreset == 2 ? prefs.sdrGamma : 2.4;
   config.black_nits = !targetHdr && prefs.sdrPreset == 2 ? prefs.sdrBlack : 0;
-  config.gamut = targetHdr || prefs.sdrBT2020 ? DVBRIDGE_GAMUT_BT2020 : DVBRIDGE_GAMUT_BT709;
+  config.gamut = targetHdr ? DVBRIDGE_GAMUT_BT2020 : prefs.SDRGamut();
   return config;
 }
 

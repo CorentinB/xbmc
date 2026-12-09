@@ -117,7 +117,7 @@ inline OutputSelection SelectOutput(const OutputPreferences& preferences,
       return {OutputRoute::Vanilla,{},OutputReason::SourceIneligible};
     if (source == HDR10SourceMode::HDR10PlusDV && !caps.isHDR10Plus)
       return {OutputRoute::Vanilla,{},OutputReason::SourceIneligible};
-    auto policy = preferences.HDR10PolicyFor(source);
+    auto policy = preferences.HDR10PolicyFor(source, caps.sourceBT2020);
     if (policy.mode == DVBRIDGE_MODE_DISABLED)
       return {OutputRoute::Vanilla,{},OutputReason::SourceIneligible};
     if (policy.mode == DVBRIDGE_MODE_SDR)
@@ -139,7 +139,7 @@ inline OutputSelection SelectOutput(const OutputPreferences& preferences,
   }
   if (!caps.sourceKnown || !caps.isDV || preferences.output == OutputMode::Disabled)
     return result;
-  auto policy = preferences.Policy();
+  auto policy = preferences.Policy(caps.sourceBT2020);
   result.policy=policy;
   if (preferences.hdr10TransportFallback)
   {
