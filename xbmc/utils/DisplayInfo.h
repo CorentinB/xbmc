@@ -73,6 +73,8 @@ public:
   int HDR10PlusVersion() const { return m_hdr10plusVersion; }
   bool SupportsStandardDolbyVision() const { return m_dvCaps.status == DV_EDID_STANDARD; }
   bool SupportsRGBQuantizationSelection() const { return m_rgbQuantizationSelectable; }
+  bool SupportsYCbCr444() const { return m_ycbcr444; }
+  bool SupportsHDMI10Bit(bool ycbcr) const { return ycbcr ? m_ycbcr44410Bit : m_rgb10Bit; }
   bool SupportsYCbCr422() const { return m_ycbcr422; }
   bool HDMIWithoutRGBDeepColor() const { return m_hdmiVendorBlock && !m_rgbDeepColor; }
   const dvbridge_sink_caps& GetDolbyVisionCaps() const { return m_dvCaps; }
@@ -102,9 +104,12 @@ private:
   bool m_dolbyVision = false;
   int m_hdr10plusVersion = -1;
   bool m_rgbQuantizationSelectable = false;
+  bool m_ycbcr444 = false;
   bool m_ycbcr422 = false;
   bool m_hdmiVendorBlock = false;
   bool m_rgbDeepColor = false;
+  bool m_rgb10Bit = false;
+  bool m_ycbcr44410Bit = false;
   dvbridge_sink_caps m_dvCaps{};
 };
 

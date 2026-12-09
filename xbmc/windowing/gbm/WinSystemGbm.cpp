@@ -589,19 +589,86 @@ bool CWinSystemGbm::SupportsSDRHDMIDepth(unsigned depth) const
 }
 #endif
 
-unsigned CWinSystemGbm::SDRHDMIOutputDepth() const
+#ifdef HAVE_DVBRIDGE
+int CWinSystemGbm::GetSDRHDMIFormatUnavailableReason(unsigned format, unsigned depth) const
+{
+  if (format > 2 || (depth && depth != 8 && depth != 10))
+    return 43870;
+  const auto selection = SDRHDMIFormatForSettings(format, depth);
+  if (!selection)
+    return 0;
+
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!connector || !connector->IsConnected() || connector->GetType() != "HDMI-A" || !m_info)
+    return 43871;
+
+  const bool ycbcr = SDRHDMIYcbcr(selection);
+  const auto amdGuard = connector->GetRangePropertyLimits(SDR_BT2020_DEEP_COLOR);
+  const auto amdMode = SDRHDMIAMDGuard(selection);
+  const bool amd = SDRBT2020DeepColorSupported() && amdGuard && amdGuard->second >= amdMode &&
+      !connector->IsPropertyImmutable(MAX_BPC).value_or(true) &&
+      !connector->IsPropertyImmutable(COLOR_FORMAT).value_or(true) &&
+      connector->GetPropertyEnumValue(COLOR_FORMAT, SDRHDMIColorFormatName(selection)) &&
+      (ycbcr || !depth || SupportsSDRHDMIDepth(depth));
+  if ((!amd && !NativeSDRHDMIFormatGuard(selection)) ||
+      !std::dynamic_pointer_cast<CDRMAtomic>(m_DRM) ||
+      connector->IsPropertyImmutable("Colorspace").value_or(true) ||
+      !connector->GetPropertyEnumValue("Colorspace", ycbcr ? "BT709_YCC" : "Default"))
+    return 43870;
+  if ((ycbcr && !m_info->SupportsYCbCr444()) || (depth == 10 && !m_info->SupportsHDMI10Bit(ycbcr)))
+    return 43871;
+  if (depth)
+  {
+    const auto limits = connector->GetRangePropertyLimits(MAX_BPC);
+    if (!limits || depth < limits->first || depth > limits->second ||
+        connector->IsPropertyImmutable(MAX_BPC).value_or(true))
+      return 43870;
+  }
+
+  const auto [generation, mode] = SDRBT2020OutputKey();
+  return m_sdrHDMIRejected == std::tuple{generation, mode, selection} ? 43872 : 0;
+}
+#endif
+
+uint64_t CWinSystemGbm::NativeSDRHDMIFormatGuard(unsigned format) const
+{
+  const auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  const auto guard = SDRHDMINativeGuard(format);
+  if (!guard || !connector ||
+      connector->IsPropertyImmutable(SDR_HDMI_FORMAT).value_or(true))
+    return 0;
+  const auto limits = connector->GetRangePropertyLimits(SDR_HDMI_FORMAT);
+  return limits && limits->first <= guard && limits->second >= guard ? guard : 0;
+}
+
+unsigned CWinSystemGbm::SDRHDMIOutputFormat(bool wide) const
 {
 #ifdef HAVE_DVBRIDGE
   const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const unsigned format = settings->GetInt("dvbridge.sdrhdmiformat");
   const unsigned depth = settings->GetInt("dvbridge.sdrhdmidepth");
-  if (depth && SupportsSDRHDMIDepth(depth))
+  const auto selection = SDRHDMIFormatForSettings(format, depth);
+  if (selection && !GetSDRHDMIFormatUnavailableReason(format, depth))
   {
-    const auto [generation, mode] = SDRBT2020OutputKey();
-    if (m_sdrHDMIRejected != std::tuple{generation, mode, depth})
-      return depth;
+    if (!wide)
+      return selection;
+    // Keep BT.2020 when the sink only advertises it in another transport.
+    const bool ycbcr = SDRHDMIYcbcr(selection);
+    const auto target = ycbcr ? KODI::UTILS::Colorimetry::BT2020_YCC :
+                                KODI::UTILS::Colorimetry::BT2020_RGB;
+    if (m_info->SupportsColorimetry(target) && m_DRM->GetConnector()->GetPropertyEnumValue(
+        "Colorspace", ycbcr ? "BT2020_YCC" : "BT2020_RGB"))
+      return selection;
   }
+#else
+  static_cast<void>(wide);
 #endif
   return 0;
+}
+
+unsigned CWinSystemGbm::SDRHDMIOutputDepth() const
+{
+  return SDRHDMIExactDepth(SDRHDMIOutputFormat());
 }
 
 int CWinSystemGbm::SDRScanoutDepth(bool wide) const
@@ -609,17 +676,18 @@ int CWinSystemGbm::SDRScanoutDepth(bool wide) const
   return (wide && SDRBT2020DeepColorSupported()) || SDRHDMIOutputDepth() == 10 ? 10 : 8;
 }
 
-bool CWinSystemGbm::RejectSDRHDMIDepth(unsigned depth)
+bool CWinSystemGbm::RejectSDRHDMIFormat(unsigned format)
 {
 #ifdef HAVE_DVBRIDGE
-  if (!depth)
+  if (!format)
     return false;
   const auto [generation, mode] = SDRBT2020OutputKey();
-  m_sdrHDMIRejected = std::tuple{generation, mode, depth};
-  CLog::Log(LOGWARNING, "CB1 SDR: RGB {}-bit HDMI output refused; retrying Auto", depth);
+  m_sdrHDMIRejected = std::tuple{generation, mode, format};
+  CLog::Log(LOGWARNING, "CB1 SDR: {} HDMI output refused (requested depth {}); retrying Auto",
+            SDRHDMIColorFormatName(format), SDRHDMIExactDepth(format));
   return true;
 #else
-  static_cast<void>(depth);
+  static_cast<void>(format);
   return false;
 #endif
 }
@@ -960,7 +1028,7 @@ void CWinSystemGbm::ApplyMaxBpc()
   uint64_t value = 0;
   const int setting = m_maxBpc;
   // Native wide SDR owns the temporary ceiling until a successor is presented.
-  if ((SDRBT2020DeepColorSupported() && m_nativeSDRSubmitted) || m_nativeSDRDepthSubmitted)
+  if ((SDRBT2020DeepColorSupported() && m_nativeSDRSubmitted) || m_nativeSDRFormatSubmitted)
     return;
   const auto limits = connector->GetRangePropertyLimits(MAX_BPC);
   if (!m_maxBpcFallback && setting > 0 && setting < static_cast<int>(MAX_BPC_VALUES.size()))
@@ -1424,7 +1492,8 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
   {
     if (atomic) atomic->DiscardPendingColorRequest();
     m_queuedColorspace.reset();
-    if (!RejectSDRHDMIDepth(m_nativeSDRDepth) && m_nativeSDRActive)
+    m_nativeSDRRetryAuto = RejectSDRHDMIFormat(m_nativeSDRFormat);
+    if (!m_nativeSDRRetryAuto && m_nativeSDRActive)
       m_nativeSDRRejected = true;
     if (auto gui = CServiceBroker::GetGUI()) gui->GetWindowManager().MarkDirty();
     return false;
@@ -1471,15 +1540,17 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
     if (atomic->LastPageAccepted())
     {
       m_nativeSDRSubmitted = m_nativeSDRActive;
-      m_nativeSDRDepthSubmitted = m_nativeSDRDepth;
-      if (!m_nativeSDRDepthSubmitted)
+      m_nativeSDRFormatSubmitted = m_nativeSDRFormat;
+      m_nativeSDRRetryAuto = false;
+      if (!m_nativeSDRFormatSubmitted)
         m_nativeSDRColorFormatBefore.reset();
     }
     else if (wideTransition)
     {
       // Retain the previous framebuffer and render the next frame into BT.709.
       m_queuedColorspace.reset();
-      if (!RejectSDRHDMIDepth(m_nativeSDRDepth))
+      m_nativeSDRRetryAuto = RejectSDRHDMIFormat(m_nativeSDRFormat);
+      if (!m_nativeSDRRetryAuto)
         m_nativeSDRRejected = true;
       if (auto gui = CServiceBroker::GetGUI()) gui->GetWindowManager().MarkDirty();
     }
@@ -1518,6 +1589,9 @@ bool CWinSystemGbm::OrdinaryShaderLimitedColor()
 
 bool CWinSystemGbm::UseLimitedColor()
 {
+  // The HDMI converter applies limited range for an explicit native YCbCr mode.
+  if (m_nativeSDRVideo && ConnectorPreferencesAllowed() && SDRHDMIYcbcr(SDRHDMIOutputFormat(m_nativeSDRSource)))
+    return false;
   // CB1 consumes the user's range in its own renderer and owns the wire conversion.
   if (!ConnectorPreferencesAllowed())
   {
@@ -1701,7 +1775,8 @@ void CWinSystemGbm::SetColorimetryForOutput(const VideoPicture* videoPicture, bo
   ApplyColorspace(yuv);
 }
 
-std::optional<uint64_t> CWinSystemGbm::NativeSDRBT2020Colorspace() const
+std::optional<uint64_t> CWinSystemGbm::NativeSDRBT2020Colorspace(
+    std::optional<bool> yuvOverride) const
 {
   const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
   auto* connector = drm ? drm->GetConnector() : nullptr;
@@ -1712,8 +1787,10 @@ std::optional<uint64_t> CWinSystemGbm::NativeSDRBT2020Colorspace() const
   if (!SDRBT2020MaxBpc())
     return {};
 
-  const auto target = !SDRHDMIOutputDepth() && IsYuvRequested() ? KODI::UTILS::Colorimetry::BT2020_YCC :
-                                        KODI::UTILS::Colorimetry::BT2020_RGB;
+  const auto format = SDRHDMIOutputFormat(true);
+  const bool yuv = yuvOverride.value_or(SDRHDMIYcbcr(format) || (!format && IsYuvRequested()));
+  const auto target = yuv ? KODI::UTILS::Colorimetry::BT2020_YCC :
+                           KODI::UTILS::Colorimetry::BT2020_RGB;
   if (!m_info->SupportsColorimetry(target))
     return {};
   return connector->GetPropertyEnumValue("Colorspace", ColorimetryMap.at(target));
@@ -1769,10 +1846,11 @@ bool CWinSystemGbm::BeginFrameGuiComposite(bool guiWillRender)
 bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
 {
   wideTransition = false;
-  m_nativeSDRDepth = m_nativeSDRDepthSubmitted;
+  m_nativeSDRFormat = m_nativeSDRFormatSubmitted;
   if (rendered)
-    m_nativeSDRDepth = m_nativeSDRVideo && ConnectorPreferencesAllowed() ? SDRHDMIOutputDepth() : 0;
-  if (!m_nativeSDRDepth && !m_nativeSDRDepthSubmitted && !m_nativeSDRSubmitted &&
+    m_nativeSDRFormat = m_nativeSDRVideo && ConnectorPreferencesAllowed() ?
+        SDRHDMIOutputFormat(m_nativeSDRSource) : 0;
+  if (!m_nativeSDRRetryAuto && !m_nativeSDRFormat && !m_nativeSDRFormatSubmitted && !m_nativeSDRSubmitted &&
       (!rendered || (!m_nativeSDRActive && !m_nativeSDRRejected)))
     return true;
 
@@ -1782,27 +1860,53 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
   if (!connector || !connector->SupportsProperty("Colorspace"))
   {
     m_nativeSDRSubmitted = false;
-    return !wide && !m_nativeSDRDepth;
+    return !wide && !m_nativeSDRFormat;
   }
 
-  bool formatChanged = false;
-  if (m_nativeSDRDepth || m_nativeSDRColorFormatBefore)
+  const unsigned formatPreference = m_nativeSDRFormat;
+  const bool ycbcr = SDRHDMIYcbcr(formatPreference);
+  const uint64_t nativeGuard = NativeSDRHDMIFormatGuard(formatPreference);
+  const uint64_t currentNativeGuard = connector->GetPropertyValue(SDR_HDMI_FORMAT).value_or(0);
+  std::optional<bool> formatYuv = formatPreference ? std::optional{ycbcr} : std::nullopt;
+  bool formatChanged = nativeGuard != currentNativeGuard;
+  if (formatChanged && !drm->AddProperty(connector, SDR_HDMI_FORMAT, nativeGuard))
+    return false;
+  if ((m_nativeSDRFormat && !nativeGuard) || m_nativeSDRColorFormatBefore)
   {
     const auto current = connector->GetPropertyValue(COLOR_FORMAT);
     if (!m_nativeSDRColorFormatBefore)
       m_nativeSDRColorFormatBefore = current;
-    const auto format = m_nativeSDRDepth ? connector->GetPropertyEnumValue(COLOR_FORMAT, "RGB")
-                                         : m_nativeSDRColorFormatBefore;
+    const auto format = m_nativeSDRFormat && !nativeGuard ?
+        connector->GetPropertyEnumValue(COLOR_FORMAT,
+            SDRHDMIColorFormatName(formatPreference)) :
+        m_nativeSDRColorFormatBefore;
     if (!format || !drm->AddProperty(connector, COLOR_FORMAT, *format))
       return false;
-    formatChanged = current != format;
+    formatChanged |= current != format;
+    formatYuv = IsYuvFormat(*connector, format);
     m_formatRequest.queued = false;
+  }
+
+  const unsigned depth = SDRHDMIExactDepth(formatPreference);
+  const bool nativeDepthChanged = connector->SupportsProperty(MAX_BPC) &&
+      (nativeGuard || currentNativeGuard) &&
+      (depth || SDRHDMIExactDepth(m_nativeSDRFormatSubmitted));
+  if (nativeDepthChanged)
+  {
+    const uint64_t ceiling = depth ? depth : GetEffectiveMaxBpc(m_defaultMaxBpc);
+    if (connector->GetPropertyValue(MAX_BPC) != ceiling)
+    {
+      if (!ceiling || !drm->AddProperty(connector, MAX_BPC, ceiling))
+        return false;
+      formatChanged = true;
+    }
+    m_bpcRequest.queued = false;
   }
 
   const auto committed = connector->GetPropertyValue("Colorspace");
   if (wide)
   {
-    const auto target = NativeSDRBT2020Colorspace();
+    const auto target = NativeSDRBT2020Colorspace(formatYuv);
     if (!target || !drm->AddProperty(connector, "Colorspace", *target))
     {
       m_queuedColorspace.reset();
@@ -1815,10 +1919,10 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
   {
     // An earlier wide request may have replaced the ordinary BT.709 request
     // before it was accepted, even when no wide frame was ever submitted.
-    if (!m_nativeSDRSubmitted && !m_nativeSDRDepth && !m_nativeSDRDepthSubmitted &&
+    if (!m_nativeSDRRetryAuto && !m_nativeSDRSubmitted && !m_nativeSDRFormat && !m_nativeSDRFormatSubmitted &&
         m_queuedColorspace && m_queuedColorspace == committed)
       return true;
-    ApplyColorspace(m_nativeSDRDepth ? std::optional{false} : std::nullopt);
+    ApplyColorspace(formatYuv);
     if (!m_queuedColorspace)
       return false;
   }
@@ -1827,9 +1931,9 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
   bool depthChanged = false;
   if (SDRBT2020DeepColorSupported())
   {
-    const auto maximum = m_nativeSDRDepth ? std::optional<uint64_t>{m_nativeSDRDepth} :
+    const auto maximum = depth ? std::optional<uint64_t>{depth} :
         wide ? SDRBT2020MaxBpc() : std::optional{GetEffectiveMaxBpc(m_defaultMaxBpc)};
-    const uint64_t mode = m_nativeSDRDepth ? SDRHDMIGuard(m_nativeSDRDepth) : wide ? 1 : 0;
+    const uint64_t mode = formatPreference ? SDRHDMIAMDGuard(formatPreference) : wide ? 1 : 0;
     const auto current = connector->GetPropertyValue(MAX_BPC);
     const auto guard = connector->GetPropertyValue(SDR_BT2020_DEEP_COLOR);
     if (!maximum || !current || !guard)
@@ -1846,7 +1950,7 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
     m_bpcRequest.queued = false;
   }
   const bool changed = tagChanged || depthChanged || formatChanged;
-  wideTransition = (wide || m_nativeSDRDepth) && (changed || !drm->IsSelectedModeCommitted());
+  wideTransition = (wide || m_nativeSDRFormat) && (changed || !drm->IsSelectedModeCommitted());
   // Never attach a framebuffer in the new gamut to the old atomic request.
   if (changed || wideTransition)
     drm->SetColorRangeTransition();
@@ -2375,8 +2479,9 @@ std::optional<uint64_t> CWinSystemGbm::ConvertedSDRBT2020Yuv422() const
 CWinSystemGbm::SDRBT2020Support CWinSystemGbm::GetSDRBT2020Support(bool nativeFormat) const
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
-  const bool yuv = !SDRHDMIOutputDepth() &&
-      (nativeFormat ? IsYuvRequested() : ConvertedSDRBT2020Yuv422().has_value());
+  const auto format = SDRHDMIOutputFormat(true);
+  const bool yuv = SDRHDMIYcbcr(format) || (!format &&
+      (nativeFormat ? IsYuvRequested() : ConvertedSDRBT2020Yuv422().has_value()));
   const auto target = yuv ? KODI::UTILS::Colorimetry::BT2020_YCC :
                             KODI::UTILS::Colorimetry::BT2020_RGB;
   if (!connector || !connector->IsConnected() || !connector->GetType().starts_with("HDMI") ||

@@ -23,6 +23,41 @@ using KODI::UTILS::WantsSDRBT2020;
 inline constexpr const char* SDR_BT2020_DEEP_COLOR = "CB1_SDR_BT2020_DEEP_COLOR";
 inline constexpr uint64_t SDR_HDMI_RGB8 = 2;
 inline constexpr uint64_t SDR_HDMI_RGB10 = 3;
+inline constexpr const char* SDR_HDMI_FORMAT = "CB1_SDR_HDMI_FORMAT";
+constexpr unsigned SDRHDMIFormatForSettings(unsigned format, unsigned depth)
+{
+  if (format == 2)
+    return depth == 8 ? 2 : depth == 10 ? 3 : 1;
+  return depth ? depth : format == 1 ? 4 : 0;
+}
+
+constexpr unsigned SDRHDMIExactDepth(unsigned mode)
+{
+  return mode == 8 || mode == 2 ? 8 : mode == 10 || mode == 3 ? 10 : 0;
+}
+
+constexpr bool SDRHDMIYcbcr(unsigned mode)
+{
+  return mode >= 1 && mode <= 3;
+}
+
+constexpr const char* SDRHDMIColorFormatName(unsigned mode)
+{
+  return SDRHDMIYcbcr(mode) ? "YUV 4:4:4" : "RGB";
+}
+
+constexpr uint64_t SDRHDMINativeGuard(unsigned mode)
+{
+  return mode == 8 ? 5 : mode == 10 ? 6 : mode;
+}
+
+constexpr uint64_t SDRHDMIAMDGuard(unsigned mode)
+{
+  if (SDRHDMIYcbcr(mode))
+    return mode + 3;
+  return mode == 4 ? 7 : mode == 8 ? SDR_HDMI_RGB8 : mode == 10 ? SDR_HDMI_RGB10 : 0;
+}
+
 
 constexpr uint64_t SDRHDMIGuard(unsigned depth)
 {

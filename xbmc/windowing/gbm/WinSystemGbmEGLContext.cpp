@@ -427,7 +427,7 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
     else if (nativePromotion && !m_nativeSDRDeepSurfaceBlocked)
     {
       m_nativeSDRDeepSurfaceBlocked = true;
-      RejectSDRHDMIDepth(SDRHDMIOutputDepth());
+      RejectSDRHDMIFormat(SDRHDMIOutputFormat(WantsNativeSDRBT2020(videoPicture)));
       return SetVideoOutput(videoPicture);
     }
     else if (HasFloatOutput() && !m_floatOutputBlocked)
@@ -457,7 +457,7 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
   if (!chosen && nativePromotion)
   {
     m_nativeSDRDeepSurfaceBlocked = true;
-    RejectSDRHDMIDepth(SDRHDMIOutputDepth());
+    RejectSDRHDMIFormat(SDRHDMIOutputFormat(WantsNativeSDRBT2020(videoPicture)));
     bitDepth = videoPicture->colorBits;
     chosen = ChooseEGLConfig(m_renderableType, bitDepth);
   }

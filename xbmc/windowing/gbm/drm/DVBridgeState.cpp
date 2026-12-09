@@ -103,6 +103,7 @@ bool CDVBridgeState::CaptureTransport(CDRMAtomic& drm, uint64_t ownVsif, bool le
       {connector,"DVBRIDGE_DV_STANDARD_LAB",1,!playerLed,false},
       {connector,"DVBRIDGE_HDR10_DEEP_COLOR",0,false,false},
       {connector,SDR_BT2020_DEEP_COLOR,0,false,false},
+      {connector,SDR_HDMI_FORMAT,0,false,false},
       {connector,"HDR_OUTPUT_METADATA",0,false,true},
       {connector,"max bpc",8,true,false},
       {connector,"Broadcast RGB",0,true,false,"Full"},
@@ -136,6 +137,7 @@ bool CDVBridgeState::CaptureTransport(CDRMAtomic& drm, uint64_t ownVsif, bool le
       {connector,"HDR_OUTPUT_METADATA",0,true,true},
       {connector,"DVBRIDGE_HDR10_DEEP_COLOR",0,false,false},
       {connector,SDR_BT2020_DEEP_COLOR,0,false,false},
+      {connector,SDR_HDMI_FORMAT,0,false,false},
       {connector,"max bpc",8,true,false},
       // R620 exposes explicit link overrides on the same connector.
       {connector,"NV_CONNECTOR_COLOR_FORMAT",0,false,false,"RGB"},
@@ -210,9 +212,11 @@ bool CDVBridgeState::CaptureColorPreferences(CDRMAtomic& drm,
       !Read(drm,changes,connector,"max bpc",
             defaultMaxBpc.value_or(connector->GetPropertyValue("max bpc").value_or(0)),
             false,false,nullptr) ||
-      !Read(drm,changes,connector,SDR_BT2020_DEEP_COLOR,0,false,false,nullptr))
+      !Read(drm,changes,connector,SDR_BT2020_DEEP_COLOR,0,false,false,nullptr) ||
+      !Read(drm,changes,connector,SDR_HDMI_FORMAT,0,false,false,nullptr))
     return false;
-  if (connector->GetPropertyValue(SDR_BT2020_DEEP_COLOR).value_or(0) && defaultMaxBpc)
+  if (defaultMaxBpc && (connector->GetPropertyValue(SDR_BT2020_DEEP_COLOR).value_or(0) ||
+                        connector->GetPropertyValue(SDR_HDMI_FORMAT).value_or(0)))
     for (auto& change : changes)
       if (change.name == "max bpc")
         change.before = *defaultMaxBpc;
@@ -233,9 +237,11 @@ bool CDVBridgeState::Stage(CDRMAtomic& drm,
                           std::optional<uint64_t> broadcastRange,
                           std::optional<uint64_t> colorFormat,
                           std::optional<uint64_t> sdrMaxBpc,
-                          uint64_t sdrGuard)
+                          uint64_t sdrGuard,
+                          uint64_t nativeSdrFormat)
 {
-  return StageTransport(drm, restore, 0, broadcastRange, 8, colorFormat, sdrMaxBpc, sdrGuard);
+  return StageTransport(drm, restore, 0, broadcastRange, 8, colorFormat, sdrMaxBpc, sdrGuard,
+                        nativeSdrFormat);
 }
 
 bool CDVBridgeState::StagePlayerLed(CDRMAtomic& drm, uint64_t format, uint64_t bpc)
@@ -249,12 +255,15 @@ bool CDVBridgeState::StageTransport(CDRMAtomic& drm, bool restore, uint64_t play
                                    uint64_t playerLedBpc,
                                    std::optional<uint64_t> colorFormat,
                                    std::optional<uint64_t> sdrMaxBpc,
-                                   uint64_t sdrGuard)
+                                   uint64_t sdrGuard,
+                                   uint64_t nativeSdrFormat)
 {
   if (!Captured() || m_owner != &drm || m_changes.front().object != drm.GetConnector())
     return false;
   if (!restore && sdrMaxBpc &&
-      (!Before("max bpc") || !Before(SDR_BT2020_DEEP_COLOR)))
+      (!Before("max bpc") || (!nativeSdrFormat && !Before(SDR_BT2020_DEEP_COLOR))))
+    return false;
+  if (!restore && nativeSdrFormat && !Before(SDR_HDMI_FORMAT))
     return false;
   bool valid = true;
   for (const auto& change : m_changes)
@@ -277,6 +286,8 @@ bool CDVBridgeState::StageTransport(CDRMAtomic& drm, bool restore, uint64_t play
       else if (change.name == SDR_BT2020_DEEP_COLOR)
         value = sdrGuard;
     }
+    if (change.name == SDR_HDMI_FORMAT)
+      value = restore ? 0 : nativeSdrFormat;
     if (playerLedFormat && change.name == "CB1_LLDV_FORMAT")
       value = playerLedFormat;
     else if (playerLedFormat && change.name == "max bpc")

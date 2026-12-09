@@ -131,6 +131,7 @@ public:
   enum class SDRBT2020Support { Available, Display, Driver };
   SDRBT2020Support GetSDRBT2020Support(bool nativeFormat = false) const;
   bool SupportsSDRHDMIDepth(unsigned depth) const;
+  int GetSDRHDMIFormatUnavailableReason(unsigned format, unsigned depth) const;
   DVBRIDGE::LldvConnectorStatus GetLldvConnectorStatus(bool snapshot = false) const;
   std::string GetStudioConnectorType() const;
   std::string GetStudioDisplayModel(uint32_t connector, uint64_t generation) const;
@@ -202,13 +203,16 @@ protected:
   //! The "max bpc" in effect: the choice, or what the connector has. 0 if unknown
   uint64_t GetEffectiveMaxBpc(std::optional<uint64_t> restored = {}) const;
   bool SDRBT2020DeepColorSupported() const;
+  unsigned SDRHDMIOutputFormat(bool wide = false) const;
   unsigned SDRHDMIOutputDepth() const;
+  uint64_t NativeSDRHDMIFormatGuard(unsigned format) const;
   int SDRScanoutDepth(bool wide) const;
-  bool RejectSDRHDMIDepth(unsigned depth);
+  bool RejectSDRHDMIFormat(unsigned format);
   std::optional<std::tuple<uint64_t, std::string, unsigned>> m_sdrHDMIRejected;
   std::optional<uint64_t> SDRBT2020MaxBpc() const;
   bool WantsNativeSDRBT2020(const VideoPicture* picture) const;
-  std::optional<uint64_t> NativeSDRBT2020Colorspace() const;
+  std::optional<uint64_t> NativeSDRBT2020Colorspace(
+      std::optional<bool> yuvOverride = std::nullopt) const;
   bool RequeueOutputProperties();
   std::optional<uint64_t> m_queuedColorspace, m_queuedHdrMetadata;
   void OnLostDevice();
@@ -335,7 +339,8 @@ private:
 #ifdef HAVE_DVBRIDGE
   std::pair<uint64_t, std::string> m_nativeSDRBT2020OutputKey;
 #endif
-  unsigned m_nativeSDRDepth{}, m_nativeSDRDepthSubmitted{};
+  unsigned m_nativeSDRFormat{}, m_nativeSDRFormatSubmitted{};
+  bool m_nativeSDRRetryAuto = false;
   std::optional<uint64_t> m_nativeSDRColorFormatBefore;
 
   //! Whether the "Colorspace" tag was last set for a YCbCr output
