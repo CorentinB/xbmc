@@ -14,14 +14,14 @@ const none = ['','None'];
 const st2094 = 'st2094-10';
 const fixedCompression = [st2094, 'SMPTE ST 2094-10'];
 const profileBases = [
-  [none,[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases],
+  [[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases,none],
   [['bt2408','BT.2408 Direct Mapping',203],['sdr-soft-expansion','CB1 Soft Expansion',600],
     ['bt2446-a-inverse','BT.2446 A Inverse',1000],['sdr-extended-expansion','CB1 Extended Expansion',1000],
     ['sdr-to-hdr','CB1 Custom Expansion'],[conversionIdentity,'None']],
   [['bt2446-a','BT.2446 A (Adapted)',100,2.4],['sdr-reference','CB1 SDR Reference',100,2.4],
     ['sdr-bright-room','CB1 SDR Bright Room',200,2.2],['hdr-to-sdr','CB1 Custom SDR'],
-    [conversionIdentity,'None'],fixedCompression,...dynamicBases],
-  [none,[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases]
+    fixedCompression,...dynamicBases,[conversionIdentity,'None']],
+  [[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases,none]
 ];
 const defaultConversionBases = {1:'sdr-soft-expansion',2:'sdr-reference'};
 const dynamicFields = [
@@ -1123,7 +1123,7 @@ function startStudio() {
     const nativeClf=sameDestination(draft.route)&&clf;
     $('base-curve-control').hidden=!hasTonal();
     const selectedLabel=t(base?.[1]??'Saved curve');
-    const options=choices.map(([id,label,target])=>{
+    const baseOption=([id,label,target])=>{
       const supported=baseOptions.find(b=>b?.key===id);
       const blocked=toneLocked()||id&&(!supported||supported.enabled===false||blockedOnLive||nativeClf||isDynamicBase(id)&&clf||
         clf&&target!==undefined&&target!==draft.targetNits);
@@ -1132,8 +1132,10 @@ function startStudio() {
         (selected===id)+'"'+(blocked?' disabled title="'+esc(supported?.reason||t('Unavailable'))+'"':'')+'>'+
         filterIcon(baseGlyph(id))+'<span>'+esc(t(label))+'</span>'+
         (id===libplaceboCompression?'<small>'+esc(t('Default'))+'</small>':'')+'</button>';
-    }).join('')+(!legacy&&base?'':'<button type="button" role="option" tabindex="-1" aria-selected="true" disabled>'+
-      filterIcon(baseGlyph(key))+'<span>'+esc(selectedLabel)+'</span></button>');
+    };
+    const savedOption=!legacy&&base?'':'<button type="button" role="option" tabindex="-1" aria-selected="true" disabled>'+
+      filterIcon(baseGlyph(key))+'<span>'+esc(selectedLabel)+'</span></button>';
+    const options=choices.slice(0,-1).map(baseOption).join('')+savedOption+baseOption(choices.at(-1));
     if(baseOptionsMenu.dataset.options!==options){
       baseOptionsMenu.innerHTML=options;baseOptionsMenu.dataset.options=options;
     }
@@ -1261,8 +1263,11 @@ function startStudio() {
     speedRange.value=value;
     syncBaseSteps(speedInput,value);
     renderSpeedExample(value);
-    if(value!==(draft.advanced.adaptationSpeed??1))
-      void changeTone(candidate=>{candidate.advanced.adaptationSpeed=value;});
+    if(value===(draft.advanced.adaptationSpeed??1))return;
+    // The bounded speed changes temporal adaptation, so it needs no curve
+    // validation before becoming the current draft value.
+    draft.advanced.adaptationSpeed=value;
+    markDirty();
   }
   bind('adaptation-speed',e=>setAdaptationSpeed(e.target.valueAsNumber),'change');
   speedRange.addEventListener('input',()=>{
@@ -1959,7 +1964,7 @@ function startStudio() {
   });
   const simulateButton=$('simulate-peak'), simulatePopover=$('simulate-peak-popover');
   const simulatedPeak=$('simulated-peak'), simulatedValue=$('simulated-peak-value');
-  let simulatedProfile, simulatedResult, simulationTimer, simulationPending, simulationBusy=false;
+  let simulatedProfile, simulatedResult, simulationTimer=0, simulationPending, simulationBusy=false;
   const simulatedAverage=$('simulated-average'), simulatedAverageValue=$('simulated-average-value');
   function simulationContext(ref){
     return JSON.stringify([draftVersion,ref.black,ref.white,ref.peak,ref.domain,ref.circuit,ref.source,
@@ -2004,19 +2009,19 @@ function startStudio() {
     const key=context+':'+peak+':'+average;
     const previous=simulatedResult?.profile===draft&&simulatedResult.context===context?simulatedResult:null;
     if(previous?.key===key)return previous;
-    if(!simulationBusy&&(simulationPending?.profile!==draft||simulationPending.key!==key)){
-      clearTimeout(simulationTimer);
-      const profile=draft;
-      simulationPending={profile,key};
-      simulationTimer=setTimeout(()=>{
+    if(!simulationBusy){
+      simulationPending={profile:draft,ref,context,key,peak,average};
+      if(!simulationTimer)simulationTimer=setTimeout(()=>{
+        const request=simulationPending;
+        simulationTimer=0;
         simulationPending=null;
-        sampleSimulation(profile,ref,context,key,peak,average);
-      },120);
+        sampleSimulation(request);
+      },45);
     }
     return previous;
   }
 
-  async function sampleSimulation(profile,ref,context,key,peak,average){
+  async function sampleSimulation({profile,ref,context,key,peak,average}){
     if(page!=='editor'||tab!=='tone'||draft!==profile||!simulatePopover.matches(':popover-open'))return;
     const selectedAverage=draft.advanced?.baseCurve===libplaceboCompression?simulatedAverage.value:0;
     if(simulationContext(currentRef())+':'+simulatedPeak.value+':'+selectedAverage!==key)return;

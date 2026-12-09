@@ -585,11 +585,15 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #editor .tonal-panel #base-mapping-heading {
   grid-area:1/2; margin:0; color:var(--green); font-size:.92rem; line-height:17px; white-space:nowrap;
 }
+#editor .tonal-panel .dynamic-base #base-mapping-heading { color:var(--dynamic-blue); }
 #base-compressor-icon { grid-area:1/1/3/2; display:flex; }
 .base-picker { grid-area:2/2; min-width:0; }
 #base-curve { min-height:23px; padding-block:2px; color:var(--text); }
 #base-curve[aria-expanded=true] { color:var(--green); }
 #base-curve-options { width:min(288px,calc(100vw - 16px)); }
+#base-curve-options :is([data-base=""],[data-base="conversion-identity"]) {
+  margin-block-start:4px; border-block-start:1px solid var(--line); border-radius:0 0 5px 5px;
+}
 .recipe-fields, .compressor-fields { display:flex; align-items:center; gap:9px; min-width:0; }
 .recipe-fields { flex:1; }
 .compressor-fields:has(input[type=range]) { flex:1; }
@@ -653,7 +657,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
   font-weight:650; font-variant-numeric:tabular-nums;
 }
 #adaptation-speed-help input[type=range] {
-  display:block; width:100%; height:24px; margin:5px 0 0;
+  display:block; width:100%; height:24px; margin:5px 0 0; accent-color:var(--dynamic-blue);
 }
 .speed-ends { display:flex; justify-content:space-between; color:var(--muted); font-size:.75rem; }
 #adaptation-speed-example {
@@ -1091,16 +1095,16 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #compare-reference-menu .compare-slot small {grid-column:2}
 
 #video-analyzer {grid-column:1/-1;min-width:0;padding:0 12px}
-.analyzer-heading {display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;min-height:36px}
+.analyzer-heading {display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;min-height:36px;--analyzer-control-height:27px}
 .analyzer-heading h2 {margin:0;font-size:1rem}
 #analyzer-toggle {padding:2px 0;min-height:32px;text-align:left;background:none;border:0;font:inherit;font-weight:700}
-#analyzer-chevron {width:28px;height:25px;min-height:0;margin-inline-start:auto;padding:0;display:grid;place-items:center}
+#analyzer-chevron {width:28px;height:var(--analyzer-control-height);min-height:0;margin-inline-start:auto;padding:0;display:grid;place-items:center}
 #analyzer-chevron i {width:7px;height:7px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(2px) rotate(225deg)}
 #analyzer-chevron[aria-expanded=true] i {transform:translateY(-2px) rotate(45deg)}
 .analyzer-readings {display:flex;align-items:center;flex-wrap:wrap;justify-content:center;gap:4px 12px;flex:1;font-size:.8rem;color:var(--muted)}
 .analyzer-readings b {color:var(--text);font-variant-numeric:tabular-nums}
-.analyzer-readings button {min-height:24px;padding:2px 6px;font-size:inherit}
-#analyzer-window-controls {height:27px}
+.analyzer-readings button {min-height:var(--analyzer-control-height);padding:2px 6px;font-size:inherit}
+#analyzer-window-controls {height:var(--analyzer-control-height)}
 #editor :is(.input-peak-mode,#analyzer-window-controls) {
   display:inline-grid; grid-auto-flow:column; grid-auto-columns:1fr;
   inline-size:max-content; max-inline-size:100%; flex:none;
@@ -1109,7 +1113,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #editor :is(.input-peak-mode,#analyzer-window-controls) button {
   inline-size:auto; min-inline-size:78px; block-size:auto; min-block-size:0; padding-inline:13px;
 }
-#editor #analyzer-window-controls button {font-size:.8rem}
+#editor #analyzer-window-controls button {padding-block:0;line-height:1;font-size:.8rem}
 #analyzer-body {border-top:1px solid var(--line);padding-bottom:6px}
 #analyzer-status {font-size:.8rem}
 .analyzer-chart-list {display:grid;grid-template-columns:1.24fr 1fr 1.42fr .94fr;min-width:0}
@@ -1189,11 +1193,11 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 }
 .peak-simulation:popover-open { display:grid;row-gap:2px; }
 .simulation-field {
-  display:grid;grid-template-columns:58px minmax(0,1fr) 63px;
+  display:grid;grid-template-columns:58px minmax(0,1fr) minmax(9.5ch,max-content);
   align-items:center;column-gap:8px;
 }
 .peak-simulation label { color:var(--simulation);font-weight:650; }
-.peak-simulation output { min-width:55px;text-align:right;font-weight:650; }
+.peak-simulation output { text-align:right;font-weight:650;white-space:nowrap; }
 .peak-simulation input[type=range] { height:20px;appearance:none;background:transparent; }
 .peak-simulation input::-webkit-slider-runnable-track {
   height:5px;border-radius:3px;
