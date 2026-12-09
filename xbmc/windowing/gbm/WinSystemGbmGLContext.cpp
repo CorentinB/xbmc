@@ -4137,7 +4137,7 @@ std::array<float, 3> KODI::WINDOWING::GBM::StudioDynamicPeak(CWinSystemBase& win
     const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
 {
   auto* gbm = dynamic_cast<CWinSystemGbmGLContext*>(&window);
-  return gbm ? gbm->StudioDynamicPeak(id) : std::array<float, 2>{};
+  return gbm ? gbm->StudioDynamicPeak(id) : std::array<float, 3>{};
 }
 
 float KODI::WINDOWING::GBM::StudioOutputPeak(CWinSystemBase& window, const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id)
