@@ -1,3 +1,9 @@
+#if __VERSION__ >= 300
+#define CB1_SAMPLE_LUT texture
+#else
+#define CB1_SAMPLE_LUT texture2D
+#endif
+
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 precision highp float;
 uniform highp vec2 cb1Range;
@@ -31,7 +37,7 @@ highp vec3 cb1NativeProfile(highp vec3 rgb)
     if (cb1Stages.x>0.5)
     {
         float u=sqrt(sqrt(y));
-        float mapped=texture2D(cb1Scalar,vec2((4095.0*u+0.5)/4096.0,0.5)).r;
+        float mapped=CB1_SAMPLE_LUT(cb1Scalar,vec2((4095.0*u+0.5)/4096.0,0.5)).r;
         chroma=y>0.0?(rgb-y)*(mapped/y):vec3(0.0);
         bound=max(chroma/max(1.0-mapped,1e-10),-chroma/max(mapped,1e-10));
         rgb=vec3(mapped)+chroma/max(1.0,max(bound.x,max(bound.y,bound.z)));
@@ -44,9 +50,9 @@ highp vec3 cb1NativeProfile(highp vec3 rgb)
     {
         vec3 u=clamp((rgb-cb1ImportedMin)/(cb1ImportedMax-cb1ImportedMin),0.0,1.0);
         u=((cb1ImportedSize-1.0)*u+0.5)/cb1ImportedSize;
-        rgb=vec3(texture2D(cb1Imported,vec2(u.x,0.5)).r,
-                 texture2D(cb1Imported,vec2(u.y,0.5)).g,
-                 texture2D(cb1Imported,vec2(u.z,0.5)).b);
+        rgb=vec3(CB1_SAMPLE_LUT(cb1Imported,vec2(u.x,0.5)).r,
+                 CB1_SAMPLE_LUT(cb1Imported,vec2(u.y,0.5)).g,
+                 CB1_SAMPLE_LUT(cb1Imported,vec2(u.z,0.5)).b);
     }
     return rgb*cb1Peaks.x;
 }
@@ -97,7 +103,7 @@ highp vec4 cb1NativeCorrect(highp vec4 color, highp vec2 rangeCode)
     {
         float pq = cb1LumaPQ(dot(rgb,cb1Luma) * (203.0/10000.0));
         float u = clamp(pq*cb1Peaks.y,0.0,1.0);
-        float gain = texture2D(cb1Gain,vec2((4095.0*u+0.5)/4096.0,0.5)).r;
+        float gain = CB1_SAMPLE_LUT(cb1Gain,vec2((4095.0*u+0.5)/4096.0,0.5)).r;
         rgb *= min(gain,cb1Peaks.x/max(max(max(rgb.r,rgb.g),rgb.b),1e-8));
     }
 #ifdef CB1_NATIVE_PROCESSING
@@ -121,4 +127,10 @@ highp vec4 cb1NativeCorrect(highp vec4 color, highp vec2 rangeCode)
     color.rgb = rgb*rangeCode.x+rangeCode.y;
     return color;
 }
+#if __VERSION__ >= 300
+precision highp float;
+#else
 precision mediump float;
+#endif
+
+#undef CB1_SAMPLE_LUT

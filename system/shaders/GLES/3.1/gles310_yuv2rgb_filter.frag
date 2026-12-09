@@ -8,6 +8,8 @@
 
 #version 310 es
 
+#define texture2D texture
+
 precision highp float;
 
 uniform sampler2D m_sampY;
@@ -138,6 +140,9 @@ void main()
 
 #if defined(KODI_SDR_OUTPUT_CONVERSION)
   rgb.rgb = encodeSDROutput(rgb.rgb);
+#endif
+#ifdef CB1_NATIVE_CURVE
+  rgb = cb1NativeCorrect(rgb, cb1Range);
 #endif
   fragColor = rgb;
 }

@@ -1392,6 +1392,13 @@ void CLinuxRendererGLES::UpdateVideoFilter()
   m_renderQuality = RQ_SINGLEPASS;
 }
 
+bool CLinuxRendererGLES::UsesSinglePassConvolution() const
+{
+  return m_renderQuality == RQ_SINGLEPASS &&
+      (m_scalingMethod == VS_SCALINGMETHOD_LANCZOS3_FAST ||
+       m_scalingMethod == VS_SCALINGMETHOD_SPLINE36_FAST);
+}
+
 void CLinuxRendererGLES::LoadShaders(int field)
 {
   m_reloadShaders = false;
@@ -1445,9 +1452,7 @@ void CLinuxRendererGLES::LoadShaders(int field)
           m_toneMapMethod = m_videoSettings.m_ToneMapMethod;
 
           // Try single-pass filter shader for FAST scalers on GLES 3.1+
-          if (m_renderQuality == RQ_SINGLEPASS &&
-              (m_scalingMethod == VS_SCALINGMETHOD_LANCZOS3_FAST ||
-               m_scalingMethod == VS_SCALINGMETHOD_SPLINE36_FAST))
+          if (UsesSinglePassConvolution())
           {
             m_pYUVProgShader = new YUV2RGBFilterShader(
                 shaderFormat, dstPrimaries,
@@ -1560,6 +1565,8 @@ void CLinuxRendererGLES::UnInit()
   m_nativeDynamicPeak.reset();
   m_acceptedNativeToneCurve.reset();
   m_nativeCurveKey = m_acceptedNativeCurveKey = m_linkedNativeCurveKey = {};
+  m_scaledCurveKey = {};
+  m_scaledCurveRevision = m_scaledRedrawRevision = 0;
   m_shaderUpscaler.reset();
   m_ruleShaderUpscaler.reset();
   m_rcasShader.reset();
@@ -2059,7 +2066,8 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule, 
   if (sourceReady && target && fullScissor)
   {
     CB1::Processing::Config profile{};
-    if (hdr && buf.curveSource == StreamHdrType::HDR_TYPE_HDR10)
+    if (hdr && (buf.curveSource == StreamHdrType::HDR_TYPE_HDR10 ||
+                buf.curveSource == StreamHdrType::HDR_TYPE_HLG))
       curveDraw = PrepareNativeCurve(buf, m_currentField, &profile);
     rejected = curveDraw && curveDraw->rejected;
     if (rejected)
@@ -2111,15 +2119,15 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule, 
       const auto& input = needsAdapter ? adapted : image;
       if (graded)
       {
-        // Grade only the film in the scaler's existing output pass. Keep the
-        // full PQ carrier and let the profile own the only luminance mapping.
-        auto pqInput = input;
-        auto pqOutput = output;
-        pqInput.color.hdr = pqOutput.color.hdr = {};
-        pqInput.color.hdr.max_luma = pqOutput.color.hdr.max_luma = 10000.0f;
+        // Keep the native HDR carrier and let the profile own the luminance
+        // mapping in the scaler's video output pass.
+        auto profileInput = input;
+        auto profileOutput = output;
+        profileInput.color.hdr = profileOutput.color.hdr = {};
+        profileInput.color.hdr.max_luma = profileOutput.color.hdr.max_luma = hlg ? 1000.0f : 10000.0f;
         auto gradeParams = params;
         gradeParams.peak_detect_params = nullptr;
-        drawn = pl_render_image_cb1_curve(scaler.renderer, &pqInput, &pqOutput, &gradeParams, &curve);
+        drawn = pl_render_image_cb1_curve(scaler.renderer, &profileInput, &profileOutput, &gradeParams, &curve);
       }
       else
         drawn = pl_render_image(scaler.renderer, &input, &output, &params);
@@ -2132,7 +2140,7 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule, 
           CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS(), image.crop, output,
           framebuffer, draw, gradeRevision);
     };
-    rendered = repeat(graded ? curveDraw->resourceRevision : 0);
+    rendered = repeat(graded ? curveDraw->redrawRevision : 0);
     if (!rendered && graded)
     {
       RefuseNativeCurve(*curveDraw, buf, curveDraw->curveId);
@@ -2344,11 +2352,19 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
     }
     case RQ_MULTIPASS:
     {
+      CheckVideoParameters(index);
 #ifdef HAVE_DVBRIDGE
-      auto draw = PrepareUnsupportedNativeCurve(m_buffers[index]);
+      const auto& buffer = m_buffers[index];
+      // HDR10+ native curve admission still owns its exact-pixel transport.
+      auto draw = buffer.curveSource != StreamHdrType::HDR_TYPE_HDR10PLUS
+          ? PrepareNativeCurve(buffer, m_currentField, nullptr, true)
+          : PrepareUnsupportedNativeCurve(buffer);
       if (draw && draw->rejected) { AfterRenderHook(index); return false; }
+      const bool firstPass = RenderToFBO(index, m_currentField, draw ? &*draw : nullptr);
+#else
+      const bool firstPass = RenderToFBO(index, m_currentField);
 #endif
-      if (!RenderToFBO(index, m_currentField) || !RenderFromFBO())
+      if (!firstPass || !RenderFromFBO())
       {
 #ifdef HAVE_DVBRIDGE
         if (draw)
@@ -2359,7 +2375,10 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
       }
 #ifdef HAVE_DVBRIDGE
       if (draw)
-        StageNativeCurve(*draw, m_buffers[index]);
+      {
+        StageNativeCurve(*draw, buffer);
+        SampleNativeYuvPeak(*draw, buffer);
+      }
 #endif
       VerifyGLState();
       break;
@@ -2486,18 +2505,26 @@ NativeCurveDomain DomainForNativeCircuit(CB1::ToneCurves::CurveCircuit circuit)
 
 bool CLinuxRendererGLES::EnsureNativeCurveShader(int domain)
 {
-  if (m_nativeCurveCompiledDomain == domain)
+  const auto filter = UsesSinglePassConvolution() ? m_scalingMethod : VS_SCALINGMETHOD_MAX;
+  if (m_nativeCurveCompiledDomain == domain && m_nativeCurveCompiledFilter == filter)
     return m_nativeCurveShader != nullptr;
   m_nativeCurveShader.reset();
   m_nativeCurveCompiledDomain = domain;
+  m_nativeCurveCompiledFilter = filter;
   m_nativeCurveProgram = 0;
   if (!m_pYUVProgShader)
     return false;
   const auto dstPrimaries = static_cast<NativeCurveDomain>(domain) == NativeCurveDomain::Sdr709 ?
       AVCOL_PRI_BT709 : AVCOL_PRI_BT2020;
-  auto corrected = std::make_unique<YUV2RGBProgressiveShader>(
-      GetShaderFormat(), dstPrimaries, m_srcPrimaries, false, m_toneMapMethod,
-      m_useDithering, static_cast<NativeCurveDomain>(domain));
+  std::unique_ptr<Shaders::GLES::BaseYUV2RGBGLSLShader> corrected;
+  if (filter != VS_SCALINGMETHOD_MAX)
+    corrected = std::make_unique<YUV2RGBFilterShader>(
+        GetShaderFormat(), dstPrimaries, m_srcPrimaries, false, m_toneMapMethod,
+        filter, m_useDithering, static_cast<NativeCurveDomain>(domain));
+  else
+    corrected = std::make_unique<YUV2RGBProgressiveShader>(
+        GetShaderFormat(), dstPrimaries, m_srcPrimaries, false, m_toneMapMethod,
+        m_useDithering, static_cast<NativeCurveDomain>(domain));
   corrected->SetConvertFullColorRange(m_fullRange);
   corrected->CopyDitherUniformsFrom(*m_pYUVProgShader);
   if (!corrected->CompileAndLink())
@@ -2659,7 +2686,8 @@ void CLinuxRendererGLES::StageNativeCurve(const NativeCurveDraw& draw, const CPi
   }
 }
 std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNativeCurve(
-    const CPictureBuffer& buffer, int field, CB1::Processing::Config* scaledProfile)
+    const CPictureBuffer& buffer, int field, CB1::Processing::Config* scaledProfile,
+    bool multipass)
 {
   using namespace CB1::ToneCurves;
   auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
@@ -2716,10 +2744,10 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
           buffer.m_srcPrimaries == AVCOL_PRI_BT709 && buffer.m_srcColSpace == AVCOL_SPC_BT709 &&
           buffer.m_srcColTransfer == AVCOL_TRC_BT709;
   draw.available = window->ToneCurveGPUAvailable() &&
-      (scaledProfile || !(m_nativeCurveCompiledDomain == domain && !m_nativeCurveShader)) &&
       field == FIELD_FULL && !m_toneMap && !m_renderOrientation && nativeUpscaling && signal &&
       EffectiveBrightness() == 50 && EffectiveContrast() == 50 &&
-      (scaledProfile || m_scalingMethod == VS_SCALINGMETHOD_NEAREST || m_scalingMethod == VS_SCALINGMETHOD_LINEAR);
+      (scaledProfile || multipass || UsesSinglePassConvolution() ||
+       m_scalingMethod == VS_SCALINGMETHOD_NEAREST || m_scalingMethod == VS_SCALINGMETHOD_LINEAR);
   if (circuit==CurveCircuit::Hdr10PlusNative)
   {
     const bool exact=draw.available && !m_useDithering && geometry.width==geometry.source_width &&
@@ -2771,16 +2799,6 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     return draw;
   }
   auto base = resolved->hdr_mapping;
-  if (hdr && pl_cb1_hdr_peak_expansion(base))
-  {
-    const auto video = CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo();
-    float sourcePeak = 0;
-    if (video.informationGeneration == buffer.informationGeneration)
-      sourcePeak = video.sourceMastering && video.sourceMax > 0 ? video.sourceMax :
-          video.sourceLight ? video.sourceCLL : 0;
-    base.source_peak = ResolveExpansionSource(sourcePeak > 0 && sourcePeak <= 10000 ?
-        sourcePeak : base.source_peak);
-  }
   if (pl_cb1_dynamic_mapping(base.mode) && hdr && buffer.hasDisplayMetadata &&
       buffer.displayMetadata.has_luminance)
   {
@@ -2814,13 +2832,27 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     draw.profileRevision = resolved->profile_revision;
     draw.pixelsChanged = resolved->num_points || pl_cb1_processing_active(&resolved->processing) ||
         pl_cb1_hdr_mapping_active(base);
-    // Repeated pictures must be redrawn after profile, live-edit or scene changes.
+    if (draw.pixelsChanged && window->NativeHDR10PlusTransport())
+    {
+      // Wait until an ordinary frame clears the previous source's dynamic packet.
+      draw.available = false;
+      RefuseNativeCurve(draw, buffer, requested);
+      return draw;
+    }
     if (m_scaledCurveKey != key)
     {
+      // Scene changes invalidate the cached pixels without committing a new profile.
+      const bool sameProfile = std::get<0>(m_scaledCurveKey) == circuit &&
+          std::get<1>(m_scaledCurveKey) == resolved->profile_id &&
+          std::get<2>(m_scaledCurveKey) == resolved->profile_revision &&
+          std::get<3>(m_scaledCurveKey) == resolved->revision;
+      m_scaledRedrawRevision = DVBRIDGE::NextRevision();
+      if (!sameProfile)
+        m_scaledCurveRevision = m_scaledRedrawRevision;
       m_scaledCurveKey = key;
-      m_scaledCurveRevision = DVBRIDGE::NextRevision();
     }
     draw.resourceRevision = m_scaledCurveRevision;
+    draw.redrawRevision = m_scaledRedrawRevision;
     resolved->hdr_mapping = base;
     *scaledProfile = std::move(*resolved);
     return draw;
@@ -2891,6 +2923,36 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
 }
 #endif
 
+#ifdef HAVE_DVBRIDGE
+bool CLinuxRendererGLES::SelectNativeCurveShader(
+    NativeCurveDraw& draw, const CPictureBuffer& buffer,
+    Shaders::GLES::BaseYUV2RGBGLSLShader*& shader, float alpha)
+{
+  if (!draw.pixelsChanged)
+    return true;
+
+  const NativeCurveKey key{draw.circuit, draw.curveId, draw.profileRevision,
+                           draw.configRevision, draw.resourceRevision};
+  const unsigned program = EnsureNativeCurveShader(m_nativeCurveDomain)
+      ? m_nativeCurveShader->ProgramHandle() : 0;
+  if (!program || ((program != m_nativeCurveProgram || m_nativeCurveFullRange != m_fullRange ||
+                    m_linkedNativeCurveKey != key) &&
+                   !draw.lut->Link(program, !m_fullRange)))
+  {
+    draw.available = false;
+    RefuseNativeCurve(draw, buffer, draw.curveId);
+    return !draw.rejected;
+  }
+  m_nativeCurveProgram = program;
+  m_nativeCurveFullRange = m_fullRange;
+  m_linkedNativeCurveKey = key;
+  shader = m_nativeCurveShader.get();
+  shader->SetAlpha(alpha);
+  shader->SetConvertFullColorRange(m_fullRange);
+  return true;
+}
+#endif
+
 bool CLinuxRendererGLES::RenderSinglePass(int index, int field)
 {
   CPictureBuffer &buf = m_buffers[index];
@@ -2934,30 +2996,8 @@ bool CLinuxRendererGLES::RenderSinglePass(int index, int field)
     pYUVShader = m_pYUVProgShader;
   }
 #ifdef HAVE_DVBRIDGE
-  if (curveDraw && curveDraw->pixelsChanged)
-  {
-    const NativeCurveKey key{curveDraw->circuit, curveDraw->curveId, curveDraw->profileRevision,
-                             curveDraw->configRevision, curveDraw->resourceRevision};
-    const unsigned program = EnsureNativeCurveShader(m_nativeCurveDomain) ? m_nativeCurveShader->ProgramHandle() : 0;
-    if (!program || ((program != m_nativeCurveProgram || m_nativeCurveFullRange != m_fullRange ||
-                      m_linkedNativeCurveKey != key) &&
-                     !curveDraw->lut->Link(program, !m_fullRange)))
-    {
-      curveDraw->available = false;
-      RefuseNativeCurve(*curveDraw, buf, curveDraw->curveId);
-      if (curveDraw->rejected)
-        return false;
-    }
-    else
-    {
-      m_nativeCurveProgram = program;
-      m_nativeCurveFullRange = m_fullRange;
-      m_linkedNativeCurveKey = key;
-      pYUVShader = m_nativeCurveShader.get();
-      pYUVShader->SetAlpha(m_nativeCurveAlpha);
-      pYUVShader->SetConvertFullColorRange(m_fullRange);
-    }
-  }
+  if (curveDraw && !SelectNativeCurveShader(*curveDraw, buf, pYUVShader, m_nativeCurveAlpha))
+    return false;
 #endif
   if (!pYUVShader)
   {
@@ -3079,94 +3119,117 @@ bool CLinuxRendererGLES::RenderSinglePass(int index, int field)
       }
     }
     StageNativeCurve(*curveDraw, buf);
-    const bool studio = curveDraw->pixelsChanged && NativeStudioPeakRequested();
-    if (curveDraw->dynamicSample || studio)
-    {
-      // The admitted profile path has no tone mapping, crop mismatch or
-      // shader scaler. Replay its ordinary YUV pass, not the applied curve,
-      // within a private bounded target without touching the displayed draw.
-      SampleNativeStudioPeak(*curveDraw, buf, [&](const float* projection)
-      {
-        auto* base = m_pYUVProgShader;
-        if (!base)
-          return false;
-        base->SetBlack(EffectiveBrightness() * 0.01f - 0.5f);
-        base->SetContrast(EffectiveContrast() * 0.02f);
-        base->SetWidth(planes[0].texwidth);
-        base->SetHeight(planes[0].texheight);
-        base->SetColParams(buf.m_srcColSpace, buf.m_srcBits, !buf.m_srcFullRange, buf.m_srcTextureBits);
-        base->SetDisplayMetadata(buf.hasDisplayMetadata, buf.displayMetadata,
-                                 buf.hasLightMetadata, buf.lightMetadata);
-        base->SetToneMapParam(m_videoSettings.m_ToneMapParam);
-        base->SetAlpha(1.0f);
-        base->SetConvertFullColorRange(m_fullRange);
-        base->SetMatrices(projection, glMatrixModview.Get());
-
-        GLint oldVao{}, oldArray{}, oldDither{};
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &oldVao);
-        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &oldArray);
-        glActiveTexture(GL_TEXTURE4);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldDither);
-        glActiveTexture(GL_TEXTURE0);
-        GLuint vao{}, vbo{};
-        glGenVertexArrays(1, &vao);
-        glGenBuffers(1, &vbo);
-        bool ok = vao && vbo && glGetError() == GL_NO_ERROR && base->Enable();
-        if (ok)
-        {
-          struct Vertex
-          {
-            GLfloat position[3];
-            GLfloat tex[3][2];
-          };
-          Vertex vertices[4];
-          for (unsigned v = 0; v < 4; ++v)
-          {
-            std::copy_n(m_vert[idx[v]], 3, vertices[v].position);
-            for (unsigned t = 0; t < 3; ++t)
-              std::copy_n(m_tex[t][idx[v]], 2, vertices[v].tex[t]);
-          }
-          glBindVertexArray(vao);
-          glBindBuffer(GL_ARRAY_BUFFER, vbo);
-          glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
-          const GLint attributes[] = {base->GetVertexLoc(), base->GetYcoordLoc(),
-                                       base->GetUcoordLoc(), base->GetVcoordLoc()};
-          glVertexAttribPointer(attributes[0], 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
-          for (unsigned t = 0; t < 3; ++t)
-            if (attributes[t + 1] >= 0)
-              glVertexAttribPointer(attributes[t + 1], 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                  reinterpret_cast<void*>(offsetof(Vertex, tex) + t * 2 * sizeof(GLfloat)));
-          for (const GLint a : attributes)
-            if (a >= 0)
-              glEnableVertexAttribArray(a);
-          // Dither follows the profile stage, not its input.
-          glUniform1f(glGetUniformLocation(base->ProgramHandle(), "m_ditherEnabled"), 0.0f);
-          glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-          ok = glGetError() == GL_NO_ERROR;
-          base->Disable();
-        }
-        base->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
-        glBindVertexArray(oldVao);
-        glBindBuffer(GL_ARRAY_BUFFER, oldArray);
-        glDeleteVertexArrays(1, &vao);
-        glDeleteBuffers(1, &vbo);
-        glActiveTexture(GL_TEXTURE4);
-        glBindTexture(GL_TEXTURE_2D, oldDither);
-        glActiveTexture(GL_TEXTURE0);
-        return ok;
-      }, studio);
-    }
+    SampleNativeYuvPeak(*curveDraw, buf);
   }
 #endif
   return true;
 }
 
-bool CLinuxRendererGLES::RenderToFBO(int index, int field)
+#ifdef HAVE_DVBRIDGE
+void CLinuxRendererGLES::SampleNativeYuvPeak(const NativeCurveDraw& draw, const CPictureBuffer& buf)
+{
+  const bool studio = draw.pixelsChanged && NativeStudioPeakRequested();
+  if (!draw.dynamicSample && !studio)
+    return;
+  const auto& planes = buf.fields[FIELD_FULL];
+  // Read the original YUV image before the profile and before spatial filtering.
+  SampleNativeStudioPeak(draw, buf, [&](const float* projection)
+  {
+    auto* base = m_pYUVProgShader;
+    if (!base)
+      return false;
+    base->SetBlack(EffectiveBrightness() * 0.01f - 0.5f);
+    base->SetContrast(EffectiveContrast() * 0.02f);
+    base->SetWidth(planes[0].texwidth);
+    base->SetHeight(planes[0].texheight);
+    base->SetColParams(buf.m_srcColSpace, buf.m_srcBits, !buf.m_srcFullRange, buf.m_srcTextureBits);
+    base->SetDisplayMetadata(buf.hasDisplayMetadata, buf.displayMetadata,
+                             buf.hasLightMetadata, buf.lightMetadata);
+    base->SetToneMapParam(m_videoSettings.m_ToneMapParam);
+    base->SetAlpha(1.0f);
+    base->SetConvertFullColorRange(m_fullRange);
+    base->SetMatrices(projection, glMatrixModview.Get());
+
+    GLint oldVao{}, oldArray{}, oldDither{};
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &oldVao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &oldArray);
+    glActiveTexture(GL_TEXTURE4);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldDither);
+    GLint previous[3]{};
+    for (unsigned t = 0; t < 3; ++t)
+    {
+      glActiveTexture(GL_TEXTURE0 + t);
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous[t]);
+      glBindTexture(GL_TEXTURE_2D, planes[t].id);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    GLuint vao{}, vbo{};
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    bool ok = vao && vbo && glGetError() == GL_NO_ERROR && base->Enable();
+    if (ok)
+    {
+      struct Vertex
+      {
+        GLfloat position[3];
+        GLfloat tex[3][2];
+      };
+      Vertex vertices[4];
+      constexpr unsigned xSide[4]{0, 1, 0, 1}, ySide[4]{0, 0, 1, 1};
+      constexpr unsigned corner[4]{0, 1, 3, 2};
+      for (unsigned v = 0; v < 4; ++v)
+      {
+        const auto& dest = m_rotatedDestCoords[corner[v]];
+        vertices[v].position[0] = dest.x;
+        vertices[v].position[1] = dest.y;
+        vertices[v].position[2] = 0;
+        for (unsigned t = 0; t < 3; ++t)
+        {
+          vertices[v].tex[t][0] = xSide[v] ? planes[t].rect.x2 : planes[t].rect.x1;
+          vertices[v].tex[t][1] = ySide[v] ? planes[t].rect.y2 : planes[t].rect.y1;
+        }
+      }
+      glBindVertexArray(vao);
+      glBindBuffer(GL_ARRAY_BUFFER, vbo);
+      glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
+      const GLint attributes[] = {base->GetVertexLoc(), base->GetYcoordLoc(),
+                                   base->GetUcoordLoc(), base->GetVcoordLoc()};
+      glVertexAttribPointer(attributes[0], 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+      for (unsigned t = 0; t < 3; ++t)
+        if (attributes[t + 1] >= 0)
+          glVertexAttribPointer(attributes[t + 1], 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+              reinterpret_cast<void*>(offsetof(Vertex, tex) + t * 2 * sizeof(GLfloat)));
+      for (const GLint a : attributes)
+        if (a >= 0)
+          glEnableVertexAttribArray(a);
+      // Dither follows the profile stage, not its input.
+      glUniform1f(glGetUniformLocation(base->ProgramHandle(), "m_ditherEnabled"), 0.0f);
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+      ok = glGetError() == GL_NO_ERROR;
+      base->Disable();
+    }
+    base->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
+    glBindVertexArray(oldVao);
+    glBindBuffer(GL_ARRAY_BUFFER, oldArray);
+    glDeleteVertexArrays(1, &vao);
+    glDeleteBuffers(1, &vbo);
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, oldDither);
+    for (unsigned t = 0; t < 3; ++t)
+    {
+      glActiveTexture(GL_TEXTURE0 + t);
+      glBindTexture(GL_TEXTURE_2D, previous[t]);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    return ok;
+  }, studio);
+}
+#endif
+
+bool CLinuxRendererGLES::RenderToFBO(int index, int field, NativeCurveDraw* draw)
 {
   CPictureBuffer &buf = m_buffers[index];
   CYuvPlane (&planes)[YuvImage::MAX_PLANES] = m_buffers[index].fields[field];
-
-  CheckVideoParameters(index);
 
   if (m_reloadShaders)
   {
@@ -3223,6 +3286,11 @@ bool CLinuxRendererGLES::RenderToFBO(int index, int field)
     CLog::Log(LOGERROR, "GLES: YUV shader not active, cannot do multipass render");
     return false;
   }
+
+#ifdef HAVE_DVBRIDGE
+  if (draw && !SelectNativeCurveShader(*draw, buf, pYUVShader, 1.0f))
+    return false;
+#endif
 
   if (!m_fbo.fbo.BeginRender())
     return false;
@@ -3320,8 +3388,18 @@ bool CLinuxRendererGLES::RenderToFBO(int index, int field)
   }
 
   if (shaderEnabled)
+  {
+#ifdef HAVE_DVBRIDGE
+    if (draw && draw->pixelsChanged)
+      draw->lut->Bind();
+#endif
     glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, idx);
+  }
   const bool drawn = shaderEnabled && glGetError() == GL_NO_ERROR;
+#ifdef HAVE_DVBRIDGE
+  if (shaderEnabled && draw && draw->pixelsChanged)
+    draw->lut->Unbind();
+#endif
 
   VerifyGLState();
 

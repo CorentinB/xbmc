@@ -171,7 +171,8 @@ class BaseYUV2RGBGLSLShader : public CGLSLShaderProgram
                         bool toneMap,
                         ETONEMAPMETHOD toneMapMethod,
                         ESCALINGMETHOD method,
-                        bool dither = false);
+                        bool dither = false,
+                        NativeCurveDomain nativeCurve = NativeCurveDomain::None);
     ~YUV2RGBFilterShader() override;
 
   protected:

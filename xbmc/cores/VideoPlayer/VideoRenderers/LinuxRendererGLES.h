@@ -153,6 +153,7 @@ protected:
   ESCALINGMETHOD AutoUpscalingOverride() const;
 #endif
   void UpdateVideoFilter();
+  bool UsesSinglePassConvolution() const;
   void CheckVideoParameters(int index);
   void UpdateActiveArea(int index);
   AVColorPrimaries GetSrcPrimaries(AVColorPrimaries srcPrimaries, unsigned int width, unsigned int height);
@@ -178,7 +179,8 @@ protected:
   void CalculateTextureSourceRects(int source, int num_planes);
 
   // renderers
-  bool RenderToFBO(int index, int field);
+  struct NativeCurveDraw;
+  bool RenderToFBO(int index, int field, NativeCurveDraw* draw = nullptr);
   bool RenderFromFBO();
 #ifdef HAVE_DVBRIDGE
   bool RunRCAS();
@@ -301,11 +303,13 @@ protected:
     uint64_t selectionRevision{}, curveId{}, profileRevision{}, configRevision{}, resourceRevision{};
     std::string name;
     bool pixelsChanged{}, rejected{}, available{}, dynamicSample{};
+    uint64_t redrawRevision{};
     NativeToneCurve* lut{};
     std::array<float, 3> dynamicPeak{};
   };
   std::optional<NativeCurveDraw> PrepareNativeCurve(const CPictureBuffer& buffer, int field,
-                                                   CB1::Processing::Config* scaledProfile = nullptr);
+                                                   CB1::Processing::Config* scaledProfile = nullptr,
+                                                   bool multipass = false);
   void RefuseNativeCurve(NativeCurveDraw& draw, const CPictureBuffer& buffer, uint64_t requested, bool canPresentNone = true);
   std::optional<NativeCurveDraw> PrepareUnsupportedNativeCurve(const CPictureBuffer& buffer);
   void StageNativeCurve(const NativeCurveDraw& draw, const CPictureBuffer& buffer, bool sample = true);
@@ -315,14 +319,18 @@ protected:
                               bool studio = true, bool analyzer = false);
   void AbandonNativeCurveFrame();
   bool EnsureNativeCurveShader(int domain);
+  bool SelectNativeCurveShader(NativeCurveDraw& draw, const CPictureBuffer& buffer,
+                               Shaders::GLES::BaseYUV2RGBGLSLShader*& shader, float alpha);
+  void SampleNativeYuvPeak(const NativeCurveDraw& draw, const CPictureBuffer& buffer);
   std::unique_ptr<NativeToneCurve> m_nativeToneCurve, m_acceptedNativeToneCurve;
   std::unique_ptr<CB1::ToneCurves::NativeDynamicPeak> m_nativeDynamicPeak;
   std::unique_ptr<Shaders::GLES::BaseYUV2RGBGLSLShader> m_nativeCurveShader;
   int m_nativeCurveDomain{}, m_nativeCurveCompiledDomain{};
+  ESCALINGMETHOD m_nativeCurveCompiledFilter{VS_SCALINGMETHOD_MAX};
   using NativeCurveKey = std::tuple<CB1::ToneCurves::CurveCircuit,uint64_t,uint64_t,uint64_t,uint64_t>;
   NativeCurveKey m_nativeCurveKey{}, m_acceptedNativeCurveKey{}, m_linkedNativeCurveKey{};
   NativeCurveKey m_scaledCurveKey{};
-  uint64_t m_scaledCurveRevision{};
+  uint64_t m_scaledCurveRevision{}, m_scaledRedrawRevision{};
   unsigned m_nativeCurveProgram{};
   bool m_nativeCurveFullRange{};
   float m_nativeCurveAlpha{1.0f};
