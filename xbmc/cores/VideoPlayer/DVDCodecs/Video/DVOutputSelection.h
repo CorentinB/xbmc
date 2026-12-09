@@ -21,7 +21,8 @@ struct OutputSelection
   unsigned lldvRgbScanoutBits{8};
   std::optional<CB1::Processing::Config> curve{};
   std::string curveName{};
-  bool hdr10Reference42212{};
+  // Zero for Auto, otherwise the RGB buffer used by the selected HDMI backend.
+  unsigned hdr10Reference42212{};
 };
 
 inline bool WantsPlayerLedResolution(const OutputPreferences& prefs, const VideoPicture* picture)

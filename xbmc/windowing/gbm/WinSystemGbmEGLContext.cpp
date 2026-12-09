@@ -149,17 +149,25 @@ bool CWinSystemGbmEGLContext::HasLldvRgb10Scanout() const
   });
 }
 
-bool CWinSystemGbmEGLContext::SupportsHDR10Reference42212() const
+unsigned CWinSystemGbmEGLContext::HDR10Reference42212Depth() const
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
   const auto* display = GetDisplayInfo();
-  return m_hdr10Reference42212Rejected != SDRBT2020OutputKey() &&
-      connector && connector->IsConnected() &&
-      connector->GetType() == "HDMI-A" && display && display->SupportsYCbCr422() &&
-      display->SupportsColorimetry(KODI::UTILS::Colorimetry::BT2020_YCC) &&
-      connector->GetPropertyEnumValue("DVBRIDGE_HDR10_DEEP_COLOR", "YCbCr 4:2:2 12 bits") == 2 &&
-      connector->GetPropertyEnumValue("color format", "YUV 4:2:2").has_value() &&
-      HasLldvRgb16Scanout();
+  if (m_hdr10Reference42212Rejected == SDRBT2020OutputKey() || !connector ||
+      !connector->IsConnected() || connector->GetType() != "HDMI-A" || !display ||
+      !display->SupportsYCbCr422() ||
+      !display->SupportsColorimetry(KODI::UTILS::Colorimetry::BT2020_YCC))
+    return 0;
+
+  constexpr auto guard = "DVBRIDGE_HDR10_DEEP_COLOR";
+  if (connector->GetPropertyEnumValue(guard, "YCbCr 4:2:2 12 bits") == 2 &&
+      HasLldvRgb16Scanout())
+    return 16;
+  const auto* plane = m_DRM->GetVideoPlane() ? m_DRM->GetVideoPlane() : m_DRM->GetGuiPlane();
+  if (connector->GetPropertyEnumValue(guard, "YCbCr 4:2:2 12 bits packed") == 2 &&
+      plane && plane->SupportsFormat(DRM_FORMAT_XRGB8888))
+    return 8;
+  return 0;
 }
 
 bool CWinSystemGbmEGLContext::RejectHDR10Reference42212(bool requested)

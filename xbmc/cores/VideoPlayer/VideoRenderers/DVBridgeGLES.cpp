@@ -2637,7 +2637,7 @@ bool CDVBridgeGLES::SetNativeOverlay(unsigned texture, unsigned degamma, unsigne
 }
 
 bool CDVBridgeGLES::Initialize(bool allowSoftware, bool hdr10, std::shared_ptr<Context> context,
-                              bool sdr, unsigned int framebuffer)
+                              bool sdr, unsigned int framebuffer, bool packed422)
 {
   if (m_gl)
     return m_renderer && m_packer;
@@ -2659,12 +2659,13 @@ bool CDVBridgeGLES::Initialize(bool allowSoftware, bool hdr10, std::shared_ptr<C
     return Failure(m_context->AttachRefusal());
   if (!m_packer)
     return Failure("packer-create");
-  if (!RebindOutputSurface(hdr10, sdr, framebuffer))
+  if (!RebindOutputSurface(hdr10, sdr, framebuffer, packed422))
     return Failure("scanout-wrap");
   return true;
 }
 
-bool CDVBridgeGLES::RebindOutputSurface(bool hdr10, bool sdr, unsigned int framebuffer)
+bool CDVBridgeGLES::RebindOutputSurface(bool hdr10, bool sdr, unsigned int framebuffer,
+                                        bool packed422)
 {
   ClearInheritedGLErrors();
   if (!m_gl || m_pending || m_prepared) return false;
@@ -2717,16 +2718,22 @@ bool CDVBridgeGLES::RebindOutputSurface(bool hdr10, bool sdr, unsigned int frame
   glGetIntegerv(GL_SAMPLES, &samples);
   pl_tex candidate{};
   if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
-      ((sdr && hdr10 && red >= 8 && green >= 8 && blue >= 8 && red <= 16 && green <= 16 && blue <= 16) ||
+      ((packed422 && hdr10 && !sdr && red == 8 && green == 8 && blue == 8) ||
+       (sdr && hdr10 && red >= 8 && green >= 8 && blue >= 8 && red <= 16 && green <= 16 && blue <= 16) ||
        (!sdr && hdr10 && red >= 10 && green >= 10 && blue >= 10) ||
        (!sdr && !hdr10 && red == green && green == blue &&
         (red == 8 || (m_playerLed &&
             (red == 10 || (red == 16 && componentType == GL_UNSIGNED_NORMALIZED)))))) &&
-      samples <= 1 && encoding == GL_LINEAR)
+      samples <= 1 && (encoding == GL_LINEAR || (packed422 && encoding == GL_SRGB)))
     candidate = pl_opengl_wrap(m_gl->gpu, &output);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
-  if (!candidate && (hdr10 || m_live)) return false;
+  if (!candidate && (hdr10 || m_live))
+  {
+    CLog::Log(LOGERROR, "CB1 scanout unavailable: rgb={}/{}/{} samples={} encoding={:#x} packed={}",
+              red, green, blue, samples, encoding, packed422);
+    return false;
+  }
   // The caller has retired previous GPU use before replacing this borrowed wrapper.
   pl_tex_destroy(m_gl->gpu,&m_scanout);
   m_scanout = candidate;
@@ -2736,6 +2743,7 @@ bool CDVBridgeGLES::RebindOutputSurface(bool hdr10, bool sdr, unsigned int frame
   m_aiGuidance.reset();
 #endif
   m_hdr10 = hdr10;
+  m_hdr10Packed = packed422 && hdr10 && !sdr;
   m_outputBits = std::min(red, std::min(green, blue));
   m_failedIdentity = {};
   if (DVBRIDGE::DiagnosticsEnabled())
@@ -3420,7 +3428,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   else
   {
     // Reserve the film's representable ceiling before the GUI is composed.
-    policy.expert_output_bits=m_outputBits;
+    policy.expert_output_bits=m_hdr10Packed ? 12 : m_outputBits;
     policy.expert_output_limited=m_hdr10Limited;
     // Original decoded DV and original raw HDR are distinct from generated RPU work.
     const bool originalDV = base.sourceInfo.profile && base.sourceInfo.rpu && metadata.Data();
@@ -4784,26 +4792,8 @@ std::optional<CDVBridgeGLES::PlayerLedCpuOutput> CDVBridgeGLES::TakePlayerLedCpu
   return output;
 }
 
-bool CDVBridgeGLES::PackPlayerLed(DVBRIDGE::LldvTransport transport)
+bool CDVBridgeGLES::EnsurePacked422Carrier()
 {
-  m_packed = false;
-  if (!m_playerLed || !m_prepared || !m_playerLedPicture || !m_scanout ||
-      !(DVBRIDGE::LldvBit(transport.format) & DVBRIDGE::LLDV_IMPLEMENTED))
-    return Failure("player-led-pack-target");
-
-  if (transport.rgbScanoutBits > 8)
-  {
-    // The existing RGB resolve writes full-precision PQ into the selected target.
-    m_packed = m_outputBits == transport.rgbScanoutBits &&
-        dvbridge_resolve_player_led_rgb10(
-        m_renderer, &m_playerLedPolicy, m_playerLedPicture, m_scanout, true) &&
-        m_context->FenceLastUse();
-    if (!m_packed) return Failure("player-led-deep-rgb");
-    m_playerLedTransport = transport;
-    m_submission = {m_pendingIdentity,m_scanout,0,++m_submissionSequence,m_asyncEligible};
-    return true;
-  }
-
   const auto gpu = m_gl->gpu;
   const int w = m_scanout->params.w, h = m_scanout->params.h;
   if (!m_playerLedCarrier || m_playerLedCarrier->params.w != w || m_playerLedCarrier->params.h != h)
@@ -4824,11 +4814,13 @@ bool CDVBridgeGLES::PackPlayerLed(DVBRIDGE::LldvTransport transport)
     m_playerLedCarrier = pl_opengl_wrap(gpu, &params);
   }
 
-  if (!m_playerLedCarrier || !dvbridge_pack_player_led_422(m_renderer, &m_playerLedPolicy,
-      m_playerLedPicture, m_playerLedCarrier,
-      transport.format == DVBRIDGE::LldvFormat::Y422_10 ? 10 : 12, true))
-    return Failure("player-led-pack");
+  return m_playerLedCarrier != nullptr;
+}
 
+bool CDVBridgeGLES::BlitPacked422Carrier()
+{
+  const int w = m_scanout->params.w, h = m_scanout->params.h;
+  const auto gpu = m_gl->gpu;
   GLuint carrierFramebuffer = 0;
   pl_opengl_unwrap(gpu, m_playerLedCarrier, nullptr, nullptr, &carrierFramebuffer);
   GLint read, draw;
@@ -4836,6 +4828,10 @@ bool CDVBridgeGLES::PackPlayerLed(DVBRIDGE::LldvTransport transport)
   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
   const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
   const bool dither = glIsEnabled(GL_DITHER);
+#if defined(HAS_GL)
+  const bool srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+  glDisable(GL_FRAMEBUFFER_SRGB);
+#endif
   glDisable(GL_SCISSOR_TEST);
   glDisable(GL_DITHER);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, carrierFramebuffer);
@@ -4845,7 +4841,38 @@ bool CDVBridgeGLES::PackPlayerLed(DVBRIDGE::LldvTransport transport)
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
   if (scissor) glEnable(GL_SCISSOR_TEST);
   if (dither) glEnable(GL_DITHER);
-  const bool copied = glGetError() == GL_NO_ERROR;
+#if defined(HAS_GL)
+  if (srgb) glEnable(GL_FRAMEBUFFER_SRGB);
+#endif
+  return glGetError() == GL_NO_ERROR;
+}
+
+bool CDVBridgeGLES::PackPlayerLed(DVBRIDGE::LldvTransport transport)
+{
+  m_packed = false;
+  if (!m_playerLed || !m_prepared || !m_playerLedPicture || !m_scanout ||
+      !(DVBRIDGE::LldvBit(transport.format) & DVBRIDGE::LLDV_IMPLEMENTED))
+    return Failure("player-led-pack-target");
+
+  if (transport.rgbScanoutBits > 8)
+  {
+    // The existing RGB resolve writes full-precision PQ into the selected target.
+    m_packed = m_outputBits == transport.rgbScanoutBits &&
+        dvbridge_resolve_player_led_rgb10(
+        m_renderer, &m_playerLedPolicy, m_playerLedPicture, m_scanout, true) &&
+        m_context->FenceLastUse();
+    if (!m_packed) return Failure("player-led-deep-rgb");
+    m_playerLedTransport = transport;
+    m_submission = {m_pendingIdentity,m_scanout,0,++m_submissionSequence,m_asyncEligible};
+    return true;
+  }
+
+  if (!EnsurePacked422Carrier() || !dvbridge_pack_player_led_422(m_renderer, &m_playerLedPolicy,
+      m_playerLedPicture, m_playerLedCarrier,
+      transport.format == DVBRIDGE::LldvFormat::Y422_10 ? 10 : 12, true))
+    return Failure("player-led-pack");
+
+  const bool copied = BlitPacked422Carrier();
   const bool fenced = m_context->FenceLastUse();
   m_packed = copied && fenced;
   if (m_packed)
@@ -4914,8 +4941,17 @@ bool CDVBridgeGLES::ConfirmPlayerLed(const PlayerLedFrame& frame,
   return true;
 }
 
-bool CDVBridgeGLES::ResolveHDR10(bool limited)
+bool CDVBridgeGLES::ResolveHDR10(bool limited, bool packed422)
 {
+  if (packed422)
+  {
+    m_packed = m_hdr10 && m_prepared && !m_direct && m_scanout && m_outputBits == 8 &&
+        EnsurePacked422Carrier() && dvbridge_render_hdr10_policy_pack422(m_renderer, m_playerLedCarrier) &&
+        BlitPacked422Carrier() && m_context->FenceLastUse();
+    if (m_packed)
+      m_submission = {m_pendingIdentity,m_playerLedCarrier,0,++m_submissionSequence,m_asyncEligible};
+    return m_packed || Failure("hdr10-hdmi-422-pack");
+  }
   if (m_hdr10 && m_prepared && m_direct)
   {
     if (limited != m_hdr10Limited) return Failure("hdr10-output-range-changed");

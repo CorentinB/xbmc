@@ -30,7 +30,7 @@ class CVaapiProxy;
 class CWinSystemGbmEGLContext : public KODI::WINDOWING::LINUX::CWinSystemEGL, public CWinSystemGbm
 {
 public:
-  bool SupportsHDR10Reference42212() const;
+  bool SupportsHDR10Reference42212() const { return HDR10Reference42212Depth() != 0; }
   ~CWinSystemGbmEGLContext() override;
 
   bool DestroyWindowSystem() override;
@@ -64,6 +64,7 @@ protected:
   bool InitWindowSystemEGL(EGLint renderableType, EGLint apiType);
   bool ChooseEGLConfig(EGLint renderableType, int bitDepth = 8);
   bool FloatOutputUsable() const;
+  unsigned HDR10Reference42212Depth() const;
   bool RejectHDR10Reference42212(bool requested);
   std::optional<std::pair<uint64_t, std::string>> m_hdr10Reference42212Rejected;
   bool HasLldvRgb16Scanout() const override;

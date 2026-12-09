@@ -325,12 +325,13 @@ public:
 
   bool Initialize(bool allowSoftware = false, bool hdr10 = false,
                   std::shared_ptr<Context> context = {}, bool sdr = false,
-                  unsigned int framebuffer = 0);
+                  unsigned int framebuffer = 0, bool packed422 = false);
   bool PlayerLed() const { return m_playerLed; }
   bool SetHDR10Session(const dvbridge_hdr10_session& session, uint64_t stream = 0,
                       bool limited = false);
   bool SetSDROutputRange(bool limited);
-  bool RebindOutputSurface(bool hdr10, bool sdr = false, unsigned int framebuffer = 0);
+  bool RebindOutputSurface(bool hdr10, bool sdr = false, unsigned int framebuffer = 0,
+                           bool packed422 = false);
   void Reset();
   bool Prepare(const Layer& base, const Layer* enhancement,
                const CDVMetadataBuffer& metadata, dvbridge_geometry geometry, bool allowPacked = false,
@@ -349,6 +350,8 @@ public:
     return true;
   }
   bool Pack(unsigned int framebuffer, int width, int height, bool flipY);
+  bool EnsurePacked422Carrier();
+  bool BlitPacked422Carrier();
   bool PackPlayerLed(DVBRIDGE::LldvTransport transport);
   struct PlayerLedFrame
   {
@@ -390,7 +393,7 @@ public:
   bool PlayerLedCpuHealthy();
   std::optional<PlayerLedCpuOutput> TakePlayerLedCpu();
   bool ConfirmPlayerLed(const PlayerLedFrame& frame, const DVBRIDGE::LldvConnectorStatus& connector);
-  bool ResolveHDR10(bool limited);
+  bool ResolveHDR10(bool limited, bool packed422);
   bool Presented(bool success);
 
 private:
@@ -522,6 +525,7 @@ private:
   uint64_t m_lastPresentedSourcePicture{}, m_nonadvancingSource{}, m_sourceGaps{};
   bool m_firstFrame{true};
   bool m_hdr10{false};
+  bool m_hdr10Packed{};
   bool m_hdr10Limited{false};
   std::optional<dvbridge_hdr10_session> m_hdr10Session;
   uint64_t m_hdr10SessionStream{};

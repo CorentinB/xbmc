@@ -29156,7 +29156,7 @@ msgid "SDR HDMI format"
 msgstr ""
 
 msgctxt "#43861"
-msgid "Available for HDR10 LLDV Reference on supported AMD HDMI outputs."
+msgid "Available for HDR10 LLDV Reference when the HDMI output supports 4:2:2 at 12 bits."
 msgstr ""
 
 msgctxt "#43862"
