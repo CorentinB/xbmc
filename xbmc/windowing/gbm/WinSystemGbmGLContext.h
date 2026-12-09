@@ -97,6 +97,9 @@ public:
   void RefreshDVOutputCapabilities();
   void BeginDVStartupEdidWait();
   bool PendingDVStartupEdid() const;
+  CTVLedEdidRecovery::Owner TVLedEdidOwner(const VideoPicture& picture) const;
+  bool WaitForCommittedTVLedEdid(const VideoPicture& picture);
+  CTVLedEdidRecovery::Result PollTVLedEdid();
   void RefreshHDR10LinkDepth();
   DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
       bool allowModeSwitch = false) const;
@@ -352,6 +355,7 @@ private:
   uint32_t m_lastMasterConnector{};
   uint64_t m_lastMasterPresentationMs{};
   std::atomic<uint64_t> m_dvStartupEdidUntil{};
+
   DVBRIDGE::SourceBinding m_dvImportBinding{};
   dvbridge_geometry m_dvImportGeometry{};
   bool m_dvImportUsable{};

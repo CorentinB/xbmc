@@ -306,14 +306,16 @@ bool CWinSystemGbm::InitWindowSystem()
   CDRMConnector* connector = m_DRM->GetConnector();
   if (connector)
   {
-    std::vector<uint8_t> edid = connector->GetEDID();
 #ifdef HAVE_DVBRIDGE
+    std::vector<uint8_t> edid = connector->GetEDID(false, &m_publishedEdidBlob);
     std::lock_guard lock(m_lldvEdidMutex);
     m_lldvEdid = edid;
     m_lldvDisplay = DVBRIDGE::ReadLldvDisplay(edid.data(), edid.size());
     m_lldvEdidConnector = *connector->GetConnectorId();
     ++m_lldvEdidGeneration;
     m_lldvRejectedTimings = {};
+#else
+    std::vector<uint8_t> edid = connector->GetEDID();
 #endif
     if (!edid.empty())
     {
@@ -1193,11 +1195,42 @@ bool CWinSystemGbm::SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool bl
 }
 
 #ifdef HAVE_DVBRIDGE
+void CWinSystemGbm::TrackTVLedEdid(CTVLedEdidRecovery::Owner owner)
+{
+  const auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (m_tvLedEdidRecovery.Matches(owner) || !connector || !SupportsNativeDVOutput())
+    return;
+
+  if (m_publishedEdidBlob == 0 || m_publishedEdidBlob == UINT64_MAX)
+    return;
+
+  m_tvLedEdidRecovery.Track(owner, connector->GetId(), m_publishedEdidBlob, m_displayEdid,
+                            DVBRIDGE::DiagnosticNowMs());
+  if (m_tvLedEdidRecovery.Matches(owner))
+    m_tvLedEdidMode = m_currentModeId;
+}
+
+CTVLedEdidRecovery::Result CWinSystemGbm::InspectTVLedEdid()
+{
+  const auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  return m_tvLedEdidRecovery.Inspect(connector ? connector->GetId() : 0,
+                                    m_publishedEdidBlob, m_displayEdid,
+                                    m_currentModeId == m_tvLedEdidMode && SupportsNativeDVOutput(),
+                                    DVBRIDGE::DiagnosticNowMs());
+}
+
 bool CWinSystemGbm::RefreshDisplayInfoForVideo()
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
   const auto id = connector && connector->IsConnected() ? *connector->GetConnectorId() : 0;
-  auto edid = id ? connector->GetEDID(true) : std::vector<uint8_t>{};
+  const uint64_t observationStart = DVBRIDGE::DiagnosticNowMs();
+  uint64_t publishedBlob = UINT64_MAX;
+  auto edid = id ? connector->GetEDID(true, &publishedBlob) : std::vector<uint8_t>{};
+  if (connector && m_publishedEdidBlob && m_publishedEdidBlob != UINT64_MAX && !publishedBlob &&
+      m_currentModeId == m_tvLedEdidMode &&
+      m_tvLedEdidRecovery.PublishedLoss(connector->GetId(), m_displayEdid, observationStart))
+    DVBRIDGE::DiagnosticLog(LOGDEBUG, "CB1 TV-led recovery: published EDID withdrawn");
+  m_publishedEdidBlob = publishedBlob;
   bool lldvChanged;
   {
     std::lock_guard lock(m_lldvEdidMutex);

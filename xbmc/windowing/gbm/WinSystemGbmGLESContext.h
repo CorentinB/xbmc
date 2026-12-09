@@ -127,6 +127,9 @@ public:
   void RefreshDVOutputCapabilities();
   void BeginDVStartupEdidWait();
   bool PendingDVStartupEdid() const;
+  CTVLedEdidRecovery::Owner TVLedEdidOwner(const VideoPicture& picture) const;
+  bool WaitForCommittedTVLedEdid(const VideoPicture& picture);
+  CTVLedEdidRecovery::Result PollTVLedEdid();
   void RefreshHDR10LinkDepth();
   bool ToneCurveAvailable(bool hdr) const;
   bool ToneCurveGPUAvailable() const { return m_toneCurveGPU.load(); }

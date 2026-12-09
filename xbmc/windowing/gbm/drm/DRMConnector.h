@@ -39,7 +39,7 @@ public:
   bool IsConnected() { return m_connector->connection == DRM_MODE_CONNECTED; }
   bool CheckConnector(const drmModeModeInfo& mode);
 
-  std::vector<uint8_t> GetEDID(bool refresh = false) const;
+  std::vector<uint8_t> GetEDID(bool refresh = false, uint64_t* publishedBlob = nullptr) const;
 
   /*!
    * \brief Max_FRL_Rate of the sink from the HDMI Forum block of the EDID, 0 if it does no FRL.

@@ -176,8 +176,10 @@ int ParseMaxFrlRate(const std::vector<uint8_t>& edid)
 }
 } // namespace
 
-std::vector<uint8_t> CDRMConnector::GetEDID(bool refresh) const
+std::vector<uint8_t> CDRMConnector::GetEDID(bool refresh, uint64_t* publishedBlob) const
 {
+  if (publishedBlob)
+    *publishedBlob = 0;
 
   uint64_t blob_id = GetPropertyValue("EDID").value_or(0);
   if (refresh)
@@ -185,10 +187,15 @@ std::vector<uint8_t> CDRMConnector::GetEDID(bool refresh) const
     // Refresh the published properties, not the physical link. Video startup
     // must not force a new DDC probe while HDMI is changing modes.
     auto* current = drmModeGetConnectorCurrent(m_fd,m_connector->connector_id);
-    if (!current) return {};
+    if (!current)
+    {
+      if (publishedBlob)
+        *publishedBlob = UINT64_MAX;
+      return {};
+    }
     const auto property = GetPropertyId("EDID");
-    blob_id = 0;
-    if (current->connection == DRM_MODE_CONNECTED)
+    blob_id = current->connection == DRM_MODE_DISCONNECTED ? 0 : UINT64_MAX;
+    if (property && current->connection == DRM_MODE_CONNECTED)
     {
       for (int i = 0; i < current->count_props; ++i)
       {
@@ -202,7 +209,9 @@ std::vector<uint8_t> CDRMConnector::GetEDID(bool refresh) const
     drmModeFreeConnector(current);
   }
 
-  if (blob_id == 0)
+  if (publishedBlob)
+    *publishedBlob = blob_id;
+  if (!blob_id || blob_id == UINT64_MAX)
   {
     CLog::LogF(LOGDEBUG, "failed to find EDID property for connector: {}",
                m_connector->connector_id);
@@ -222,7 +231,6 @@ std::vector<uint8_t> CDRMConnector::GetEDID(bool refresh) const
   auto edid = std::vector<uint8_t>(data, data + blob->length);
 
   drmModeFreePropertyBlob(blob);
-
   return edid;
 }
 

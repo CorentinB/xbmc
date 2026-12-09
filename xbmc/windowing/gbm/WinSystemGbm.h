@@ -9,6 +9,7 @@
 #pragma once
 
 #ifdef HAVE_DVBRIDGE
+#include "TVLedEdidRecovery.h"
 #include "utils/DVBridgeLldv.h"
 #endif
 
@@ -213,6 +214,10 @@ protected:
   bool StageOrdinaryHDR10Recovery();
   void CompleteOrdinaryHDR10Recovery();
   const UTILS::CDisplayInfo* GetDisplayInfo() const { return m_info.get(); }
+  void TrackTVLedEdid(CTVLedEdidRecovery::Owner owner);
+  bool TVLedEdidAbsent() const { return m_publishedEdidBlob == 0; }
+  CTVLedEdidRecovery::Result InspectTVLedEdid();
+  CTVLedEdidRecovery m_tvLedEdidRecovery;
 #endif
   std::unique_ptr<CVideoSync> GetVideoSync(CVideoReferenceClock* clock) override;
 
@@ -346,6 +351,8 @@ private:
   std::string m_lldvModel;
   DVBRIDGE::LldvDisplay m_lldvDisplay;
   uint32_t m_lldvEdidConnector{};
+  uint64_t m_publishedEdidBlob{};
+  std::string m_tvLedEdidMode;
   uint64_t m_lldvEdidGeneration{};
   std::array<unsigned, 10> m_lldvRejectedTimings{};
 #endif
