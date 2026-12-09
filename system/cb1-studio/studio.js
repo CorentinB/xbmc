@@ -129,6 +129,22 @@ function onscreenCaptureInterval(testFps,gpuPreview){
 function captureMatches(f,r) {
   return Boolean(f?.picture && String(f.picture)!=='0' && presentedContextMatches(f,r));
 }
+function sliderReadout(value,key,filterType){
+  const twoDecimals=key==='blackLiftNits'||key==='blackNits'||key==='blackLevel'||key==='offsetNits'||
+    (key==='anchorNits'&&filterType==='shadowLift');
+  const digits=twoDecimals?2:1;
+  return Number(value.toFixed(digits)).toFixed(digits);
+}
+function retainPausedFrameMetrics(frame,previous,receipt) {
+  if(!captureMatches(frame,receipt)||!captureMatches(previous,receipt)||
+      !equalId(frame.picture,receipt.picture)||!equalId(previous.picture,receipt.picture))return frame;
+  const retained={...frame};
+  for(const field of ['frameSourcePeakNits','frameInputPeakNits','frameOutputPeakNits'])
+    if(!(frame[field]>=0)&&previous[field]>=0)retained[field]=previous[field];
+  if(!(frame.dynamicPeakNits?.[0]>0)&&previous.dynamicPeakNits?.[0]>0)
+    retained.dynamicPeakNits=previous.dynamicPeakNits;
+  return retained;
+}
 function framePeakMarker(frame,receipt,max,field='frameInputPeakNits') {
   const peak=frame?.[field];
   if(!frame||!Number.isFinite(peak)||peak<0||!Number.isFinite(max)||max<=0||!captureMatches(frame,receipt))return null;
@@ -379,7 +395,7 @@ function releaseNotesHtml(notes, buildId) {
   return html;
 }
 
-if(typeof module==='object')module.exports={releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
+if(typeof module==='object')module.exports={sliderReadout,retainPausedFrameMetrics,releaseNotesHtml,studioFormatSummary,studioSignalLabels,playbackRoute,portable,onscreenCaptureInterval,captureMatches,framePeakMarker,measuredFramePeak,liveCompatibleOption,mergeLog,createApi,readStudioState,nextSequence,canAttachLive,compatibleReference,intentPresented,unavailableReference,referenceSampleKey,currentReferenceSample,graphAxis,curvePointAt,studioFramePeakPoint,stepFilterValue,letterboxCrop,stableLetterbox,playbackSettingValue,playbackDefaultLabel,playbackSettingLabel,studioOutputSummary,assignedProfileLabel,settingHelp,profileRulesPayload,ruleProfileIssue,ruleDraftChanged};
 if(typeof document!=='undefined')startStudio();
 
 function startStudio() {
@@ -451,12 +467,6 @@ function startStudio() {
   const nits=v=>typeof v==='number'&&Number.isFinite(v)?num(v)+' nits':'Unavailable';
   const blackNits=v=>v>0&&v<.01?'<' + num(.01) + ' nits':nits(v);
   const decimalValue=v=>Number(v.toFixed(2));
-  function sliderReadout(value,key,filterType){
-    const twoDecimals=key==='blackLiftNits'||key==='blackNits'||key==='blackLevel'||
-      (key==='anchorNits'&&filterType==='shadowLift');
-    const digits=twoDecimals?2:1;
-    return Number(value.toFixed(digits)).toFixed(digits);
-  }
   const graphNits=(value,places=0)=>Number.isFinite(value)?value.toLocaleString(languageTag,{
     minimumFractionDigits:places,maximumFractionDigits:places})+' nits':'Unavailable';
   const routes=['SDR → SDR','SDR → HDR','HDR → SDR','HDR → HDR'],families=['SDR','Dolby Vision','HDR10','HDR10+','HLG'];
@@ -2507,7 +2517,8 @@ function startStudio() {
     for(const [index,side] of ['input','output'].entries()){
       ['format','mode','detail'].forEach((field,position)=>put(`onscreen-${side}-${field}`,details[index][position]));
     }
-    $('onscreen-info').dataset.presented=String(Boolean(video));
+    const info=$('onscreen-info'),presented=String(Boolean(video));
+    if(info.dataset.presented!==presented)info.dataset.presented=presented;
   }
   function renderCircuits(){
     const signal=presentedSignal();
@@ -3043,7 +3054,7 @@ function startStudio() {
     const serial=state.player.serial,epoch=captureEpoch;
     const current=()=>page==='editor'&&!analyzer?.holdsPreview()&&!document.hidden&&equalId(serial,state.player?.serial)&&epoch===captureEpoch;
     try{
-      const f=await api('capture',{framePeak:tab==='tone', ...(fast ? {fastPreview:true} : {})});
+      let f=await api('capture',{framePeak:tab==='tone', ...(fast ? {fastPreview:true} : {})});
       if(!current())return;
       if(!captureMatches(f,expectedFrame())||!/^data:image\/jpeg;base64,/.test(f.image)){
         waitCapture('Updating','Waiting for the current presented picture');return;
@@ -3054,10 +3065,15 @@ function startStudio() {
       if(!current()||!captureMatches(f,expectedFrame()))return;
       if(fast&&captureFrame?.gpuPreview&&captureMatches(captureFrame,expectedFrame())&&
           BigInt(f.picture)<=BigInt(captureFrame.picture))return;
-      decoded.id='video-frame';decoded.alt=videoFrame.alt;
       const previousDynamic=captureFrame?.dynamicPeakNits;
+      const sameImage=state.player.paused&&captureFrame?.image===f.image&&!videoFrame.hidden;
+      if(state.player.paused)
+        f=retainPausedFrameMetrics(f,captureFrame,state.observation);
       captureFrame=f;captureSerial=serial;captureFresh=true;
-      videoFrame.replaceWith(decoded);videoFrame=decoded;
+      if(!sameImage){
+        decoded.id='video-frame';decoded.alt=videoFrame.alt;
+        videoFrame.replaceWith(decoded);videoFrame=decoded;
+      }
       $('capture-placeholder').hidden=true;
       $('frame-badge').hidden=!live;$('frame-badge').textContent=live?.receipt.adjusted?'ADJUSTED ON TV':'ORIGINAL ON TV';
       $('capture-status').hidden=true;
@@ -3068,7 +3084,12 @@ function startStudio() {
         queuePreview();
         if((previousDynamic?.[0]<0)!==(latestDynamic?.[0]<0))renderOutput();
       }
-    }catch(e){if(current() && e.message!=='capture-busy')waitCapture('Updating',e.message);}
+    }catch(e){
+      const pausedPicture=state.player?.paused&&captureFresh&&
+        captureMatches(captureFrame,state.observation)&&equalId(captureFrame.picture,state.observation.picture);
+      if(current()&&e.message!=='capture-busy'&&!(e.message==='capture-unavailable'&&pausedPicture))
+        waitCapture('Updating',e.message);
+    }
     finally{--capturePending;}
   }
   function clock(value){
