@@ -312,8 +312,7 @@ struct OutputSelectors
 inline std::optional<OutputSelectors> activeOutputSelectors;
 // File metadata survives rollback of trial output selections.
 inline FixedTonePeak playbackTonePeak{};
-inline std::atomic_uint fixedTonePeakFrames{0};
-inline FixedTonePeak provisionalTonePeak{};
+inline std::atomic<uint64_t> fixedTonePeakToken{};
 // Latest frame preference revision, protected with its selectors.
 inline uint64_t frameOutputRevision{};
 inline uint64_t generatedCurvePresentedRevision{};
@@ -1163,9 +1162,9 @@ inline void SelectOutputSettings(bool nativeDV = true,
     }
     else
     {
-      playbackTonePeak = provisionalTonePeak = {};
+      playbackTonePeak = {};
       // Allow the decoder to expose static metadata after the first queued picture.
-      fixedTonePeakFrames.store(16, std::memory_order_relaxed);
+      fixedTonePeakToken.store(NextRevision(), std::memory_order_relaxed);
     }
     ResolveStartupTransport(defaults, edid);
     // Snapshot transport availability for the file before opening the decoder.
@@ -1197,25 +1196,20 @@ inline void SelectOutputSettings(bool nativeDV = true,
 }
 
 // The fixed mapper keeps the source range over scene changes, seeks and profile switches.
-inline void CaptureFixedTonePeak(double maxCLL, double mastering)
+inline void CaptureFixedTonePeak(uint64_t token, double maxCLL, double mastering)
 {
-  std::lock_guard lock(OutputSettingsMutex());
-  const unsigned remaining = fixedTonePeakFrames.load(std::memory_order_relaxed);
-  if (!activeOutputSelectors || !remaining)
-    return;
   const auto peak = ResolveFixedTonePeak(maxCLL, mastering);
-  if (peak.source == FixedTonePeak::Source::Mastering)
-  {
-    playbackTonePeak = peak;
-    fixedTonePeakFrames.store(0, std::memory_order_relaxed);
+  if (peak.source == FixedTonePeak::Source::Fallback)
     return;
-  }
-  if (peak.source == FixedTonePeak::Source::ContentLight &&
-      provisionalTonePeak.source == FixedTonePeak::Source::Fallback)
-    provisionalTonePeak = peak;
-  if (remaining == 1)
-    playbackTonePeak = provisionalTonePeak;
-  fixedTonePeakFrames.store(remaining - 1, std::memory_order_relaxed);
+
+  std::lock_guard lock(OutputSettingsMutex());
+  if (!token || token != fixedTonePeakToken.load(std::memory_order_relaxed) || !activeOutputSelectors)
+    return;
+  if (peak.source == FixedTonePeak::Source::Mastering)
+    fixedTonePeakToken.store(0, std::memory_order_relaxed);
+  else if (playbackTonePeak.source != FixedTonePeak::Source::Fallback)
+    return;
+  playbackTonePeak = peak;
 }
 
 // Only initial stream admission may seed rules; manual selections use the normal transaction.

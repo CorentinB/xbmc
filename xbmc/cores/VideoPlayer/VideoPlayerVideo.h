@@ -168,6 +168,7 @@ protected:
   VideoPicture m_picture;
 #ifdef HAVE_DVBRIDGE
   uint64_t m_playbackGeneration{};
+  uint64_t m_fixedTonePeakToken{};
 #endif
 
   EOutputState m_outputSate{OUTPUT_NORMAL};

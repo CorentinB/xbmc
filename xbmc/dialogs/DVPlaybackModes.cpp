@@ -2630,8 +2630,8 @@ nlohmann::json CDVPlaybackModes::StudioTargetState()
   const auto video = cache.GetVideoProcessingInfo();
   const auto generation = cache.GetVideoProcessingGeneration();
   const auto sourceType = SourceType();
-  const bool hlg = sourceType == StreamHdrType::HDR_TYPE_HLG;
   const auto circuit = VisibleCurve(ActiveCurveCircuit(sourceType,*prefs));
+  const bool hlg = UsesHlgReference(circuit);
   if (!circuit || !generation || video.informationGeneration != generation ||
       !video.output.stream || !video.output.picture || !video.output.revision ||
       video.output.selectionRevision != prefs->revision || !CircuitPresented(*circuit,video))

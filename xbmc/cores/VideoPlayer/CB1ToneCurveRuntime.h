@@ -155,7 +155,7 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
   config.lutOwner.reset();
   const auto route = RenderRoute(config.source_hdr, config.output_hdr10);
   const auto selected = circuit ? circuit : ManagedCircuit(route);
-  const float sourcePeak = selected == CurveCircuit::HlgToSdr ? 1000.0f : fixedSourcePeak;
+  const float sourcePeak = UsesHlgReference(selected) ? 1000.0f : fixedSourcePeak;
   const float peak = ConversionOutputPeak(curve, config.target_nits);
   if (!selected || !SupportsProcessing(*selected, curve) ||
       !FitsProfileTarget(curve, route, peak,

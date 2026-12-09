@@ -427,7 +427,7 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     // The expansion's SDR reference spans nominal white through 109% super-white.
     const float sdrReferencePeak = expansion || identity || standard ? PL_CB1_SDR_SUPERWHITE_NITS : 100.0f;
     const float sourcePeak = hdrSource ?
-        (circuit == CurveCircuit::HlgToSdr ? 1000 :
+        (UsesHlgReference(circuit) ? 1000 :
          ResolveExpansionSource(dynamic ?
              (scenePeak > 0 ? scenePeak : advanced.previewDynamicFallbackNits) : advanced.sourcePeakNits)) :
         (standard || fixedST ? 100 : sdrReferencePeak);
@@ -457,7 +457,7 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     }
     preview.sourcePeak = dynamic && scenePeak > 0 ? scenePeak : sourcePeak;
     preview.representative = pl_cb1_mastered_base(hdrMapping.mode) ?
-        hdrSource && advanced.sourcePeakNits <= 0 && circuit != CurveCircuit::HlgToSdr :
+        hdrSource && advanced.sourcePeakNits <= 0 && !UsesHlgReference(circuit) :
         dynamic ? scenePeak <= 0 :
         hdrExpansion ? (hdrSource && !advanced.sourcePeakNits) || !mapped :
         !standard && !compressor && !expansion && !identity && !nativeHdr && draft.route != Route::SdrToSdr;

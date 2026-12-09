@@ -65,6 +65,12 @@ enum class CurveCircuit
   SdrExpansionDv,
 };
 
+inline constexpr bool UsesHlgReference(std::optional<CurveCircuit> circuit)
+{
+  return circuit == CurveCircuit::HlgNative || circuit == CurveCircuit::HlgToSdr ||
+         circuit == CurveCircuit::HlgToDv;
+}
+
 struct CircuitSignature
 {
   CurveCircuit circuit;

@@ -197,6 +197,7 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
 {
 #ifdef HAVE_DVBRIDGE
   m_playbackGeneration=DVBRIDGE::PlaybackNotification::Generation();
+  m_fixedTonePeakToken = DVBRIDGE::fixedTonePeakToken.load(std::memory_order_relaxed);
 #endif
 #ifdef HAVE_DVBRIDGE
   m_diagnosticRender.Reset();
@@ -894,6 +895,31 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
   // check for a new picture
   if (decoderState == CDVDVideoCodec::VC_PICTURE)
   {
+#ifdef HAVE_DVBRIDGE
+    if (m_picture.videoBuffer && m_fixedTonePeakToken &&
+        m_fixedTonePeakToken == DVBRIDGE::fixedTonePeakToken.load(std::memory_order_relaxed) &&
+        (m_picture.hasDisplayMetadata || m_picture.hasLightMetadata || m_picture.doviMetadata.Size()))
+    {
+      const auto& mastering = m_picture.displayMetadata;
+      const auto& metadata = m_picture.doviMetadata;
+      // The Dolby mastering record belongs to the decoded picture, like static HEVC SEI.
+      const auto* dovi = reinterpret_cast<const AVDOVIMetadata*>(metadata.Data());
+      double maxCLL = m_picture.hasLightMetadata ? m_picture.lightMetadata.MaxCLL : 0;
+      double master = m_picture.hasDisplayMetadata && mastering.has_luminance ?
+          av_q2d(mastering.max_luminance) : 0;
+      if (dvbridge_metadata_bounds(dovi, metadata.Size()))
+      {
+        if (const auto doviPeak = dvbridge_authored_mastering_peak(dovi); doviPeak > 0)
+          master = doviPeak;
+        else if (!(maxCLL > 0 && maxCLL <= 10000))
+        {
+          if (const auto* level = av_dovi_find_level(dovi, 6))
+            maxCLL = level->l6.max_cll;
+        }
+      }
+      DVBRIDGE::CaptureFixedTonePeak(m_fixedTonePeakToken, maxCLL, master);
+    }
+#endif
     bool hasTimestamp = true;
 
     m_picture.iDuration = frametime;
@@ -1140,21 +1166,6 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
 #endif
 #ifdef HAVE_DVBRIDGE
   if (HandleDVPlaybackFailure(pPicture)) return OUTPUT_ABORT;
-  if (pPicture->videoBuffer && DVBRIDGE::fixedTonePeakFrames.load(std::memory_order_relaxed) &&
-      (pPicture->color_transfer == AVCOL_TRC_SMPTE2084 || pPicture->hasDisplayMetadata ||
-       pPicture->hasLightMetadata || pPicture->doviMetadata.Size()))
-  {
-    const auto& mastering = pPicture->displayMetadata;
-    const auto& metadata = pPicture->doviMetadata;
-    // The Dolby mastering record belongs to the decoded picture, like static HEVC SEI.
-    const auto* dovi = reinterpret_cast<const AVDOVIMetadata*>(metadata.Data());
-    const double doviPeak = dvbridge_metadata_bounds(dovi, metadata.Size()) ?
-        dvbridge_authored_mastering_peak(dovi) : 0;
-    const double hdrPeak = pPicture->hasDisplayMetadata && mastering.has_luminance ?
-        av_q2d(mastering.max_luminance) : 0;
-    DVBRIDGE::CaptureFixedTonePeak(pPicture->hasLightMetadata ? pPicture->lightMetadata.MaxCLL : 0,
-        doviPeak > 0 ? doviPeak : hdrPeak);
-  }
   DVBRIDGE::StreamTelemetry::SourceBits(pPicture->colorBits,pPicture->pixelFormat,pPicture->doviSourceInfo,
       {static_cast<int>(pPicture->color_primaries),static_cast<int>(pPicture->color_transfer),
        pPicture->colorPrimariesGuessed,pPicture->color_range==1,pPicture->strDVELType});
