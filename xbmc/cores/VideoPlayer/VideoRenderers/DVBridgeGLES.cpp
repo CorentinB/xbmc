@@ -26,6 +26,7 @@
 #include "utils/DVBridgeDiagnosticLog.h"
 #include "DVBridgeShaders.h"
 #include "DVBridgeScreenshot.h"
+#include "StudioGpuPreview.h"
 #include "rendering/capture/CaptureTypes.h"
 #include "rendering/capture/CaptureService.h"
 #include "rendering/capture/CaptureReadback.h"
@@ -2552,6 +2553,7 @@ CDVBridgeGLES::CDVBridgeGLES(bool playerLed) : m_playerLed(playerLed)
 CDVBridgeGLES::~CDVBridgeGLES()
 {
   ClearInheritedGLErrors();
+  m_studioGpuPreview.reset();
   m_playerLedCpu.reset();
   cb1_hdr10plus_analysis_destroy(&m_hdr10plusAnalysis);
   cb1_hdr10plus_analysis_destroy(&m_hdr10plusGradedAnalysis);
@@ -4187,6 +4189,36 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
   const bool scanout = carrier || sdr || directHDR;
   const auto framebuffer = scanout ? m_scanoutFramebuffer : GetPQFramebuffer(false);
   if (!scanout && !framebuffer) return failed("direct-target");
+  float decode[12];
+  pl_matrix3x3 linear{};
+  if (carrier)
+  {
+    dvbridge_carrier_color color{};
+    if (!dvbridge_candidate_color(policy ? policy->candidate : dvbridge_render_candidate(m_renderer), &color))
+      return failed("carrier-color");
+    pl_matrix3x3 rgbToLms{};
+    std::memcpy(rgbToLms.m, color.linear, sizeof(rgbToLms.m));
+    linear={{{3.06441879f,-2.16597676f,.10155818f},
+        {-.65612108f,1.78554118f,-.12943749f},{.01736321f,-.04725154f,1.03004253f}}};
+    pl_matrix3x3_mul(&linear, &rgbToLms);
+    for (unsigned int row = 0; row < 3; ++row)
+    {
+      decode[4 * row + 3] = 0.0f;
+      for (unsigned int col = 0; col < 3; ++col)
+      {
+        decode[4 * row + col] = color.nonlinear[row][col];
+        decode[4 * row + 3] -= color.nonlinear[row][col] * color.offset[col];
+      }
+    }
+    if (deferred && m_gl)
+    {
+      if (!m_studioGpuPreview)
+        m_studioGpuPreview = std::make_unique<StudioGpuPreview>(m_gl->gpu);
+      if (m_studioGpuPreview->Read(framebuffer, m_scanout->params.w, m_scanout->params.h,
+                                   maxWidth, maxHeight, decode, &linear.m[0][0], out))
+        return true;
+    }
+  }
   GLint previous=0;
   glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&previous);
   glBindFramebuffer(GL_READ_FRAMEBUFFER,framebuffer);
@@ -4239,24 +4271,6 @@ bool CDVBridgeGLES::ReadScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out
       pixels.format=AV_PIX_FMT_RGBA;
     }
     if (pixels.format!=AV_PIX_FMT_RGBA) return failed("unsupported-format",int(pixels.format));
-    dvbridge_carrier_color color{};
-    if (!dvbridge_candidate_color(policy ? policy->candidate : dvbridge_render_candidate(m_renderer), &color))
-      return failed("carrier-color");
-    pl_matrix3x3 rgbToLms{};
-    std::memcpy(rgbToLms.m, color.linear, sizeof(rgbToLms.m));
-    pl_matrix3x3 linear={{{3.06441879f,-2.16597676f,.10155818f},
-        {-.65612108f,1.78554118f,-.12943749f},{.01736321f,-.04725154f,1.03004253f}}};
-    pl_matrix3x3_mul(&linear, &rgbToLms);
-    float decode[12];
-    for (unsigned int row = 0; row < 3; ++row)
-    {
-      decode[4 * row + 3] = 0.0f;
-      for (unsigned int col = 0; col < 3; ++col)
-      {
-        decode[4 * row + col] = color.nonlinear[row][col];
-        decode[4 * row + 3] -= color.nonlinear[row][col] * color.offset[col];
-      }
-    }
     if (deferred)
     {
       std::copy_n(decode, deferred->decode.size(), deferred->decode.begin());

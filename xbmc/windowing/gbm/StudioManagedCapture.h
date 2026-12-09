@@ -55,7 +55,10 @@ public:
     m_result.stride = pixels.stride;
     m_result.format = pixels.format;
     m_result.colorEncodingVerified = pixels.colorEncodingVerified;
-    m_result.color = GetOutputColorMetadata(window);
+    m_result.studioSrgb = pixels.studioSrgb;
+    m_result.color = pixels.studioSrgb
+        ? ImageColorMetadata{AVCOL_PRI_BT709, AVCOL_TRC_IEC61966_2_1, AVCOL_RANGE_JPEG}
+        : GetOutputColorMetadata(window);
     m_result.content = CaptureContent::COMPOSITE;
     m_result.identity = identity;
     if (m_request->spec.studioPeak)

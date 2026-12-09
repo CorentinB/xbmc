@@ -39,6 +39,7 @@ extern "C"
 #endif
 
 namespace CB1 { struct GeneratedCurveAdmission; }
+class StudioGpuPreview;
 class VideoSourceSideData;
 struct VideoPicture;
 struct gbm_bo;
@@ -528,6 +529,7 @@ private:
   unsigned m_pendingHDR10Fallback{0}, m_hdr10FallbackReason{0};
   unsigned m_outputBits{8};
   // All methods, including destruction, require the owning GL context/thread.
+  std::unique_ptr<StudioGpuPreview> m_studioGpuPreview;
   pl_opengl m_gl = nullptr;
   pl_log m_log = nullptr;
   dvbridge_renderer* m_renderer = nullptr;

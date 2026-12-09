@@ -118,6 +118,7 @@ struct CaptureResult
   float frameOutputPeakNits{-1.0f}; // Sampled film luminance after display processing, before overlays.
   std::array<float, 3> dynamicPeak{}; // Applied scene peak, fallback mastering peak and scene mean.
   StudioReferenceCarrier referenceCarrier;
+  bool studioSrgb{false};
 };
 
 } // namespace CAPTURE

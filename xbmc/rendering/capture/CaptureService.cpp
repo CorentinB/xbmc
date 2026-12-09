@@ -62,13 +62,28 @@ std::unique_ptr<CCaptureHandle> CCaptureService::Submit(const CaptureSpec& spec,
   return std::make_unique<CCaptureHandle>(*this, std::move(request));
 }
 
-StudioCaptureStatus CCaptureService::CaptureStudio(CaptureResult& sdr, bool framePeak)
+StudioCaptureStatus CCaptureService::CaptureStudio(CaptureResult& sdr, bool framePeak,
+                                                   bool fastPreview)
 {
   std::unique_lock lock(m_studioLock, std::try_to_lock);
-  if (!lock || std::chrono::steady_clock::now() < m_studioNext)
+  if (!lock || std::chrono::steady_clock::now() < m_studioNext ||
+      m_fastStudioCaptures.load() >= (fastPreview ? 2u : 1u))
     return StudioCaptureStatus::BUSY;
 
+  // Allow the next GPU capture to wait for its own presentation while the
+  // previous HTTP request is finishing. CPU color conversion remains serial.
+  struct Ticket
+  {
+    std::atomic_uint* active{};
+    ~Ticket() { if (active) --*active; }
+  } ticket;
   m_studioNext = std::chrono::steady_clock::now() + std::chrono::milliseconds(41);
+  if (fastPreview)
+  {
+    ticket.active = &m_fastStudioCaptures;
+    ++m_fastStudioCaptures;
+    lock.unlock();
+  }
   CaptureSpec spec{CaptureContent::COMPOSITE, CaptureCadence::ONESHOT, StudioCaptureWidth, StudioCaptureHeight,
                    CaptureFormat::NATIVE, true, framePeak};
   auto handle = Submit(spec);
@@ -81,7 +96,8 @@ StudioCaptureStatus CCaptureService::CaptureStudio(CaptureResult& sdr, bool fram
     return StudioCaptureStatus::UNAVAILABLE;
   // The managed tap has already proved this presentation. Decode its owned
   // carrier here, on the HTTP capture consumer, not before the EGL swap.
-  if (!DecodeStudioReferenceCarrier(result) || !result.colorEncodingVerified)
+  if ((fastPreview && !result.studioSrgb) ||
+      !DecodeStudioReferenceCarrier(result) || !result.colorEncodingVerified)
     return StudioCaptureStatus::UNAVAILABLE;
 
   // Ordinary full-range sRGB is already the browser encoding; the same

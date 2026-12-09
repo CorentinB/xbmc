@@ -489,7 +489,7 @@ function startStudio() {
   let previewRetryAt=0,previewRetried=false,previewContext=null;
   let live=null,liveBusy=false,receiptWait=null,liveTimer=0,previewTimer=0,previewBusy=false,previewAgain=false,previewPoints=[],previewMarkers={};
   let circuitChoices=null,circuitReading=false,circuitSwitching=false,circuitReconciling=false,circuitFeedback='';
-  let stateBusy=false,captureBusy=false,captureFrame=null,seekDragging=false,playerBusy=false,saveBusy=false,openingEditor=false;
+  let stateBusy=false,capturePending=0,captureFrame=null,seekDragging=false,playerBusy=false,saveBusy=false,openingEditor=false;
   let playbackSettings=null,settingsReading=false,settingsWriting=false;
   const ruleDrafts=new Map(),ruleBusy=new Set();
   let log=null,logSource='current',logPaused=false,logBusy=false,logEpoch=0,onConfirm=null;
@@ -2835,14 +2835,15 @@ function startStudio() {
   }
   async function capture(){
     if(analyzer?.holdsPreview())return;
-    if(captureBusy||document.hidden||page!=='editor'||circuitPending()||!state.player?.playing)return;
+    const fast = testPreviewPipeline && captureFrame?.gpuPreview && state.playback?.circuit==='dv-dv-master';
+    if(capturePending>=(fast?2:1)||document.hidden||page!=='editor'||circuitPending()||!state.player?.playing)return;
     const expected=expectedFrame();
     if(!expected||expected.state!=='presented'){waitCapture('Pending','Waiting for a presented picture');return;}
-    captureBusy=true;
+    ++capturePending;
     const serial=state.player.serial,epoch=captureEpoch;
     const current=()=>page==='editor'&&!analyzer?.holdsPreview()&&!document.hidden&&equalId(serial,state.player?.serial)&&epoch===captureEpoch;
     try{
-      const f=await api('capture',{framePeak:tab==='tone'});
+      const f=await api('capture',{framePeak:tab==='tone', ...(fast ? {fastPreview:true} : {})});
       if(!current())return;
       if(!captureMatches(f,expectedFrame())||!/^data:image\/jpeg;base64,/.test(f.image)){
         waitCapture('Updating','Waiting for the current presented picture');return;
@@ -2851,6 +2852,8 @@ function startStudio() {
       decoded.src=f.image;
       await decoded.decode();
       if(!current()||!captureMatches(f,expectedFrame()))return;
+      if(fast&&captureFrame?.gpuPreview&&captureMatches(captureFrame,expectedFrame())&&
+          BigInt(f.picture)<=BigInt(captureFrame.picture))return;
       decoded.id='video-frame';decoded.alt=videoFrame.alt;
       const previousDynamic=captureFrame?.dynamicPeakNits;
       captureFrame=f;captureSerial=serial;captureFresh=true;
@@ -2866,7 +2869,7 @@ function startStudio() {
         if((previousDynamic?.[0]<0)!==(latestDynamic?.[0]<0))renderOutput();
       }
     }catch(e){if(current() && e.message!=='capture-busy')waitCapture('Updating',e.message);}
-    finally{captureBusy=false;}
+    finally{--capturePending;}
   }
   function clock(value){
     if(typeof value!=='number'||!Number.isFinite(value))return '—';
@@ -3544,8 +3547,10 @@ function startStudio() {
   setInterval(()=>{if(signedIn&&canRefreshCatalogue())refreshCatalogue(true).catch(()=>{});},5000);
   setInterval(()=>{if(signedIn)refreshState();},1250);
   setInterval(()=>{if(signedIn)heartbeat();},1250);
-  const testOnscreenFps = new URLSearchParams(location.search).get('onscreenFps');
-  const captureInterval = ['1', '10', '24'].includes(testOnscreenFps) ? 1000 / Number(testOnscreenFps) : 800;
+  const testOptions = new URLSearchParams(location.search);
+  const testOnscreenFps = testOptions.get('onscreenFps');
+  const testPreviewPipeline = testOptions.get('previewPipeline')==='1';
+  const captureInterval = ['1', '10', '12', '24'].includes(testOnscreenFps) ? 1000 / Number(testOnscreenFps) : 800;
   setInterval(()=>{if(signedIn)capture();},captureInterval);
   setInterval(()=>{if(signedIn&&page==='logs')loadLog();else if(signedIn&&page==='playback-settings')loadPlaybackSettings();},2000);
 }

@@ -138,13 +138,13 @@ Json BuildInfo()
           {"nscaleFast",KODI::VIDEO::UPSCALER::ExternalNScaleVersion(KODI::VIDEO::UPSCALER::EXTERNAL_LAST)}};
 }
 
-Json Capture(bool framePeak)
+Json Capture(bool framePeak, bool fastPreview)
 {
   using namespace KODI::RENDERING::CAPTURE;
   const auto service=CServiceBroker::GetCaptureService();
   if(!service) return Error("capture-unavailable");
   CaptureResult result;
-  const auto status=service->CaptureStudio(result,framePeak);
+  const auto status=service->CaptureStudio(result,framePeak,fastPreview);
   if(status!=StudioCaptureStatus::OK) return Error(status==StudioCaptureStatus::BUSY?"capture-busy":"capture-unavailable");
   if (!result.width || !result.height || result.width > StudioCaptureWidth ||
       result.height > StudioCaptureHeight || !result.identity.Valid())
@@ -163,6 +163,8 @@ Json Capture(bool framePeak)
     {"generation",id.generation},{"stream",id.stream},{"picture",id.picture},{"selectionRevision",id.selectionRevision},
     {"id",id.profileId},{"profileRevision",id.profileRevision},
     {"image","data:image/jpeg;base64,"+Base64::Encode(reinterpret_cast<const char*>(encoded),static_cast<unsigned int>(size))}};
+  if (result.studioSrgb)
+    response["gpuPreview"] = true;
   if(framePeak && std::isfinite(result.frameSourcePeakNits) && result.frameSourcePeakNits>=0)
     response["frameSourcePeakNits"]=result.frameSourcePeakNits;
   if(framePeak && std::isfinite(result.frameInputPeakNits) && result.frameInputPeakNits>=0)
@@ -579,7 +581,11 @@ Json Dispatch(const Json& request)
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioSettingsRequest(request);});
   if(op=="videoAnalyzer")return ReadVideoAnalyzer(request["seq"].get<uint64_t>(),
       request.value("picture",uint64_t{}),request.value("freeze",false));
-  if(op=="capture")return Capture(request.contains("framePeak") && request["framePeak"].is_boolean() && request["framePeak"].get<bool>());
+  if (op == "capture")
+    return Capture(request.contains("framePeak") && request["framePeak"].is_boolean() &&
+                       request["framePeak"].get<bool>(),
+                   request.contains("fastPreview") && request["fastPreview"].is_boolean() &&
+                       request["fastPreview"].get<bool>());
   if(op=="logRead" || op=="logDownload" || op=="sharePrepare" || op=="shareCreate")return CB1::Studio::HandleStudioLogRequest(request);
   if(op=="playback")return OnNativeOwner([request]{return PlaybackCommand(request);});
   if(op=="bypass")return OnNativeOwner([request]{

@@ -70,7 +70,7 @@ public:
   std::unique_ptr<CCaptureHandle> Submit(const CaptureSpec& spec, CaptureCallback callback = {});
 
   //! Worker thread only: one low-priority, bounded composite, verified sRGB.
-  StudioCaptureStatus CaptureStudio(CaptureResult& sdr, bool framePeak = false);
+  StudioCaptureStatus CaptureStudio(CaptureResult& sdr, bool framePeak = false, bool fastPreview = false);
   bool TakeStudioPeakRequest(bool retry = false);
   std::shared_ptr<CaptureRequest> StudioPeakRequest();
 
@@ -129,6 +129,7 @@ private:
 
   mutable CCriticalSection m_lock;
   std::mutex m_studioLock;
+  std::atomic_uint m_fastStudioCaptures{0};
   SwsContext* m_studioSws{}; // owned by the Studio worker, guarded by m_studioLock
   std::chrono::steady_clock::time_point m_studioNext{};
   std::atomic<bool> m_hasPending{false};
