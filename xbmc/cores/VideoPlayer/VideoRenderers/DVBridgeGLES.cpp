@@ -3838,6 +3838,8 @@ void CDVBridgeGLES::BeginStudioPeak(double pts, bool source)
 void CDVBridgeGLES::FinishStudioAnalyzer(bool accepted, float target, bool pagePending)
 {
   using namespace KODI::RENDERING::CAPTURE;
+  if (accepted)
+    m_studioPresentedDynamicPeak.Remember(StudioScreenshotIdentity(), StudioDynamicPeak());
   if (!m_analyzerPending)
     return;
   const bool sampled = dvbridge_renderer_finish_studio_analyzer(m_renderer, accepted);
@@ -3964,7 +3966,7 @@ std::array<float, 3> CDVBridgeGLES::StudioDynamicPeak() const
   std::array<float, 3> result{};
   if (m_pendingCurveRevision)
     dvbridge_renderer_studio_dynamic_peak(m_renderer,&result[0],&result[1],&result[2]);
-  return result;
+  return m_studioPresentedDynamicPeak.Resolve(StudioScreenshotIdentity(), result);
 }
 
 float CDVBridgeGLES::StudioOutputPeak() const

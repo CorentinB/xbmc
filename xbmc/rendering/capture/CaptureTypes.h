@@ -82,6 +82,32 @@ struct StudioFrameIdentity
   bool operator==(const StudioFrameIdentity&) const = default;
 };
 
+// A capture may repaint the same scanout picture without a fresh DTM sample.
+struct StudioPresentedDynamicPeak
+{
+  void Remember(const StudioFrameIdentity& id, const std::array<float, 3>& measurement)
+  {
+    if (identity != id || measurement[0] != 0 || measurement[1] <= 0)
+    {
+      identity = id;
+      peak = measurement;
+    }
+  }
+
+  std::array<float, 3> Resolve(const StudioFrameIdentity& id,
+                               const std::array<float, 3>& measurement) const
+  {
+    return id.Valid() && id == identity && measurement[0] == 0 &&
+                   peak[0] > 0 && measurement[1] == peak[1]
+               ? peak
+               : measurement;
+  }
+
+private:
+  StudioFrameIdentity identity{};
+  std::array<float, 3> peak{};
+};
+
 // Studio can deliver a confirmed raw DV carrier to its consumer without
 // doing the CPU color conversion on the presentation thread.
 struct StudioReferenceCarrier

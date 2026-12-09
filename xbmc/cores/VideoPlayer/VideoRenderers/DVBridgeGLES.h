@@ -475,6 +475,7 @@ private:
     bool tvLed, pagePending;
   };
   std::vector<AnalyzerReceipt> m_analyzerReceipts;
+  KODI::RENDERING::CAPTURE::StudioPresentedDynamicPeak m_studioPresentedDynamicPeak;
   double m_analyzerSeconds{};
   bool m_analyzerPending{};
   dvbridge_identity m_failedIdentity{};
