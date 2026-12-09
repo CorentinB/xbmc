@@ -621,7 +621,7 @@ Json Dispatch(const Json& request)
   }
   if(op=="systemJob")
   {
-    if(request["command"]=="confirm" || request["command"]=="restart")
+    if(request["command"]=="confirm" || request["command"]=="restart" || request["command"]=="recover_profile")
       return OnNativeOwner([request]{
         const auto reason=CDVPlaybackModes::StudioSystemBlocked();
         if (!reason.empty())

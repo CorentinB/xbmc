@@ -3281,6 +3281,8 @@ function startStudio() {
     $('system-discard').hidden=!systemAvailable||systemState.recovery_required||
       !['rejected','installing'].includes(systemState.pending?.state);
     $('system-discard').disabled=busy||Boolean(systemState.restarting);
+    $('system-recover-settings').hidden=!systemAvailable||!systemState.saved_profile;
+    $('system-recover-settings').disabled=busy||Boolean(restartBlocked);
     $('system-status').textContent=!systemAvailable?t('Updates are not configured on this build.'):t(systemMessage);
     $('system-versions').hidden=!systemEntries.length;
     $('system-version').innerHTML=systemEntries.map(entry=>option(entry.id,releaseLabel(entry),entry.id===systemEntry)).join('');
@@ -3302,7 +3304,7 @@ function startStudio() {
     const progress=$('system-progress');
     progress.hidden=command!=='download';progress.removeAttribute('value');
     systemMessage=command==='catalogue'?'32513':command==='download'?'32514':
-      ['confirm','restart'].includes(command)?'Restarting…':'';
+      ['confirm','restart','recover_profile'].includes(command)?'Restarting…':'';
     renderSystem();
     for(;;){
       await new Promise(resolve=>setTimeout(resolve,500));
@@ -3310,7 +3312,7 @@ function startStudio() {
       try{
         job=(await api('systemStatus')).job;
       }catch(error){
-        if(!['confirm','restart'].includes(command)||
+        if(!['confirm','restart','recover_profile'].includes(command)||
            !(error instanceof TypeError||error.name==='TimeoutError'||error.name==='AbortError'||error.message==='login-required'))throw error;
         systemState.restarting=true;
         return;
@@ -3352,7 +3354,7 @@ function startStudio() {
       systemMessage='32518';
     }else if(command==='confirm'){
       systemState.pending=true;systemMessage='32535';
-    }else if(command==='restart'){
+    }else if(command==='restart'||command==='recover_profile'){
       systemState.restarting=true;systemMessage='Restarting…';
     }
     renderSystem();
@@ -3393,6 +3395,18 @@ function startStudio() {
       applySystemReceipt('discard',await systemJob('discard'));
     }catch(error){systemFailure(error);}
   }));
+  bind('system-recover-settings',()=>{
+    const saved=systemState.saved_profile;
+    if(!saved||$('system-recover-settings').disabled)return;
+    const date=new Intl.DateTimeFormat(languageTag,{dateStyle:'medium',timeStyle:'short'})
+      .format(new Date(saved.saved_at*1000));
+    const details='<p>'+esc(date)+'</p><p>'+esc(t('32541'))+'</p>';
+    dialog(t('32540'),details,t('32540'),async()=>{
+      try{
+        applySystemReceipt('recover_profile',await systemJob('recover_profile',{digest:saved.sha256}));
+      }catch(error){systemFailure(error);}
+    });
+  });
   bind('system-version',event=>{systemEntry=event.target.value;renderSystem();},'change');
   bind('system-release-notes',()=>{
     const entry=systemEntries.find(entry=>entry.id===systemEntry);

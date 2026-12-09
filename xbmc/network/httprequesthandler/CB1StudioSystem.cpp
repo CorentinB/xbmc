@@ -53,13 +53,14 @@ public:
     if (m_job.value("running", false))
       return Error("system-job-busy");
     const auto command = request.at("command").get<std::string>();
-    const auto release = request.value("release", std::string{});
+    const auto argument = command == "recover_profile" ? request.at("digest").get<std::string>()
+                                                        : request.value("release", std::string{});
     const auto action = request.value("action", std::string{});
     m_job = {{"command", command}, {"running", true}, {"jobId", std::to_string(++m_serial)}};
     try
     {
-      m_worker = std::jthread([this, command, release, action](std::stop_token stop) {
-        Run(stop, command, release, action);
+      m_worker = std::jthread([this, command, argument, action](std::stop_token stop) {
+        Run(stop, command, argument, action);
       });
     }
     catch (const std::system_error&)
@@ -86,7 +87,7 @@ private:
       m_job["result"] = std::move(result);
   }
 
-  void Run(std::stop_token stop, const std::string& command, const std::string& release,
+  void Run(std::stop_token stop, const std::string& command, const std::string& argument,
            const std::string& action)
   {
     int fd[2];
@@ -105,7 +106,7 @@ private:
     {
       const auto arg = [](const char* value) { return const_cast<char*>(value); };
       char* argv[] = {arg(MANAGER.data()), arg(command.c_str()),
-                      release.empty() ? nullptr : arg(release.c_str()),
+                      argument.empty() ? nullptr : arg(argument.c_str()),
                       action.empty() ? nullptr : arg(action.c_str()), nullptr};
       status = posix_spawn(&pid, argv[0], &files, nullptr, argv, environ);
     }
@@ -195,6 +196,16 @@ bool ValidSystemRequest(const Json& request)
   if (*command == "status" || *command == "catalogue" || *command == "restart" ||
       *command == "discard")
     return request.size() == 3;
+  if (*command == "recover_profile")
+  {
+    const auto digest = request.find("digest");
+    if (request.size() != 4 || digest == request.end() || !digest->is_string())
+      return false;
+    const auto& value = digest->get_ref<const std::string&>();
+    return value.size() == 64 && std::all_of(value.begin(), value.end(), [](unsigned char ch) {
+      return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+    });
+  }
   const auto release = request.find("release"), action = request.find("action");
   return (*command == "download" || *command == "confirm") && request.size() == 5 &&
          release != request.end() && release->is_string() &&
