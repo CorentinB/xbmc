@@ -29250,3 +29250,11 @@ msgstr ""
 msgctxt "#42810"
 msgid "The next boot could not be scheduled."
 msgstr ""
+
+msgctxt "#43875"
+msgid "Profile"
+msgstr ""
+
+msgctxt "#43876"
+msgid "GPU load"
+msgstr ""
