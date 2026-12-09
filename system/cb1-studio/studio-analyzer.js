@@ -450,7 +450,9 @@ function connectVideoAnalyzer(api, visible, translate, preview, selection) {
       const index=Number(clipping.cells[i])-1;
       if(index<0 || !active[index]) continue;
       ctx.fillStyle=index===0?'#ff646ebb':'#699affbb';
-      ctx.fillRect(i%overlay.width,Math.floor(i/overlay.width),1,1);
+      // The GLES scope raster starts at the bottom of the picture.
+      const row = overlay.height - 1 - Math.floor(i / overlay.width);
+      ctx.fillRect(i % overlay.width, row, 1, 1);
     }
   }
 
