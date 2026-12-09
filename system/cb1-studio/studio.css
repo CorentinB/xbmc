@@ -675,6 +675,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .speed-legend span:not(.speed-active)::before { border-top-style:dashed; }
 @container (max-width:810px) {
   .recipe-line:has(#adaptation-speed-control:not([hidden])) .base-mapping-group { flex-basis:174px; }
+  .recipe-line:has(#adaptation-speed-control:not([hidden])):has(#dynamic-compression-controls[hidden]) .base-mapping-group { flex-basis:208px; }
   .recipe-line:has(#adaptation-speed-control:not([hidden])) .recipe-fields { gap:7px; }
   .recipe-line:has(#adaptation-speed-control:not([hidden])) .recipe-value input { width:29px; }
   #editor .recipe-line:has(#adaptation-speed-control:not([hidden])) .tonal-step { width:14px; }
@@ -1049,10 +1050,6 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 }
 #graph-panel .graph-readout {justify-content:flex-end}
 #onscreen .onscreen-info {column-gap:18px}
-#onscreen .onscreen-info-side {
-  grid-template-columns:max-content minmax(0,1fr);grid-template-rows:repeat(3,auto);gap:2px 8px;
-}
-#onscreen .onscreen-info-side > :is(span:first-child,strong) {grid-column:1/-1;margin:0}
 #onscreen .onscreen-actions .frame-segments {
   display:grid;grid-template-columns:repeat(2,minmax(76px,1fr));width:max-content;height:34px;
 }
