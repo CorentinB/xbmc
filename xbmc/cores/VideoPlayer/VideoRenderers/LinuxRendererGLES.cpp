@@ -1927,7 +1927,7 @@ dvbridge_geometry CLinuxRendererGLES::DVBridgeGeometry()
 #endif
 
 #ifdef HAVE_DVBRIDGE
-bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule)
+bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule, bool& rejected)
 {
   auto& cache = rule ? m_ruleShaderUpscaler : m_shaderUpscaler;
   const auto& buf = m_buffers[index];
@@ -2053,10 +2053,23 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule)
       (scissor[0] == 0 && scissor[1] == 0 && scissor[2] == width && scissor[3] == height);
 
   bool rendered = false;
+  std::optional<NativeCurveDraw> curveDraw;
   const bool sourceReady = std::all_of(image.planes, image.planes + image.num_planes,
                                       [](const auto& plane) { return plane.texture != nullptr; });
   if (sourceReady && target && fullScissor)
   {
+    CB1::Processing::Config profile{};
+    if (hdr && buf.curveSource == StreamHdrType::HDR_TYPE_HDR10)
+      curveDraw = PrepareNativeCurve(buf, m_currentField, &profile);
+    rejected = curveDraw && curveDraw->rejected;
+    if (rejected)
+    {
+      pl_tex_destroy(gpu, &output.planes[0].texture);
+      for (int i = 0; i < image.num_planes; ++i)
+        pl_tex_destroy(gpu, &image.planes[i].texture);
+      return false;
+    }
+
     glDisable(GL_SCISSOR_TEST);
     auto params = pl_render_default_params;
     // Kodi owns the pixels outside the video rectangle, including the GUI and bars.
@@ -2065,6 +2078,21 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule)
     params.num_hooks = static_cast<int>(scaler.hooks.size());
     params.upscaler = &pl_filter_bilinear;
     params.skip_caching_single_frame = true;
+    pl_cb1_luminance_curve curve{};
+    bool graded = curveDraw && curveDraw->pixelsChanged;
+    if (graded)
+    {
+      curve.revision = profile.revision;
+      curve.count = profile.num_points;
+      curve.processing = &profile.processing;
+      curve.hdr_mapping = profile.hdr_mapping;
+      for (unsigned i = 0; i < curve.count; ++i)
+      {
+        curve.source[i] = profile.points[i].source_nits;
+        curve.output[i] = profile.points[i].output_nits;
+      }
+    }
+
     bool drawn = false;
     const auto draw = [&]() {
       if (external)
@@ -2078,15 +2106,44 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule)
           ExternalNeedsAdapter(hdr, hlg, buf.m_srcFullRange, buf.m_srcBits);
       const bool prepared = !needsAdapter ||
           AdaptExternalInput(gpu, scaler.renderer, scaler.adaptedInput, image, externalSignal, adapted);
-      drawn = prepared &&
-          pl_render_image(scaler.renderer, needsAdapter ? &adapted : &image, &output, &params);
+      if (!prepared)
+        return false;
+      const auto& input = needsAdapter ? adapted : image;
+      if (graded)
+      {
+        // Grade only the film in the scaler's existing output pass. Keep the
+        // full PQ carrier and let the profile own the only luminance mapping.
+        auto pqInput = input;
+        auto pqOutput = output;
+        pqInput.color.hdr = pqOutput.color.hdr = {};
+        pqInput.color.hdr.max_luma = pqOutput.color.hdr.max_luma = 10000.0f;
+        auto gradeParams = params;
+        gradeParams.peak_detect_params = nullptr;
+        drawn = pl_render_image_cb1_curve(scaler.renderer, &pqInput, &pqOutput, &gradeParams, &curve);
+      }
+      else
+        drawn = pl_render_image(scaler.renderer, &input, &output, &params);
       const auto errors = pl_renderer_get_errors(scaler.renderer);
       return drawn && !errors.errors && !errors.num_disabled_hooks &&
                  (!external || scaler.externalPasses.AllExecuted());
     };
-    rendered = scaler.redraw.Render(buf.shaderPicture, m_fps,
-        CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS(), image.crop, output,
-        framebuffer, draw);
+    const auto repeat = [&](uint64_t gradeRevision) {
+      return scaler.redraw.Render(buf.shaderPicture, m_fps,
+          CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS(), image.crop, output,
+          framebuffer, draw, gradeRevision);
+    };
+    rendered = repeat(graded ? curveDraw->resourceRevision : 0);
+    if (!rendered && graded)
+    {
+      RefuseNativeCurve(*curveDraw, buf, curveDraw->curveId);
+      rejected = curveDraw->rejected;
+      graded = false;
+      if (!rejected)
+      {
+        pl_renderer_reset_errors(scaler.renderer, nullptr);
+        rendered = repeat(0);
+      }
+    }
     if (rendered && external && !scaler.reported)
     {
       CLog::Log(LOGDEBUG, "External video upscaler {} executed for {}x{} to {}x{} (signal {})",
@@ -2094,7 +2151,7 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule)
                 request->key.targetWidth, request->key.targetHeight, request->key.signal);
       scaler.reported = true;
     }
-    if (!rendered)
+    if (!rendered && !rejected)
     {
       cache->ready = false;
       const auto errors = pl_renderer_get_errors(scaler.renderer);
@@ -2115,10 +2172,47 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule)
   glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
   if (scissorEnabled)
     glEnable(GL_SCISSOR_TEST);
+  if (rendered)
+  {
+    if (!curveDraw)
+      curveDraw = PrepareUnsupportedNativeCurve(buf);
+    if (curveDraw && !curveDraw->rejected)
+    {
+      StageNativeCurve(*curveDraw, buf);
+      const bool studio = curveDraw->pixelsChanged && NativeStudioPeakRequested();
+      if (curveDraw->pixelsChanged && (curveDraw->dynamicSample || studio))
+      {
+        // Sample the original video cheaply. The scene estimator must not see
+        // the already mapped pixels or execute the shader upscaler a second time.
+        SampleNativeStudioPeak(*curveDraw, buf, [&](const float*) {
+          GLint replayFbo{}, replayViewport[4]{};
+          glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &replayFbo);
+          glGetIntegerv(GL_VIEWPORT, replayViewport);
+          pl_opengl_wrap_params replayTarget{};
+          replayTarget.framebuffer = replayFbo;
+          replayTarget.width = replayViewport[2];
+          replayTarget.height = replayViewport[3];
+          replayTarget.iformat = targetParams.iformat == GL_RGBA8 ? GL_RGBA8 : GL_RGB10_A2;
+          auto sample = output;
+          sample.planes[0].texture = pl_opengl_wrap(gpu, &replayTarget);
+          if (!sample.planes[0].texture)
+            return false;
+          sample.crop = {0, 0, static_cast<float>(replayViewport[2]),
+                                 static_cast<float>(replayViewport[3])};
+          auto params = pl_render_fast_params;
+          params.peak_detect_params = nullptr;
+          const bool ok = pl_render_image(scaler.renderer, &image, &sample, &params);
+          pl_tex_destroy(gpu, &sample.planes[0].texture);
+          return ok;
+        }, studio);
+      }
+    }
+    rejected = curveDraw && curveDraw->rejected;
+  }
   pl_tex_destroy(gpu, &output.planes[0].texture);
   for (int i = 0; i < image.num_planes; ++i)
     pl_tex_destroy(gpu, &image.planes[i].texture);
-  return rendered;
+  return rendered && !rejected;
 }
 #endif
 
@@ -2208,19 +2302,18 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
 #ifdef HAVE_DVBRIDGE
   int upscaler = -1;
   const int preset = KODI::VIDEO::UPSCALER::Get(KODI::VIDEO::UPSCALER::KODI_DEFAULT);
+  bool rejected = false;
   const int applied = KODI::VIDEO::UPSCALER::DrawPreferredShader(preset, KODI::VIDEO::UPSCALER::RuleMethod(m_sourceWidth, m_sourceHeight),
       EffectiveScalingMethod(),
       [&](int method) { return Supports(static_cast<ESCALINGMETHOD>(method)); },
-      [&](int method, bool rule) { return RenderShaderUpscaler(index, method, rule); });
-  if (applied != KODI::VIDEO::UPSCALER::KODI_DEFAULT)
+      [&](int method, bool rule) { return !rejected && RenderShaderUpscaler(index, method, rule, rejected); });
+  if (rejected)
   {
-    if (auto draw = PrepareUnsupportedNativeCurve(m_buffers[index]))
-    {
-      if (draw->rejected) { AfterRenderHook(index); return false; }
-      StageNativeCurve(*draw, m_buffers[index]);
-    }
-    upscaler = applied;
+    AfterRenderHook(index);
+    return false;
   }
+  if (applied != KODI::VIDEO::UPSCALER::KODI_DEFAULT)
+    upscaler = applied;
   else
 #endif
   if (RenderHook(index))
@@ -2566,7 +2659,7 @@ void CLinuxRendererGLES::StageNativeCurve(const NativeCurveDraw& draw, const CPi
   }
 }
 std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNativeCurve(
-    const CPictureBuffer& buffer, int field)
+    const CPictureBuffer& buffer, int field, CB1::Processing::Config* scaledProfile)
 {
   using namespace CB1::ToneCurves;
   auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
@@ -2623,10 +2716,10 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
           buffer.m_srcPrimaries == AVCOL_PRI_BT709 && buffer.m_srcColSpace == AVCOL_SPC_BT709 &&
           buffer.m_srcColTransfer == AVCOL_TRC_BT709;
   draw.available = window->ToneCurveGPUAvailable() &&
-      !(m_nativeCurveCompiledDomain == domain && !m_nativeCurveShader) && field == FIELD_FULL && !m_toneMap &&
-      !m_renderOrientation && nativeUpscaling && signal &&
+      (scaledProfile || !(m_nativeCurveCompiledDomain == domain && !m_nativeCurveShader)) &&
+      field == FIELD_FULL && !m_toneMap && !m_renderOrientation && nativeUpscaling && signal &&
       EffectiveBrightness() == 50 && EffectiveContrast() == 50 &&
-      (m_scalingMethod == VS_SCALINGMETHOD_NEAREST || m_scalingMethod == VS_SCALINGMETHOD_LINEAR);
+      (scaledProfile || m_scalingMethod == VS_SCALINGMETHOD_NEAREST || m_scalingMethod == VS_SCALINGMETHOD_LINEAR);
   if (circuit==CurveCircuit::Hdr10PlusNative)
   {
     const bool exact=draw.available && !m_useDithering && geometry.width==geometry.source_width &&
@@ -2715,6 +2808,23 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
       (std::hash<float>{}(base.dynamic.scene_average) << 2);
   const NativeCurveKey key{circuit, resolved->profile_id, resolved->profile_revision,
                            resolved->revision, peakKey};
+  if (scaledProfile)
+  {
+    draw.curveId = resolved->profile_id;
+    draw.profileRevision = resolved->profile_revision;
+    draw.pixelsChanged = resolved->num_points || pl_cb1_processing_active(&resolved->processing) ||
+        pl_cb1_hdr_mapping_active(base);
+    // Repeated pictures must be redrawn after profile, live-edit or scene changes.
+    if (m_scaledCurveKey != key)
+    {
+      m_scaledCurveKey = key;
+      m_scaledCurveRevision = DVBRIDGE::NextRevision();
+    }
+    draw.resourceRevision = m_scaledCurveRevision;
+    resolved->hdr_mapping = base;
+    *scaledProfile = std::move(*resolved);
+    return draw;
+  }
   if (m_nativeToneCurve)
   {
     if (window->NativeToneCurveWasAccepted(buffer.informationGeneration, std::get<0>(m_nativeCurveKey),

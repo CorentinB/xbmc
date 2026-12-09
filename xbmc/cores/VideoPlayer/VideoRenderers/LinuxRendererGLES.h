@@ -19,6 +19,10 @@
 #include "DVBridgeGLES.h"
 #include "cores/VideoPlayer/CB1ToneCurveChoices.h"
 namespace CB1::ToneCurves { class NativeDynamicPeak; }
+namespace CB1::Processing
+{
+struct Config;
+}
 class NativeToneCurve;
 #endif
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
@@ -197,7 +201,7 @@ protected:
   std::unique_ptr<ShaderUpscaler> m_shaderUpscaler;
   std::unique_ptr<ShaderUpscaler> m_ruleShaderUpscaler;
   uint64_t m_shaderPicture{};
-  bool RenderShaderUpscaler(int index, int preset, bool rule);
+  bool RenderShaderUpscaler(int index, int preset, bool rule, bool& rejected);
   virtual bool HasShaderUpscalerP010(int) const { return false; }
 
   int m_reportedUpscaler{-2};
@@ -300,7 +304,8 @@ protected:
     NativeToneCurve* lut{};
     std::array<float, 3> dynamicPeak{};
   };
-  std::optional<NativeCurveDraw> PrepareNativeCurve(const CPictureBuffer& buffer, int field);
+  std::optional<NativeCurveDraw> PrepareNativeCurve(const CPictureBuffer& buffer, int field,
+                                                   CB1::Processing::Config* scaledProfile = nullptr);
   void RefuseNativeCurve(NativeCurveDraw& draw, const CPictureBuffer& buffer, uint64_t requested, bool canPresentNone = true);
   std::optional<NativeCurveDraw> PrepareUnsupportedNativeCurve(const CPictureBuffer& buffer);
   void StageNativeCurve(const NativeCurveDraw& draw, const CPictureBuffer& buffer, bool sample = true);
@@ -316,6 +321,8 @@ protected:
   int m_nativeCurveDomain{}, m_nativeCurveCompiledDomain{};
   using NativeCurveKey = std::tuple<CB1::ToneCurves::CurveCircuit,uint64_t,uint64_t,uint64_t,uint64_t>;
   NativeCurveKey m_nativeCurveKey{}, m_acceptedNativeCurveKey{}, m_linkedNativeCurveKey{};
+  NativeCurveKey m_scaledCurveKey{};
+  uint64_t m_scaledCurveRevision{};
   unsigned m_nativeCurveProgram{};
   bool m_nativeCurveFullRange{};
   float m_nativeCurveAlpha{1.0f};

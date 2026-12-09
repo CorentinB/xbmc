@@ -51,7 +51,7 @@ public:
 
   template<typename Draw>
   bool Render(uint64_t picture, float fps, float refresh, const pl_rect2df& source,
-              const pl_frame& output, GLuint framebuffer, Draw draw)
+              const pl_frame& output, GLuint framebuffer, Draw draw, uint64_t gradeRevision = 0)
   {
     if (!m_repeat.Keep(picture, fps, refresh) || m_failed)
       return draw();
@@ -61,7 +61,7 @@ public:
     const GLenum format = StorageFormat(target.format);
     if (!format)
       return draw();
-    const Key key{picture, format, target.w, target.h, output.color.primaries,
+    const Key key{picture, gradeRevision, format, target.w, target.h, output.color.primaries,
                   output.color.transfer, output.repr.levels,
                   {source.x0, source.y0, source.x1, source.y1, crop.x0, crop.y0, crop.x1, crop.y1}};
 
@@ -81,7 +81,7 @@ public:
 private:
   struct Key
   {
-    uint64_t picture;
+    uint64_t picture, gradeRevision;
     GLenum format;
     int width, height;
     pl_color_primaries primaries;
