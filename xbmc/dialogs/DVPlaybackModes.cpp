@@ -54,6 +54,7 @@
 #include "utils/DVBridgeLldv.h"
 #ifdef HAVE_GBM
 #include "windowing/gbm/WinSystemGbm.h"
+#include "windowing/gbm/WinSystemGbmEGLContext.h"
 #endif
 #include "utils/log.h"
 #include "threads/IRunnable.h"
@@ -2023,38 +2024,11 @@ int LldvMenuPreference(const DVBRIDGE::LldvConnectorStatus& status, DVBRIDGE::Ll
   return static_cast<int>(format);
 }
 
-std::optional<LldvMenuChoice> ChooseLldvFormatInMenu(int saved, bool forCircuit, bool inPlayback)
+void SetOutputDisplayDetails(CGUIDialogSelect& dialog,
+                             const DVBRIDGE::LldvConnectorStatus& status)
 {
   using namespace DVBRIDGE;
-  const auto status = ReadLldvConnector();
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
-  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  auto* dialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
-  if (!dialog)
-    return std::nullopt;
-
-  const bool allowModeSwitch = !inPlayback && status.active == LldvFormat::Auto;
-  const auto preferred = SelectLldvTransport(status, 0, allowModeSwitch).format;
-  const auto requiresForcing = [&](LldvFormat format) {
-    return LldvMenuPreference(status, format, allowModeSwitch) == LLDV_FORCE_422_10;
-  };
-  const auto preferenceFor = [&](LldvFormat format) {
-    return LldvMenuPreference(status, format, allowModeSwitch);
-  };
-  dialog->Reset();
-  dialog->SetHeading(strings.Get(41200));
-  // Estuary displays the format notes inline.
-  const bool estuary = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN) == "skin.estuary";
-  dialog->SetUseDetails(!estuary);
-  dialog->EnableButton(!estuary, 41320);
-
-  const int summary = LldvUnavailableLabel(status, saved, allowModeSwitch);
-  const bool chooseFormat = summary && LldvCanChooseFormat(status, allowModeSwitch);
-  std::string summaryText = strings.Get(summary ? 41322 : 41321);
-  if (summary)
-    summaryText += '\n' + strings.Get(chooseFormat ? LLDV_CHOOSE_FORMAT_LABEL : summary);
-  dialog->SetProperty("CB1.LldvStatus", summaryText);
-
   std::string details, labels, values;
   const auto addDetail = [&](int id, const std::string& value) {
     const auto label = strings.Get(id);
@@ -2092,10 +2066,45 @@ std::optional<LldvMenuChoice> ChooseLldvFormatInMenu(int saved, bool forCircuit,
   const auto gamutNote = display.SignificantGamutAdjustment() ? strings.Get(41343) : std::string{};
   if (!gamutNote.empty())
     details += "\n\n" + gamutNote;
-  dialog->SetProperty("CB1.LldvDetailNote", gamutNote);
-  dialog->SetProperty("CB1.LldvDetails", details);
-  dialog->SetProperty("CB1.LldvDetailLabels", labels);
-  dialog->SetProperty("CB1.LldvDetailValues", values);
+  dialog.SetProperty("CB1.LldvDetailNote", gamutNote);
+  dialog.SetProperty("CB1.LldvDetails", details);
+  dialog.SetProperty("CB1.LldvDetailLabels", labels);
+  dialog.SetProperty("CB1.LldvDetailValues", values);
+}
+
+std::optional<LldvMenuChoice> ChooseLldvFormatInMenu(int saved, bool forCircuit, bool inPlayback)
+{
+  using namespace DVBRIDGE;
+  const auto status = ReadLldvConnector();
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  auto* dialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
+  if (!dialog)
+    return std::nullopt;
+
+  const bool allowModeSwitch = !inPlayback && status.active == LldvFormat::Auto;
+  const auto preferred = SelectLldvTransport(status, 0, allowModeSwitch).format;
+  const auto requiresForcing = [&](LldvFormat format) {
+    return LldvMenuPreference(status, format, allowModeSwitch) == LLDV_FORCE_422_10;
+  };
+  const auto preferenceFor = [&](LldvFormat format) {
+    return LldvMenuPreference(status, format, allowModeSwitch);
+  };
+  dialog->Reset();
+  dialog->SetHeading(strings.Get(41200));
+  // Estuary displays the format notes inline.
+  const bool estuary = settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN) == "skin.estuary";
+  dialog->SetUseDetails(!estuary);
+  dialog->EnableButton(!estuary, 41320);
+
+  const int summary = LldvUnavailableLabel(status, saved, allowModeSwitch);
+  const bool chooseFormat = summary && LldvCanChooseFormat(status, allowModeSwitch);
+  std::string summaryText = strings.Get(summary ? 41322 : 41321);
+  if (summary)
+    summaryText += '\n' + strings.Get(chooseFormat ? LLDV_CHOOSE_FORMAT_LABEL : summary);
+  dialog->SetProperty("CB1.LldvStatus", summaryText);
+
+  SetOutputDisplayDetails(*dialog, status);
   for (int i = 0; i <= static_cast<int>(LldvFormat::Y444_12); ++i)
   {
     const auto format = static_cast<LldvFormat>(i);
@@ -2480,8 +2489,11 @@ nlohmann::json CDVPlaybackModes::StudioCircuitRequest(const nlohmann::json& requ
       const auto resolved = ResolveLldvTransport(status, pref, false);
       const auto& t = resolved.transport;
       const std::array<uint64_t,3> token{t.connectorId,t.edidGeneration,LldvTransportBit(t)};
-      response["formats"].push_back({{"value",pref},{"label",strings.Get(pref == LLDV_PACKED_422_12 ?
-          41342 : LldvFormatLabel(fmt, pref == LLDV_FORCE_422_10))},{"enabled",!resolved.unavailable},
+      auto label=strings.Get(LldvFormatLabel(fmt, false));
+      if (pref==LLDV_PACKED_422_12 || pref==LLDV_FORCE_422_10 ||
+          t.experimentalPacked12 || t.forced)
+        label+=" · "+strings.Get(43862);
+      response["formats"].push_back({{"value",pref},{"label",std::move(label)},{"enabled",!resolved.unavailable},
           {"reason",resolved.unavailable ? strings.Get(resolved.unavailable) : std::string{}},
           {"lldvTarget",token}});
       if (apply && !resolved.unavailable && t.connectorId && request.contains("format") &&
@@ -2659,10 +2671,12 @@ struct StudioSetting
 };
 
 constexpr StudioSetting STUDIO_SETTINGS[] = {
-    {"dolby","dvbridge.outputtransport","next"},
+    {"output-formats","dvbridge.outputtransport","next"},
+    {"output-formats","dvbridge.hdr10reference42212","transport"},
+    {"output-formats","dvbridge.masteroutput","live"},
     {"dolby","dvbridge.disablel2","live"}, {"dolby","dvbridge.cmv40","live"},
     {"dolby","dvbridge.cmv40trigger","live"}, {"dolby","dvbridge.cmv40headroom","live"},
-    {"dolby","dvbridge.masteroutput","live"}, {"dolby","dvbridge.felupscaling","live"},
+    {"dolby","dvbridge.felupscaling","live"},
     {"defaults","dvbridge.legacycircuits","next"},
     {"defaults","dvbridge.hybridsource","next"},
     {"targets","dvbridge.sdrpreset","live"}, {"targets","dvbridge.sdrpeak","live"},
@@ -2799,6 +2813,7 @@ StudioJson NativeItem(const CSettings& settings,const StudioSetting& entry,
   if (!setting || !setting->MeetsRequirements()) return {};
   const std::string_view id=entry.id;
   bool visible=setting->IsVisible();
+  if (std::string_view(entry.group)=="output-formats") visible=true;
   if (std::string_view(entry.group)=="dolby")
   {
     if (id=="dvbridge.cmv40trigger") visible=settings.GetInt("dvbridge.cmv40")==3;
@@ -2969,7 +2984,7 @@ StudioJson DefaultItem(const CSettings& settings, const StudioDefault& entry,
 
 StudioJson SDRGamutItem(const CSettings& settings,const std::string& blocked)
 {
-  const StudioSetting entry{"targets","dvbridge.sdrgamutvalue","live"};
+  const StudioSetting entry{"output-formats","dvbridge.sdrgamutvalue","live"};
   auto row=NativeItem(settings,entry,{});
   if (row.is_null()) return row;
   const auto action=settings.GetSetting("dvbridge.sdrgamut");
@@ -2990,7 +3005,7 @@ StudioJson SDRGamutItem(const CSettings& settings,const std::string& blocked)
 StudioJson LldvFormatItem(const CSettings& settings,const std::string& blocked,bool activeLldv,
                           const DVBRIDGE::LldvConnectorStatus& status)
 {
-  const StudioSetting entry{"targets","dvbridge.lldvformatvalue","transport"};
+  const StudioSetting entry{"output-formats","dvbridge.lldvformatvalue","transport"};
   auto row=NativeItem(settings,entry,{});
   if (row.is_null()) return row;
   const auto action=settings.GetSetting("dvbridge.lldvformat");
@@ -3004,19 +3019,22 @@ StudioJson LldvFormatItem(const CSettings& settings,const std::string& blocked,b
   row["options"]=StudioJson::array();
   using namespace DVBRIDGE;
   const bool allowModeSwitch=!activeLldv && status.active==LldvFormat::Auto;
-  for (int id=0;id<=LLDV_PACKED_422_12;++id)
+  for (int index=0;index<=static_cast<int>(LldvFormat::Y444_12);++index)
   {
+    const auto format=static_cast<LldvFormat>(index);
+    const int id=LldvMenuPreference(status, format, allowModeSwitch);
     const int reason=LldvUnavailableLabel(status,id,allowModeSwitch);
     const auto resolved=ResolveLldvTransport(status,id,allowModeSwitch);
     const bool autoReset=id==0 && status.active==LldvFormat::Auto;
     const bool available=autoReset || (!reason && !resolved.unavailable && resolved.transport.connectorId);
     const bool forced=id==LLDV_FORCE_422_10 || resolved.transport.forced;
-    const bool experimental=id==LLDV_PACKED_422_12 || resolved.transport.experimentalPacked12;
-    auto option=ChoiceOption(id,StudioStrings().Get(experimental ? 41342 :
-        LldvFormatLabel(LldvFormatPreference(id),forced)),available,
+    const bool experimental=forced || resolved.transport.experimentalPacked12;
+    auto option=ChoiceOption(id,StudioStrings().Get(LldvFormatLabel(format,false)),available,
         reason ? StudioStrings().Get(reason) : std::string{});
     option["forced"]=forced;option["experimental"]=experimental;
     row["options"].push_back(std::move(option));
+    if (LldvFormatPreference(settings.GetInt("dvbridge.lldvformatvalue"))==format)
+      row["displayValue"]=id;
   }
   return row;
 }
@@ -3039,12 +3057,14 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
   const bool activeMaster=active && active->output==DVBRIDGE::OutputMode::MasterReference &&
       CDVPlaybackModes::SourceType()==StreamHdrType::HDR_TYPE_DOLBYVISION;
   // Never try to change a live HDMI transport through the defaults editor.
-  const bool activeLldv=playing && (!active || active->output==DVBRIDGE::OutputMode::PlayerLed);
+  const bool activeLldv=playing && (video.output.lldv || !video.outputType ||
+      !active || active->output==DVBRIDGE::OutputMode::PlayerLed);
   StudioJson groups=StudioJson::array();
   const std::pair<const char*,const char*> definitions[]={
       {"dolby","Dolby Vision"},{"defaults","Default playback"},{"targets","Default conversion"},
       {"upscaling","Upscalers"},{"outputs","Audio and video outputs"},
-      {"video","Video and subtitles"},{"general","Behavior and diagnostics"}};
+      {"video","Video and subtitles"},{"general","Behavior and diagnostics"},
+      {"output-formats","Video output formats"}};
   for (const auto& [key,label]:definitions)
   {
     StudioJson items=StudioJson::array();
@@ -3054,7 +3074,8 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
     for (const auto& entry:STUDIO_SETTINGS)
       if (std::string_view(entry.group)==key)
       {
-        const bool displaySetting = std::string_view(entry.scope)=="display";
+        const bool displaySetting = std::string_view(entry.scope)=="display" ||
+            std::string_view(entry.id)=="dvbridge.hdr10reference42212";
         auto row=NativeItem(settings,entry,playing && displaySetting ? "stop-playback-to-change-display" : blocked);
         if (!row.is_null() && playing)
         {
@@ -3070,8 +3091,33 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
         }
         add(std::move(row));
       }
-    if (std::string_view(key)=="targets")
+    if (std::string_view(key)=="output-formats")
     {
+      for (auto& row : items)
+      {
+        const auto id=row["id"].get<std::string>();
+        const int label=id=="dvbridge.outputtransport" ? 43855 :
+            id=="dvbridge.hdr10reference42212" ? 43856 : 43857;
+        row["labelId"]=label;
+        row["label"]=StudioStrings().Get(label);
+        if (id=="dvbridge.hdr10reference42212")
+        {
+          bool supported=false;
+#ifdef HAVE_GBM
+          if (const auto* window=dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmEGLContext*>(
+                  CServiceBroker::GetWinSystem()))
+            supported=window->SupportsHDR10Reference42212();
+#endif
+          for (auto& option : row["options"])
+            if (option["value"]==1)
+            {
+              option["experimental"]=true;
+              option["enabled"]=supported;
+              if (!supported)
+                option["reason"]=StudioStrings().Get(43861);
+            }
+        }
+      }
       add(SDRGamutItem(settings,blocked));
       add(LldvFormatItem(settings,blocked,activeLldv,display));
     }
@@ -3196,7 +3242,7 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   const auto freshDisplay=ReadLldvConnector();
   if (SettingsContext(profile,freshDisplay)!=context) return StudioSettingError("stale-display");
   if (const auto blocked=SettingsBlocked();!blocked.empty()) return StudioSettingError(blocked);
-  if (item["scope"]=="display")
+  if (item["scope"]=="display" || id=="dvbridge.hdr10reference42212")
   {
     const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
     if (player && player->IsPlayingVideo())
@@ -3210,7 +3256,10 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
     const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
     const bool playing=player && player->IsPlayingVideo();
     const auto active=playing ? InspectOutputSettings() : std::nullopt;
-    if (playing && (!active || active->output==OutputMode::PlayerLed))
+    const auto video=playing ? CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo() :
+        VideoProcessingInfo{};
+    if (playing && (video.output.lldv || !video.outputType ||
+        !active || active->output==OutputMode::PlayerLed))
       return StudioSettingError("active-lldv-use-kodi");
     const bool allowModeSwitch=freshDisplay.active==LldvFormat::Auto;
     const int preference=value.get<int>();
@@ -3265,10 +3314,134 @@ std::string CDVPlaybackModes::SDRGamutLabel()
       gamut == 1 ? (!SDRBT2020Unavailable() ? 41273 : 41272) : gamut == 2 ? 41272 : 40984);
 }
 
+namespace
+{
+std::string ActiveOutputSummary()
+{
+  const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  const auto& strings=StudioStrings();
+  if (!player || !player->IsPlayingVideo())
+    return strings.Get(43863);
+  const auto info=CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo();
+  if (!info.outputType)
+    return strings.Get(40851);
+  const auto& output=info.output;
+  std::string format;
+  switch (*info.outputType)
+  {
+    case VideoOutputType::SDR: format=output.gamut==DVBRIDGE_GAMUT_BT2020 ?
+        "SDR · BT.2020" : output.gamut==DVBRIDGE_GAMUT_BT709 ? "SDR · BT.709" : "SDR"; break;
+    case VideoOutputType::HDR10: format="HDR10"; break;
+    case VideoOutputType::HDR10Plus: format="HDR10+"; break;
+    case VideoOutputType::HLG: format="HLG"; break;
+    case VideoOutputType::DolbyVision: format=strings.Get(output.lldv ? 43864 : 43865); break;
+  }
+  if (output.width && output.height && output.refresh>0)
+    format+=StringUtils::Format("\n{} × {} · {:.3f} Hz",output.width,output.height,output.refresh);
+  return format;
+}
+
+void ShowOutputFormats()
+{
+  auto* dialog=CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
+  if (!dialog)
+    return;
+
+  int focused=0;
+  while (true)
+  {
+    const auto snapshot=CDVPlaybackModes::StudioSettingsRequest({{"op","settingsRead"}});
+    if (!snapshot.value("ok",false))
+      return;
+    const auto& groups=snapshot["groups"];
+    const auto group=std::ranges::find_if(groups,[](const auto& entry) {
+      return entry["key"]=="output-formats";
+    });
+    if (group==groups.end() || (*group)["items"].empty())
+      return;
+
+    const auto& items=(*group)["items"];
+    dialog->Reset();
+    dialog->SetHeading(StudioStrings().Get(43852));
+    const auto settings=CServiceBroker::GetSettingsComponent()->GetSettings();
+    const bool estuary=settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN)=="skin.estuary";
+    dialog->SetUseDetails(!estuary);
+    dialog->SetProperty("CB1.LldvStatus", StudioStrings().Get(43859)+"\n"+ActiveOutputSummary());
+    SetOutputDisplayDetails(*dialog, ReadLldvConnector());
+    for (const auto& row : items)
+    {
+      const auto label=row["label"].get<std::string>();
+      CFileItem item(label);
+      const auto value=row.contains("displayValue") ? row["displayValue"] : row["value"];
+      for (const auto& option : row["options"])
+        if (option["value"]==value)
+          item.SetLabel2(option["label"].get<std::string>());
+      if (estuary)
+        item.SetProperty("CB1.LldvNote", item.GetLabel2());
+      const bool nativeLldvSwitch=row["id"]=="lldv.format" &&
+          row.value("reason",std::string{})=="active-lldv-use-kodi";
+      if (!row.value("enabled",false) && !nativeLldvSwitch)
+        item.SetProperty("disabled",true);
+      dialog->Add(item);
+    }
+    dialog->SetSelected(focused);
+    dialog->Open();
+    for (const char* key : {"CB1.LldvStatus", "CB1.LldvDetails", "CB1.LldvDetailLabels",
+                            "CB1.LldvDetailValues", "CB1.LldvDetailNote"})
+      dialog->SetProperty(key,CVariant{});
+    focused=dialog->GetSelectedItem();
+    if (!dialog->IsConfirmed() || focused<0 || static_cast<size_t>(focused)>=items.size())
+      return;
+
+    const auto& row=items[focused];
+    if (row["id"]=="lldv.format")
+    {
+      const auto video=CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo();
+      if (SettingsBlocked().empty() && (!video.output.lldv ||
+          CircuitPresented(CurveCircuit::DvToLldv,video)))
+        ChangeLldvDefault();
+      continue;
+    }
+
+    dialog->Reset();
+    dialog->SetHeading(row["label"].get<std::string>());
+    dialog->SetUseDetails(true);
+    const auto& options=row["options"];
+    for (size_t i=0;i<options.size();++i)
+    {
+      const auto& option=options[i];
+      auto label=option["label"].get<std::string>();
+      if (option.value("experimental",false))
+        label+=" · "+StudioStrings().Get(43862);
+      CFileItem item(label);
+      item.SetLabel2(option.value("reason",std::string{}));
+      item.SetProperty("disabled",!option.value("enabled",true));
+      dialog->Add(item);
+      if (option["value"]==row["value"])
+        dialog->SetSelected(static_cast<int>(i));
+    }
+    dialog->Open();
+    const auto chosen=dialog->GetSelectedItem();
+    if (!dialog->IsConfirmed() || chosen<0 || static_cast<size_t>(chosen)>=options.size())
+      continue;
+
+    const auto& next=options[chosen];
+    if (!next.value("enabled",true) || next["value"]==row["value"])
+      continue;
+    const auto result=CDVPlaybackModes::StudioSettingsRequest({
+        {"op","settingsApply"},{"id",row["id"]},{"value",next["value"]},
+        {"expected",row["value"]},{"context",snapshot["context"]}});
+    if (!result.value("ok",false))
+      CGUIDialogOK::ShowAndGetInput(CVariant{43852}, CVariant{40851});
+  }
+}
+} // namespace
+
 void CDVPlaybackModes::OnSettingAction(const std::shared_ptr<const CSetting>& setting)
 {
   if (setting && setting->GetId()=="dvbridge.configureprofile") ConfigureProfile();
   else if (setting && setting->GetId()=="dvbridge.playback") ShowMenu(true);
+  else if (setting && setting->GetId()=="dvbridge.outputformats") ShowOutputFormats();
   else if (setting && setting->GetId()=="dvbridge.lldvformat") ChangeLldvDefault();
   else if (setting && setting->GetId()=="dvbridge.sdrgamut") ShowSDRGamutMenu();
   else if (setting && setting->GetId()=="dvbridge.circuitprofiles") ShowCircuitProfiles();

@@ -29116,5 +29116,61 @@ msgid "Choose the HDMI format for HDR10 LLDV Reference. Uses Auto when the displ
 msgstr ""
 
 msgctxt "#43851"
-msgid "YCbCr 4:2:2 12 bits · Experimental"
+msgid "YCbCr 4:2:2 · 12-bit"
+msgstr ""
+
+msgctxt "#43852"
+msgid "Video output formats"
+msgstr ""
+
+msgctxt "#43853"
+msgid "Choose HDMI output preferences and review the current display signal."
+msgstr ""
+
+msgctxt "#43854"
+msgid "Display & output settings"
+msgstr ""
+
+msgctxt "#43855"
+msgid "Dolby Vision transport"
+msgstr ""
+
+msgctxt "#43856"
+msgid "HDR HDMI format"
+msgstr ""
+
+msgctxt "#43857"
+msgid "Dolby Vision TV-Led format"
+msgstr ""
+
+msgctxt "#43858"
+msgid "Dolby Vision LLDV HDMI format"
+msgstr ""
+
+msgctxt "#43859"
+msgid "Active signal"
+msgstr ""
+
+msgctxt "#43860"
+msgid "SDR HDMI format"
+msgstr ""
+
+msgctxt "#43861"
+msgid "Available for HDR10 LLDV Reference on supported AMD HDMI outputs."
+msgstr ""
+
+msgctxt "#43862"
+msgid "Experimental"
+msgstr ""
+
+msgctxt "#43863"
+msgid "No video playing"
+msgstr ""
+
+msgctxt "#43864"
+msgid "Dolby Vision LLDV"
+msgstr ""
+
+msgctxt "#43865"
+msgid "Dolby Vision TV-Led"
 msgstr ""

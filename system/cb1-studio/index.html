@@ -56,7 +56,7 @@
 </main>
 <div class="shell" id="studio-shell" hidden>
   <aside class="sidebar">
-    <nav aria-label="Studio"><button data-page="profiles" aria-current="page">Profiles</button><button data-page="assignments">Circuit Profiles</button><button data-page="playback-settings">Playback Settings</button><button data-page="display">Display</button><button data-page="logs">Logs</button><button data-page="system">System</button></nav>
+    <nav aria-label="Studio"><button data-page="profiles" aria-current="page">Profiles</button><button data-page="assignments">Circuit Profiles</button><button data-page="playback-settings">Playback Settings</button><button data-page="display">Display &amp; output settings</button><button data-page="logs">Logs</button><button data-page="system">System</button></nav>
     <div class="side-info">
       <div class="muted">Processing profiles</div>
       <label class="switch-row"><strong id="enabled-text">Unavailable</strong><input id="enabled" class="switch" type="checkbox" aria-label="Enable processing profiles" disabled></label>
@@ -281,7 +281,14 @@
       <div class="page-heading"><div><h1>Playback Settings</h1><p>Native CB1 playback preferences shared with Kodi.</p></div><div class="actions settings-actions"><span id="settings-status" role="status" class="muted">Loading settings…</span><button id="refresh-settings">Refresh</button></div></div>
       <div id="settings-groups" class="settings-grid"></div>
     </section>
-    <section id="display" class="page" hidden><div class="page-heading"><h1>Display</h1></div><div id="display-data"></div></section>
+    <section id="display" class="page" hidden>
+      <div class="page-heading"><h1>Display &amp; output settings</h1><p id="output-settings-status" class="muted" role="status"></p></div>
+      <div class="panel display-panel display-output-panel">
+        <div><h2>Video output formats</h2><div id="output-settings"></div></div>
+        <div><h2>Active signal</h2><div id="output-active-signal"></div></div>
+      </div>
+      <div id="display-data"></div>
+    </section>
     <section id="system" class="page" hidden>
       <div class="page-heading"><h1>System</h1></div>
       <div class="system-columns">

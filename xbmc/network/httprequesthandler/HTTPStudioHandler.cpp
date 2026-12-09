@@ -355,6 +355,10 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
       break;
   }
   Json signal = {{"format", outputFormat}, {"gamut", outputGamut}};
+  if (*info.outputType==VideoOutputType::HDR10 || *info.outputType==VideoOutputType::HDR10Plus ||
+      (*info.outputType==VideoOutputType::SDR &&
+       (output.gamut==DVBRIDGE_GAMUT_BT709 || output.gamut==DVBRIDGE_GAMUT_BT2020)))
+    signal["committedGamut"] = outputGamut;
   if (output.width && output.height && output.refresh > 0)
   {
     signal["width"] = output.width;
@@ -378,6 +382,15 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
       const auto refresh = drm->GetCommittedRefreshRate();
       if (refresh > 0)
         signal["committedHz"] = refresh;
+      const auto* connector=drm->GetConnector();
+      // This AMD property is committed only after an exact SDR-free HDR10
+      // 4:2:2 12-bit timing passes the atomic check.
+      if (*info.outputType==VideoOutputType::HDR10 && connector &&
+          connector->GetPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR")==2)
+      {
+        signal["linkFormat"] = "YCbCr 4:2:2";
+        signal["linkBits"] = 12;
+      }
     }
   }
 #endif
@@ -388,6 +401,8 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
     signal["linkFormat"] = lldv.encoding == Encoding::RGB ? "RGB" :
         lldv.encoding == Encoding::YCbCr444 ? "YCbCr 4:4:4" : "YCbCr 4:2:2";
     signal["linkBits"] = output.minimumLinkBits;
+    if (output.bits)
+      signal["payloadBits"] = output.bits;
   }
   if (*tunnel) signal["tunnel"] = tunnel;
   signal["scanout"] = CDVPlaybackInfo::Transport(output.format);

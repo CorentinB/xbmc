@@ -416,7 +416,7 @@
       <group id="1">
         <requirement>HAVE_DVBRIDGE</requirement>
         <setting id="dvbridge.outputtransport" type="integer" label="43840" help="43841">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible><default>0</default>
           <constraints><options>
             <option label="40984">0</option><option label="43842">1</option><option label="43843">2</option>
           </options></constraints>
@@ -427,13 +427,12 @@
           <control type="button" format="action" />
         </setting>
         <setting id="dvbridge.masteroutput" type="integer" label="40916" help="40917">
-          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><default>0</default>
-          <dependencies><dependency type="visible" setting="dvbridge.outputmode" operator="is">4</dependency></dependencies>
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible><default>0</default>
           <constraints><options><option label="40918">0</option><option label="40919">1</option></options></constraints>
           <control type="list" format="string" />
         </setting>
         <setting id="dvbridge.lldvformat" parent="dvbridge.playback" type="action" label="41200" help="41201">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible>
           <dependencies><dependency type="visible"><or>
             <condition on="property" name="cb1useslldvoutput" setting="dvbridge.outputtransport" />
             <condition on="property" name="cb1useslldvoutput" setting="dvbridge.outputmode" />
@@ -500,7 +499,7 @@
           <control type="list" format="string" />
         </setting>
         <setting id="dvbridge.sdrgamut" type="action" label="41270" help="41271">
-          <requirement>HAVE_DVBRIDGE</requirement><level>0</level>
+          <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible>
           <dependencies>
             <dependency type="visible"><or>
               <condition setting="dvbridge.outputmode">6</condition>
@@ -593,9 +592,8 @@
         </setting>
         <setting id="dvbridge.hdr10reference42212" type="integer" label="43899" help="43850">
           <requirement>HAVE_DVBRIDGE</requirement>
-          <level>2</level>
+          <level>3</level><visible>false</visible>
           <default>0</default>
-          <dependencies><dependency type="visible"><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></dependency></dependencies>
           <constraints><options>
             <option label="16316">0</option>
             <option label="43851">1</option>
@@ -3425,6 +3423,13 @@
   </section>
   <section id="system" label="13000" help="36349">
     <category id="display" label="14220" help="36603">
+      <group id="7">
+        <setting id="dvbridge.outputformats" type="action" label="43852" help="43853">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <control type="button" format="action" />
+        </setting>
+      </group>
       <group id="1" label="16000">
         <setting id="videoscreen.monitor" type="string" label="246" help="40803">
           <requirement>

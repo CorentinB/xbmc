@@ -210,6 +210,14 @@ main { min-width:0; padding:32px 26px 40px 24px; }
 }
 #display { max-width:1340px; }
 #display-data { display:grid; gap:18px; }
+.display-output-panel { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:24px; margin-bottom:18px; }
+.display-output-panel > div + div { border-inline-start:1px solid var(--line); padding-inline-start:24px; }
+.display-output-panel h2 { font-size:1.07rem; margin-bottom:9px; }
+.output-signal-type { display:block; font-size:1.35rem; margin-bottom:8px; }
+@media (max-width:900px) {
+  .display-output-panel { grid-template-columns:1fr; }
+  .display-output-panel > div + div { border-inline-start:0; border-top:1px solid var(--line); padding:14px 0 0; }
+}
 .display-heading h2 { font-size:1.55rem; }
 .display-heading p { margin-top:4px; font-size:.88rem; }
 .display-columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.58fr); gap:18px; }

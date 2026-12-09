@@ -973,7 +973,7 @@ void CSettings::InitializeISettingCallbacks()
   GetSettingsManager()->RegisterCallback(&CDVPlaybackModes::GetInstance(),
       {"dvbridge.processingtweaks","dvbridge.configureprofile","dvbridge.expertblack","dvbridge.expertblackcustom",
        "dvbridge.legacycircuits", "dvbridge.outputmode", "dvbridge.hdr10source",
-       "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut",
+       "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut", "dvbridge.outputformats",
        "dvbridge.circuitprofiles", "dvbridge.resetsettings"});
 #endif
   // register any ISettingCallback implementations

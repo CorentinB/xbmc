@@ -516,8 +516,8 @@ function startStudio() {
     if(document.hidden)return false;
     if(page==='assignments')
       return !ruleDrafts.size&&!ruleBusy.size&&!$('assignment-list').contains(document.activeElement);
-    return page==='playback-settings'&&!settingsWriting&&!settingsReading&&
-      !$('settings-groups').contains(document.activeElement)&&!settingPopover.matches(':popover-open');
+    return settingsPage()&&!settingsWriting&&!settingsReading&&
+      !settingsRoot().contains(document.activeElement)&&!settingPopover.matches(':popover-open');
   }
   async function refreshCatalogue(onlyChanged=false){
     const next=await api('catalogue');
@@ -525,7 +525,7 @@ function startStudio() {
     catalogue=next;renderLibrary();renderAssignments();
     if(page==='editor')renderComparisonOptions();
     renderCircuits();
-    if(page==='playback-settings'&&!settingsWriting&&!$('settings-groups').contains(document.activeElement)&&!settingPopover.matches(':popover-open'))renderPlaybackSettings();
+    if(settingsPage()&&!settingsWriting&&!settingsRoot().contains(document.activeElement)&&!settingPopover.matches(':popover-open'))renderPlaybackSettings();
   }
   function profileOptions(key){
     const c=circuit(key),id=catalogue.assignments[key]??'0';
@@ -687,7 +687,7 @@ function startStudio() {
     if(to==='logs')loadLog();
     if(to==='profiles'||to==='assignments')refreshCatalogue().catch(e=>notice(e.message,true));
     if(to==='playback-settings'){loadPlaybackSettings(true);refreshCatalogue().catch(e=>notice(e.message,true));}
-    if(to==='display')renderDisplay();
+    if(to==='display'){renderDisplay();renderOutputSettings();renderActiveSignal();loadPlaybackSettings(true);}
     if(to==='system'){loadBuildInfo();openSystem();}
     notice('');window.scrollTo(0,0);
   }
@@ -2977,8 +2977,11 @@ function startStudio() {
       'setting-refused':'Kodi refused the setting. Review the current value.',
       'invalid-value':'Choose a supported value for this setting.'})[reason]||reason;
   }
+  const settingsPage=()=>page==='display'||page==='playback-settings';
+  const settingsRoot=()=>$(page==='display'?'output-settings':'settings-groups');
   function playbackSettingsStatus(message,good=false,failed=false){
-    status('settings-status',message,good);$('settings-status').classList.toggle('bad',failed);
+    const id=page==='display'?'output-settings-status':'settings-status';
+    status(id,message,good);$(id).classList.toggle('bad',failed);
   }
   const settingUnavailable=item=>(item.options||[]).filter(o=>o.enabled===false&&o.reason);
   const settingItem=id=>(playbackSettings?.groups||[]).flatMap(g=>g.items||[]).find(i=>i.id===id);
@@ -3012,36 +3015,41 @@ function startStudio() {
   bind('setting-info-close',()=>closeSettingInfo(true));
   window.addEventListener('resize',()=>closeSettingInfo());
   window.addEventListener('scroll',()=>closeSettingInfo(),{passive:true});
-  $('settings-groups').addEventListener('click',handle(e=>{const trigger=e.target.closest('[data-setting-info]');if(trigger)openSettingInfo(trigger);}));
+  for(const id of ['settings-groups','output-settings']){
+    $(id).addEventListener('click',handle(e=>{const trigger=e.target.closest('[data-setting-info]');if(trigger)openSettingInfo(trigger);}));
+    $(id).addEventListener('change',handle(e=>{if(e.target.matches('[data-setting]'))return applyPlaybackSetting(e.target);}));
+  }
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  function control(item){
+    const attr=' data-setting="'+esc(item.id)+'" id="setting-'+esc(item.id)+'"'+(item.enabled===false||settingsWriting?' disabled':'');
+    if(item.kind==='boolean')return '<input type="checkbox" class="switch"'+attr+(item.value?' checked':'')+'>';
+    if(item.kind==='path')return '<input type="text"'+attr+' value="'+esc(item.value??'')+'" maxlength="4096" spellcheck="false" autocomplete="off">';
+    if(item.kind==='choice'){
+      const current=item.displayValue??item.value;
+      return '<select'+attr+'>'+(!item.options?.some(o=>same(o.value,current))?option('','Unavailable',true,true):'')+(item.options||[]).map((o,i)=>option(i,o.label+(o.experimental?' · '+t('Experimental'):o.forced?' · '+t('Forced'):''),same(o.value,current),o.enabled===false)).join('')+'</select>';
+    }
+    if(item.kind==='number')return '<input type="number"'+attr+' value="'+esc(item.value??'')+'"'+['minimum','maximum','step'].map((k,i)=>Number.isFinite(item[k])?' '+['min','max','step'][i]+'="'+esc(item[k])+'"':'').join('')+'>';
+    return '<span class="muted">Unavailable</span>';
+  }
+  function settingRow(item){
+    const defaultLabel=playbackDefaultLabel(item),label=t(playbackSettingLabel(item));
+    const note=item.id==='videoplayer.adjustrefreshrate'?t('Applies to the next video'):
+      item.id==='audiooutput.channels'?t('For decoded audio'):'';
+    const selected=item.options?.find(o=>same(o.value,item.displayValue??item.value)),key=selected&&Object.hasOwn(selected,'circuit')?selected.circuit:(item.family&&state.defaults?.[item.family]);
+    const profileName=assignedProfileLabel(catalogue,key);
+    const assignment=item.family?'<div class="profile-assignment"><span>'+esc(profileName==='Not supported'?t(profileName):t('Default')+': '+profileName)+'</span></div>':'';
+    const reason=selected?.enabled===false&&selected.reason||(!['live-edit-active','playback-switch-pending'].includes(item.reason)?item.reason:'');
+    const info='<button type="button" class="setting-info-trigger'+(reason?' is-unavailable':'')+'" data-setting-info="'+esc(item.id)+'" aria-label="Information about '+esc(label)+(reason?'. Unavailable: '+esc(playbackSettingsError(reason)):'')+'"'+(reason?' title="'+esc(playbackSettingsError(reason))+'"':'')+' aria-haspopup="dialog" aria-controls="setting-info-popover" aria-expanded="false"><span aria-hidden="true">i</span></button>';
+    return '<div class="setting-row"'+(item.family?' data-family="'+esc(item.family)+'"':'')+'><div><div class="setting-title"><label for="setting-'+esc(item.id)+'"><strong>'+esc(label)+'</strong></label>'+info+'</div>'+(note?'<small>'+esc(note)+'</small>':defaultLabel&&!item.family?'<small class="setting-scope">'+esc(t('Default'))+': '+esc(t(defaultLabel))+'</small>':'')+'</div><div class="setting-control'+(reason?' is-unavailable':'')+'">'+control(item)+'</div>'+assignment+'</div>';
+  }
   function renderPlaybackSettings(){
-    if(!playbackSettings||page!=='playback-settings')return;
+    if(!playbackSettings)return;
+    if(page==='display'){renderOutputSettings();return;}
+    if(page!=='playback-settings')return;
     closeSettingInfo();
     const root=$('settings-groups'),open=new Set([...root.querySelectorAll('details[data-group][open]')].map(d=>d.dataset.group));
     const formatsOpen=Boolean(root.querySelector('#passthrough-formats[open]'));
     const first=!root.children.length;
-    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-    function control(item){
-      const attr=' data-setting="'+esc(item.id)+'" id="setting-'+esc(item.id)+'"'+(item.enabled===false||settingsWriting?' disabled':'');
-      if(item.kind==='boolean')return '<input type="checkbox" class="switch"'+attr+(item.value?' checked':'')+'>';
-      if(item.kind==='path')return '<input type="text"'+attr+' value="'+esc(item.value??'')+'" maxlength="4096" spellcheck="false" autocomplete="off">';
-      if(item.kind==='choice'){
-        const current=item.displayValue??item.value;
-        return '<select'+attr+'>'+(!item.options?.some(o=>same(o.value,current))?option('','Unavailable',true,true):'')+(item.options||[]).map((o,i)=>option(i,o.label+(o.forced?' · Forced':'')+(o.experimental?' · Experimental':''),same(o.value,current),o.enabled===false)).join('')+'</select>';
-      }
-      if(item.kind==='number')return '<input type="number"'+attr+' value="'+esc(item.value??'')+'"'+['minimum','maximum','step'].map((k,i)=>Number.isFinite(item[k])?' '+['min','max','step'][i]+'="'+esc(item[k])+'"':'').join('')+'>';
-      return '<span class="muted">Unavailable</span>';
-    }
-    function settingRow(item){
-      const defaultLabel=playbackDefaultLabel(item),label=t(playbackSettingLabel(item));
-      const note=item.id==='videoplayer.adjustrefreshrate'?t('Applies to the next video'):
-        item.id==='audiooutput.channels'?t('For decoded audio'):'';
-      const selected=item.options?.find(o=>same(o.value,item.displayValue??item.value)),key=selected&&Object.hasOwn(selected,'circuit')?selected.circuit:(item.family&&state.defaults?.[item.family]);
-      const profileName=assignedProfileLabel(catalogue,key);
-      const assignment=item.family?'<div class="profile-assignment"><span>'+esc(profileName==='Not supported'?t(profileName):t('Default')+': '+profileName)+'</span></div>':'';
-      const reason=selected?.enabled===false&&selected.reason||(!['live-edit-active','playback-switch-pending'].includes(item.reason)?item.reason:'');
-      const info='<button type="button" class="setting-info-trigger'+(reason?' is-unavailable':'')+'" data-setting-info="'+esc(item.id)+'" aria-label="Information about '+esc(label)+(reason?'. Unavailable: '+esc(playbackSettingsError(reason)):'')+'"'+(reason?' title="'+esc(playbackSettingsError(reason))+'"':'')+' aria-haspopup="dialog" aria-controls="setting-info-popover" aria-expanded="false"><span aria-hidden="true">i</span></button>';
-      return '<div class="setting-row"'+(item.family?' data-family="'+esc(item.family)+'"':'')+'><div><div class="setting-title"><label for="setting-'+esc(item.id)+'"><strong>'+esc(label)+'</strong></label>'+info+'</div>'+(note?'<small>'+esc(note)+'</small>':defaultLabel&&!item.family?'<small class="setting-scope">'+esc(t('Default'))+': '+esc(t(defaultLabel))+'</small>':'')+'</div><div class="setting-control'+(reason?' is-unavailable':'')+'">'+control(item)+'</div>'+assignment+'</div>';
-    }
     function outputs(items) {
       const codecIds=new Set(['audiooutput.ac3passthrough','audiooutput.eac3passthrough',
         'audiooutput.dtspassthrough','audiooutput.truehdpassthrough','audiooutput.dtshdpassthrough']);
@@ -3093,10 +3101,10 @@ function startStudio() {
     }
   }
   async function loadPlaybackSettings(force=false){
-    if(page!=='playback-settings'||settingsReading||settingsWriting||document.hidden||(!force&&($('settings-groups').contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;
+    if(!settingsPage()||settingsReading||settingsWriting||document.hidden||(!force&&(settingsRoot().contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;
     settingsReading=true;
-    try{const next=await api('settingsRead');if(page!=='playback-settings'||settingsWriting||(!force&&($('settings-groups').contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;const recovered=!playbackSettings,changed=JSON.stringify(playbackSettings)!==JSON.stringify(next);playbackSettings=next;if(changed||force)renderPlaybackSettings();if(force||recovered)playbackSettingsStatus('Preferences synchronized with Kodi',true);}
-    catch(e){if(page==='playback-settings'){playbackSettingsStatus(playbackSettingsError(e.message),false,true);playbackSettings=null;all('#settings-groups [data-setting]').forEach(e=>e.disabled=true);}}
+    try{const next=await api('settingsRead');if(!settingsPage()||settingsWriting||(!force&&(settingsRoot().contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;const recovered=!playbackSettings,changed=JSON.stringify(playbackSettings)!==JSON.stringify(next);playbackSettings=next;if(changed||force)renderPlaybackSettings();if(force||recovered)playbackSettingsStatus('Preferences synchronized with Kodi',true);}
+    catch(e){if(settingsPage()){playbackSettingsStatus(playbackSettingsError(e.message),false,true);playbackSettings=null;settingsRoot().querySelectorAll('[data-setting]').forEach(e=>e.disabled=true);}}
     finally{settingsReading=false;}
   }
   async function applyPlaybackSetting(element){
@@ -3117,9 +3125,9 @@ function startStudio() {
     await savePlaybackSetting(snapshot,item,value);
   }
   async function savePlaybackSetting(snapshot,item,value){
-    if(settingsWriting||page!=='playback-settings')return;
+    if(settingsWriting||!settingsPage())return;
     try{
-      settingsWriting=true;all('#settings-groups [data-setting]').forEach(e=>e.disabled=true);
+      settingsWriting=true;settingsRoot().querySelectorAll('[data-setting]').forEach(e=>e.disabled=true);
       playbackSettingsStatus(item.scope==='display'?'Confirm the display change in Kodi.':'Saving in Kodi…');
       const next=await api('settingsApply',{id:item.id,value,expected:item.value,context:snapshot.context});
       playbackSettings=next;playbackSettingsStatus(next.result==='next-playback'?'Saved · next playback':'Saved in Kodi',true);
@@ -3128,7 +3136,31 @@ function startStudio() {
     finally{settingsWriting=false;renderPlaybackSettings();await loadPlaybackSettings();}
   }
   bind('refresh-settings',async()=>{await loadPlaybackSettings(true);await refreshCatalogue();});
-  $('settings-groups').addEventListener('change',handle(e=>{if(e.target.matches('[data-setting]'))return applyPlaybackSetting(e.target);}));
+  function renderOutputSettings(){
+    const items=(playbackSettings?.groups||[]).find(group=>group.key==='output-formats')?.items||[];
+    $('output-settings').innerHTML=items.map(localizedSetting).map(settingRow).join('');
+  }
+  function renderActiveSignal(){
+    const signal=state.player?.playing&&state.videoInfo?.output;
+    const field=(label,value)=>value?'<div><dt>'+esc(t(label))+'</dt><dd>'+esc(value)+'</dd></div>':'';
+    const rate=signal?.committedHz;
+    const rows=signal?[
+      field('Resolution',signal.width&&signal.height?signal.width+' × '+signal.height:''),
+      field('Refresh rate',rate?num(rate)+' Hz':''),
+      field('HDMI format',signal.linkFormat),
+      field('Bit depth',signal.linkBits?signal.linkBits+'-bit':''),
+      field('Dolby Vision precision',signal.payloadBits&&signal.payloadBits!==signal.linkBits?
+        signal.payloadBits+'-bit':''),
+      field('Scanout',signal.scanout),
+      field('Colour gamut',signal.committedGamut),
+      field('Connection',signal.connector)
+    ].join(''):'';
+    const html=signal?.format?'<strong class="output-signal-type">'+esc(t(signal.format))+'</strong>'+
+      '<dl class="display-levels">'+rows+'</dl>':
+      '<p class="muted">'+esc(t(state.player?.playing?'Unavailable':'No video playing'))+'</p>';
+    const root=$('output-active-signal');
+    if(root.innerHTML!==html)root.innerHTML=html;
+  }
   const displayReasons={
     'edid-unavailable':'No EDID received',
     'edid-incomplete':'TV EDID is incomplete',
@@ -3375,7 +3407,7 @@ function startStudio() {
       if(page==='profiles')renderLibrary();
       if(page==='assignments')renderAssignments();
       if(page==='playback-settings'&&playbackSettings)renderPlaybackSettings();
-      if(page==='display')renderDisplay();
+      if(page==='display'){renderDisplay();renderOutputSettings();renderActiveSignal();}
       if(page==='system'){loadBuildInfo();renderSystem();}
       if(page==='editor')renderEditor();
       else renderCircuits();
@@ -3415,7 +3447,10 @@ function startStudio() {
       }
       if(page!=='editor')renderCircuits();
       refreshCircuits();
-      if(page==='display'&&JSON.stringify(previous.display)!==JSON.stringify(state.display))renderDisplay();
+      if(page==='display'){
+        if(JSON.stringify(previous.display)!==JSON.stringify(state.display))renderDisplay();
+        renderActiveSignal();
+      }
       if(page==='playback-settings')renderCurrentOutput();
       if(!previous.ok&&!catalogue.circuits.length&&previous!==initialState)refreshCatalogue().catch(e=>notice(e.message,true));
     }catch(e){
@@ -3427,7 +3462,7 @@ function startStudio() {
       status('connection','Disconnected');$('enabled').disabled=true;
       state={};clearCapture('Unavailable','Connection lost');renderCircuits();
       if(page==='playback-settings')renderCurrentOutput();
-      if(page==='display')renderDisplay();
+      if(page==='display'){renderDisplay();renderOutputSettings();renderActiveSignal();}
       if(page==='editor'){circuitChoices=null;circuitReconciling=false;for(let i=0;i<2;i++)invalidateReference(i,'Connection lost.');updatePlayer();renderLive();}
     }finally{stateBusy=false;}
   }
@@ -3511,7 +3546,7 @@ function startStudio() {
   window.addEventListener('beforeunload',e=>{if(signedIn&&(dirty||live||liveBusy||saveBusy||presetPending())){e.preventDefault();e.returnValue='';}});
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){clearTimeout(liveTimer);clearTimeout(previewTimer);previewTimer=0;clearCapture('Unavailable','Tab hidden');}
-    else if(signedIn){refreshState();if(live)heartbeat();if(page==='editor')queuePreview();if(page==='logs')loadLog();if(page==='playback-settings')loadPlaybackSettings();}
+    else if(signedIn){refreshState();if(live)heartbeat();if(page==='editor')queuePreview();if(page==='logs')loadLog();if(settingsPage())loadPlaybackSettings();}
   });
   function showLogin(message=''){
     if($('release-notes-dialog').open)$('release-notes-dialog').close();
@@ -3587,5 +3622,5 @@ function startStudio() {
   const testPreviewPipeline = testOptions.get('previewPipeline')==='1';
   const captureInterval = ['1', '10', '12', '24'].includes(testOnscreenFps) ? 1000 / Number(testOnscreenFps) : 800;
   setInterval(()=>{if(signedIn)capture();},captureInterval);
-  setInterval(()=>{if(signedIn&&page==='logs')loadLog();else if(signedIn&&page==='playback-settings')loadPlaybackSettings();},2000);
+  setInterval(()=>{if(signedIn&&page==='logs')loadLog();else if(signedIn&&settingsPage())loadPlaybackSettings();},2000);
 }
