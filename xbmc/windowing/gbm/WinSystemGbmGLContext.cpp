@@ -1897,7 +1897,7 @@ bool DVBRIDGE::RetainsDVSource(const CDVDStreamInfo& stream)
         stream.dovi.bl_present_flag, stream.dovi.el_present_flag, stream.dovi.rpu_present_flag);
     StreamTelemetry::StaticMetadata(stream.masteringMetadata.get(), stream.contentLightMetadata.get());
   }
-  const bool eligible = NativeDVEligible(stream.dovi.dv_profile != 0,
+  const bool eligible = NativeDVEligible(stream.dovi.dv_profile != 0 && stream.dovi.dv_profile != 20,
       (stream.codecOptions & CODEC_FORCE_SOFTWARE) != 0,
       stream.interlaced,!stream.stereo_mode.empty());
   if (eligible) DVBRIDGE::DiagnosticCandidate();
@@ -1911,7 +1911,7 @@ bool DVBRIDGE::RetainsDVSource(const CDVDStreamInfo& stream)
 
 bool DVBRIDGE::WantsNativeOutput(const CDVDStreamInfo& stream)
 {
-  return NativeDVEligible(stream.dovi.dv_profile != 0,
+  return NativeDVEligible(stream.dovi.dv_profile != 0 && stream.dovi.dv_profile != 20,
       (stream.codecOptions & CODEC_FORCE_SOFTWARE) != 0,
       stream.interlaced,!stream.stereo_mode.empty());
 }
@@ -1919,7 +1919,7 @@ bool DVBRIDGE::WantsNativeOutput(const CDVDStreamInfo& stream)
 bool DVBRIDGE::WantsNativeOutput(const VideoPicture* picture)
 {
   auto* window = dynamic_cast<CWinSystemGbmGLContext*>(CServiceBroker::GetWinSystem());
-  if (!window) return false;
+  if (!window || (picture && picture->doviSourceInfo.profile == 20)) return false;
   const auto selected = window->SelectedDVOutput(picture);
   if (selected.route != OutputRoute::Vanilla) return true;
   if (selected.reason != OutputReason::ProcessingPending &&
@@ -2026,6 +2026,9 @@ bool CWinSystemGbmGLContext::WaitForCommittedTVLedEdid(const VideoPicture& pictu
         m_tvLedEdidRecovery.Active(Recovery::Cause::Handoff))
       m_tvLedEdidRecovery.Finish();
   }
+  if (picture.doviSourceInfo.profile == 20)
+    return false; // Profile 20 never negotiates a TV-led presentation.
+
   if (TVLedEdidAbsent() &&
       (picture.doviSourceInfo.profile || picture.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION) &&
       owner.generation == CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration() &&
@@ -2450,6 +2453,18 @@ DVBRIDGE::OutputCapabilities CWinSystemGbmGLContext::GetDVOutputCapabilities(
   caps.isHDR10Plus = caps.hdr10PlusSource && picture->sourceSideData &&
       picture->sourceSideData->Generation() == picture->doviSourceInfo.informationGeneration &&
       picture->sourceSideData->Serial() && picture->sourceSideData->HDR10Plus();
+  if (picture->doviSourceInfo.profile == 20)
+  {
+    // P20 reconstruction draws to Kodi's drawable and never enters the
+    // bridge's import/scanout queue. The display's ordinary HDR remains usable.
+    caps.processingKnown = true;
+    caps.nativeDV = caps.playerLed = false;
+    const DVBRIDGE::ModeAdmission unavailable{false, DVBRIDGE::OutputReason::SourceIneligible};
+    caps.processing.fill(unavailable);
+    caps.hdr10Processing.fill(unavailable);
+    caps.sdrExpansion.fill(unavailable);
+    return caps;
+  }
   if (caps.stereoSource) return caps;
   if (caps.isSDR)
   {
@@ -2572,6 +2587,8 @@ DVBRIDGE::OutputSelection CWinSystemGbmGLContext::SelectedDVOutput(const VideoPi
 DVBRIDGE::OutputSelection CWinSystemGbmGLContext::SelectedDVOutput(const VideoPicture* picture,
     const DVBRIDGE::OutputPreferences& preferences, DVBRIDGE::OutputCapabilities& caps) const
 {
+  if (picture && picture->doviSourceInfo.profile == 20)
+    return {}; // P20 never uses the native Dolby Vision transport.
   const auto binding = picture ? (picture->doviSourceBinding.Valid() ?
       picture->doviSourceBinding : picture->doviMetadata.Binding()) : DVBRIDGE::SourceBinding{};
   auto reason = DVBRIDGE::OutputReason::None;

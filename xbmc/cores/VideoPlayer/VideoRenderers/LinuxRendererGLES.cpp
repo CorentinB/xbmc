@@ -10,6 +10,8 @@
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/CB1ToneCurveColor.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackNotification.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackPolicy.h"
+#include "P20GLESRenderer.h"
 #endif
 
 #include "RenderFactory.h"
@@ -355,6 +357,9 @@ bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps,
   m_srcColorBits = picture.colorBits;
   m_srcFullRange = picture.color_range == 1;
   m_toneMap = false;
+#ifdef HAVE_DVBRIDGE
+  m_p20IPT = DVBRIDGE::P20IPT(picture.doviSourceInfo.profile, picture.doviSourceInfo.compatibility);
+#endif
 
   // Calculate the input frame aspect ratio.
   CalculateFrameAspectRatio(picture.iDisplayWidth, picture.iDisplayHeight);
@@ -372,6 +377,11 @@ bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps,
   // Ensure that textures are recreated and rendering starts only after the 1st
   // frame is loaded after every call to Configure().
   m_bValidated = false;
+#ifdef HAVE_DVBRIDGE
+  if (m_p20IPT)
+    return ConfigureP20Output(picture);
+  m_p20Renderer.reset();
+#endif
 
 #ifdef CB1_HAS_HDR10_AI
   if (retainedOutput == RetainedOutput::HDR10)
@@ -410,6 +420,63 @@ bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps,
 #endif
   return ConfigureVideoOutput(picture);
 }
+
+#ifdef HAVE_DVBRIDGE
+namespace
+{
+void P20Signal(VideoPicture& picture, bool hdr)
+{
+  picture.hdrType = hdr ? StreamHdrType::HDR_TYPE_HDR10 : StreamHdrType::HDR_TYPE_NONE;
+  picture.colorBits = hdr ? 10 : 8;
+  picture.color_primaries = hdr ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT709;
+  picture.color_transfer = hdr ? AVCOL_TRC_SMPTE2084 : AVCOL_TRC_BT709;
+  picture.color_space = hdr ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
+  // Content-light metadata describes the encoded source, not a reconstruction.
+  picture.hasLightMetadata = false;
+}
+} // namespace
+
+bool CLinuxRendererGLES::ConfigureP20Output(const VideoPicture& picture)
+{
+  auto* window = CServiceBroker::GetWinSystem();
+  m_bConfigured = m_dvRequested = m_passthroughHDR = m_hdrFboActive = false;
+  if (!window->SupportsP20Compatibility() || m_renderOrientation ||
+      (m_format != AV_PIX_FMT_YUV420P10LE && m_format != AV_PIX_FMT_YUV444P10LE) ||
+      (picture.iFlags & DVP_FLAG_INTERLACED))
+  {
+    CLog::Log(LOGERROR, "Dolby Vision P20.0 requires progressive 10-bit GLES reconstruction");
+    return false;
+  }
+
+  VideoPicture signal{};
+  signal.SetParams(picture);
+  if (window->IsHDRDisplay() && window->GetDisplayHDRCapabilities().SupportsHDR10() &&
+      DVBRIDGE::FrameOutputSettings().output != DVBRIDGE::OutputMode::SDR)
+  {
+    P20Signal(signal, true);
+    if (window->SetVideoOutput(&signal) && window->GetOutputBitDepth() >= 10 &&
+        window->SetHDR(&signal))
+    {
+      window->SetColorimetry(&signal);
+      m_passthroughHDR = true;
+      m_hdrFboActive = window->SetGuiCompositing(AVCOL_TRC_SMPTE2084);
+    }
+  }
+
+  if (!m_passthroughHDR)
+  {
+    P20Signal(signal, false);
+    if (!window->SetVideoOutput(&signal))
+      return false;
+    window->SetColorimetry(&signal);
+    window->SetHDR(nullptr);
+    window->SetGuiCompositing(0);
+  }
+  m_reloadShaders = true;
+  m_bConfigured = true;
+  return true;
+}
+#endif
 
 bool CLinuxRendererGLES::ConfigureVideoOutput(const VideoPicture& picture)
 {
@@ -507,6 +574,11 @@ bool CLinuxRendererGLES::ConfigChanged(const VideoPicture &picture)
   {
     return true;
   }
+#ifdef HAVE_DVBRIDGE
+  if (m_p20IPT != DVBRIDGE::P20IPT(picture.doviSourceInfo.profile,
+                                   picture.doviSourceInfo.compatibility))
+    return true;
+#endif
 
 #ifdef CB1_HAS_HDR10_AI
   // Kodi can rebuild the queue when Quick Switch first enables analysis.
@@ -561,6 +633,8 @@ void CLinuxRendererGLES::AddVideoPicture(const VideoPicture &picture, int index)
       buf.doviSourcePicture = std::make_shared<VideoPicture>();
     }
     buf.doviSourcePicture->CopyRef(picture);
+    if (m_p20IPT)
+      P20Signal(*buf.doviSourcePicture, m_passthroughHDR);
   }
   else buf.doviSourcePicture.reset();
 #endif
@@ -1564,6 +1638,7 @@ void CLinuxRendererGLES::UnInit()
   if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
           CServiceBroker::GetWinSystem()))
     outputStopped = window->CancelDeferredOrdinaryVideo();
+  m_p20Renderer.reset();
   m_nativeCurveDomain = 0;
   m_nativeToneCurve.reset();
   m_nativeDynamicPeak.reset();
@@ -1702,6 +1777,8 @@ bool CLinuxRendererGLES::BuildDVBridgeLayer(int index, CDVBridgeGLES::Layer& lay
   if (!buffer.doviSourcePicture || m_textureTarget!=GL_TEXTURE_2D || m_renderOrientation!=0)
     return false;
   const auto& source=*buffer.doviSourcePicture;
+  if (source.doviSourceInfo.profile == 20)
+    return false;
   const bool hdr10 = !source.doviSourceInfo.profile && source.doviSourceBinding.Valid() &&
       DVBRIDGE::IsHDR10Family(source.hdrType);
   const bool sdr = source.doviSourceBinding.Valid() && !source.doviSourceInfo.profile &&
@@ -1875,6 +1952,74 @@ bool CLinuxRendererGLES::HDR10AIFrameCommitted() const
   return window && window->HDR10AIFrameCommitted();
 }
 #endif
+
+bool CLinuxRendererGLES::RenderP20(int index)
+{
+  const auto& buffer = m_buffers[index];
+  if (!buffer.doviSourcePicture || m_currentField != FIELD_FULL ||
+      !buffer.doviMetadata.Data() || m_textureTarget != GL_TEXTURE_2D)
+    return false;
+
+  auto* window = CServiceBroker::GetWinSystem();
+  auto& gfx = window->GetGfxContext();
+  const auto mode = gfx.GetStereoMode();
+  const auto view = gfx.GetStereoView();
+  const bool split = mode == RenderStereoMode::SPLIT_HORIZONTAL ||
+                     mode == RenderStereoMode::SPLIT_VERTICAL;
+  const bool monoFallback = !split && mode != RenderStereoMode::MONO &&
+                            mode != RenderStereoMode::OFF;
+  if (monoFallback)
+  {
+    // GLES cannot mix eye channels. Preserve a correct left-eye picture as
+    // Kodi switches modes, including when a stored mode isn't offered now.
+    gfx.SetStereoMode(RenderStereoMode::MONO);
+    if (view == RenderStereoView::RIGHT)
+      return true;
+  }
+
+  const auto& stereo = buffer.doviSourcePicture->stereoMode;
+  if (!stereo.empty() && stereo != "mono" && stereo != "left_right" && stereo != "right_left")
+    return false;
+  const bool packed = stereo == "left_right" || stereo == "right_left";
+  const auto layout = m_format == AV_PIX_FMT_YUV420P10LE ?
+      DVBRIDGE_YUV420P10 : DVBRIDGE_YUV444P10;
+  dvbridge_gl_plane planes[3]{};
+  for (unsigned i = 0; i < 3; ++i)
+  {
+    const auto& source = buffer.fields[FIELD_FULL][i];
+    planes[i] = {source.id, static_cast<int>(source.texwidth), static_cast<int>(source.texheight)};
+  }
+
+  if (!m_p20Renderer)
+    m_p20Renderer = std::make_unique<CP20GLESRenderer>();
+  const auto draw = [&]() {
+    CRect source, dest, windowRect;
+    GetVideoRect(source, dest, windowRect);
+    return m_p20Renderer->Render(layout, planes, m_sourceWidth, m_sourceHeight, packed,
+                                source, gfx.StereoCorrection(dest), window->GetWidth(),
+                                window->GetHeight(), m_passthroughHDR, !m_fullRange,
+                                buffer.doviSourcePicture->chroma_position, buffer.doviMetadata);
+  };
+  if (view != RenderStereoView::OFF || (!split && !monoFallback &&
+                                        mode != RenderStereoMode::MONO))
+    return draw();
+
+  // The HDR GUI compositor draws movie video after the GUI's two eye passes.
+  // At that point Kodi has set its view back to OFF, but the HDMI raster still
+  // has two eye slots (and may have an active-space gap between them).
+  gfx.SetStereoView(RenderStereoView::LEFT);
+  ManageRenderArea();
+  bool rendered = draw();
+  if (split && rendered)
+  {
+    gfx.SetStereoView(RenderStereoView::RIGHT);
+    ManageRenderArea();
+    rendered = draw();
+  }
+  gfx.SetStereoView(view);
+  ManageRenderArea();
+  return rendered;
+}
 
 bool CLinuxRendererGLES::RenderDVBridge(int index)
 {
@@ -2299,6 +2444,19 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
       m_pendingHdrFbo = false;
       return false;
     }
+  }
+  if (m_p20IPT)
+  {
+    ResetNativePeakLookahead();
+    const bool rendered = RenderP20(index);
+    AfterRenderHook(index);
+    if (rendered && window)
+    {
+      window->MarkDeferredOrdinaryVideoDrawn(*sourcePicture);
+      DVBRIDGE::PlaybackNotification::RenderedOrdinary(
+          m_buffers[index].videoBuffer ? m_buffers[index].videoBuffer->PlaybackGeneration() : 0);
+    }
+    return rendered;
   }
   if (m_dvRequested)
   {

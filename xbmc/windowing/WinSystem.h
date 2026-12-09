@@ -83,9 +83,11 @@ public:
   virtual int GetBufferAge() { return 2; }
   //! \brief Bits per color channel of the presented output.
   virtual int GetOutputBitDepth() const { return 8; }
+  virtual bool SupportsP20Compatibility() const { return false; }
   virtual bool HasFloatOutput() const { return false; }
   // No value means this backend does not report Blu-ray PSR23 display capability.
   virtual std::optional<uint32_t> GetBluray3DDisplayCapabilities() const { return std::nullopt; }
+  virtual std::optional<bool> HasStereoDisplayMode() const { return std::nullopt; }
   virtual bool MoveWindow(int topLeft, int topRight){return false;}
   virtual void FinishModeChange(RESOLUTION res){}
   virtual void FinishWindowResize(int newWidth, int newHeight) {ResizeWindow(newWidth, newHeight, -1, -1);}

@@ -33,6 +33,7 @@ extern "C"
 #include "filesystem/CurlFile.h"
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
+#include "guilib/StereoscopicsManager.h"
 #include "settings/AdvancedSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
@@ -44,8 +45,11 @@ extern "C"
 #include "utils/URIUtils.h"
 #include "utils/XTimeUtils.h"
 #include "utils/log.h"
+#include "windowing/WinSystem.h"
 
 #include <algorithm>
+#include <climits>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -822,6 +826,7 @@ bool CDVDDemuxFFmpeg::Reset()
 
 void CDVDDemuxFFmpeg::Flush()
 {
+  m_mvHevcSearches.clear();
 #ifdef HAVE_LIBBLURAY
   m_blurayPacketPositions.clear();
 #endif
@@ -1516,6 +1521,9 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
         pPacket->pts != DVD_NOPTS_VALUE)
       ReadOffsetMetadata(*pPacket);
 
+    if (!keep && stream->type == StreamType::VIDEO && stream->codec == AV_CODEC_ID_HEVC)
+      ReadMvHevcSets(pPacket->iStreamId, *static_cast<CDemuxStreamVideo*>(stream), *pPacket);
+
     pPacket->iStreamId = stream->uniqueId;
     pPacket->demuxerId = GetDemuxerId();
   }
@@ -1704,6 +1712,8 @@ bool CDVDDemuxFFmpeg::SeekTime(double time, bool backwards, double* startpts)
 
     if (ret >= 0)
     {
+      if (time > 0)
+        m_mvHevcSearches.clear(); // In-band discovery belongs to the beginning of the track.
       if (!(m_pFormatContext->iformat->flags & AVFMT_NOTIMESTAMPS))
         m_seekToKeyFrame = true;
       m_currentPts = DVD_NOPTS_VALUE;
@@ -1756,6 +1766,7 @@ bool CDVDDemuxFFmpeg::SeekByte(int64_t pos)
 
   if (ret >= 0)
   {
+    m_mvHevcSearches.clear();
     m_currentPts = DVD_NOPTS_VALUE;
 #ifdef HAVE_DVBRIDGE
     if (m_blurayDovi) m_blurayDovi->Reset(true);
@@ -2106,6 +2117,7 @@ void CDVDDemuxFFmpeg::DisposeStreams()
     delete it->second;
   m_streams.clear();
   m_parsers.clear();
+  m_mvHevcSearches.clear();
   ResetOffsetMetadata();
 }
 
@@ -2367,11 +2379,14 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
           stereoMode = stereoMode == "block_rl" ? "right_left" : "left_right";
           multiview = true;
         }
-        if (!stereoMode.empty())
+        if (!stereoMode.empty() && !(multiview && pStream->codecpar->codec_id == AV_CODEC_ID_HEVC))
         {
           st->stereo_mode = stereoMode;
           st->multiview = multiview;
         }
+        if (pStream->codecpar->codec_id == AV_CODEC_ID_HEVC)
+          ConfigureMvHevc(pStream, *st, stereoMode, multiview);
+
         if (multiview && pStream->codecpar->codec_id == AV_CODEC_ID_H264)
           ConfigureOffsetMetadata(pStream, st);
 
@@ -3015,6 +3030,136 @@ bool CDVDDemuxFFmpeg::SupportsMultiviewDecode(AVCodecID codecId)
   // H.264 gained it well after HEVC, so this cannot be a version check.
   const AVClass* avClass = codec->priv_class;
   return av_opt_find(&avClass, "view_ids", nullptr, 0, AV_OPT_SEARCH_FAKE_OBJ) != nullptr;
+}
+
+namespace
+{
+std::optional<bool> MvHevcBaseRight(const AVStream& stream,
+                                    const std::string& stereoMode,
+                                    bool viewSideData)
+{
+  const AVPacketSideData* side = av_packet_side_data_get(stream.codecpar->coded_side_data,
+      stream.codecpar->nb_coded_side_data, AV_PKT_DATA_STEREO3D);
+  if (side && side->size >= sizeof(AVStereo3D))
+  {
+    const auto& stereo = *reinterpret_cast<const AVStereo3D*>(side->data);
+    if ((stereo.type != AV_STEREO3D_UNSPEC && stereo.type != AV_STEREO3D_FRAMESEQUENCE) ||
+        stereo.view == AV_STEREO3D_VIEW_LEFT || stereo.view == AV_STEREO3D_VIEW_RIGHT)
+      return std::nullopt;
+
+    return (stereo.flags & AV_STEREO3D_FLAG_INVERT) != 0;
+  }
+
+  if (stereoMode.empty() || stereoMode == "block_lr")
+    return false;
+  if (stereoMode == "block_rl" || (viewSideData && stereoMode == "right_left"))
+    return true;
+  return std::nullopt;
+}
+
+bool MvHevcStereoWanted()
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  if (settings->GetInt(CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE) ==
+      STEREOSCOPIC_PLAYBACK_MODE_MONO)
+    return false;
+
+  const auto* window = CServiceBroker::GetWinSystem();
+  // A single usable 3D timing suffices for MV-HEVC. The Blu-ray PSR mask
+  // has stricter requirements specific to those discs.
+  return !window || window->HasStereoDisplayMode().value_or(true);
+}
+} // namespace
+
+void CDVDDemuxFFmpeg::ConfigureMvHevc(AVStream* stream,
+                                    CDemuxStreamVideo& video,
+                                    const std::string& stereoMode,
+                                    bool viewSideData)
+{
+  using namespace KODI::VIDEO::MVHEVC;
+  m_mvHevcSearches.erase(stream->index);
+  const auto& params = *stream->codecpar;
+  if (params.extradata_size <= 0 ||
+      !SupportsMultiviewDecode(AV_CODEC_ID_HEVC))
+    return;
+
+  const auto dependent = MvHevcDeclaredLayer(params.extradata, params.extradata_size);
+  if (!dependent)
+    return;
+  const auto baseRight = MvHevcBaseRight(*stream, stereoMode, viewSideData);
+  if (!baseRight)
+    return;
+  // Block/st3d declares coded views. Until both can be decoded, explicitly show
+  // the whole base view even if Kodi has a saved SBS/TAB override for this file.
+  video.stereo_mode = "mono";
+  if (video.interlaced || !MvHevcStereoWanted())
+  {
+    CLog::LogF(LOGDEBUG, "stream {}: MV-HEVC plays its base view only", stream->index);
+    return;
+  }
+
+  if (MvHevcSecondLayer(params.extradata, params.extradata_size))
+  {
+    video.multiview = true;
+    video.stereo_mode = *baseRight ? "right_left" : "left_right";
+    CLog::LogF(LOGDEBUG, "stream {}: MV-HEVC base view is the {} eye",
+               stream->index, *baseRight ? "right" : "left");
+    return;
+  }
+
+  const auto lengthSize = HvccLengthSize(params.extradata, params.extradata_size);
+  if (m_bMatroska && lengthSize)
+    m_mvHevcSearches.try_emplace(stream->index, InBandSearch{*dependent, *lengthSize, 0, {}, {}});
+  else
+    CLog::LogF(LOGDEBUG, "stream {}: MV-HEVC is missing dependent parameter sets", stream->index);
+}
+
+void CDVDDemuxFFmpeg::ReadMvHevcSets(int streamIndex,
+                                   CDemuxStreamVideo& video,
+                                   const DemuxPacket& packet)
+{
+  using namespace KODI::VIDEO::MVHEVC;
+  const auto search = m_mvHevcSearches.find(streamIndex);
+  if (search == m_mvHevcSearches.end() || packet.iSize <= 0)
+    return;
+
+  const auto state = LookInPacket(search->second, packet.pData, packet.iSize);
+  if (state == InBand::LOOKING)
+    return;
+
+  auto recovered = std::move(search->second);
+  m_mvHevcSearches.erase(search);
+  auto* stream = m_pFormatContext->streams[streamIndex];
+  auto& params = *stream->codecpar;
+  if (state != InBand::FOUND || params.extradata_size <= 0)
+  {
+    CLog::LogF(LOGDEBUG, "stream {}: MV-HEVC is missing dependent parameter sets before its first dependent picture", streamIndex);
+    return;
+  }
+
+  const auto record = HvccWithSets(params.extradata, params.extradata_size, recovered);
+  if (record.empty() || record.size() > static_cast<size_t>(INT_MAX - AV_INPUT_BUFFER_PADDING_SIZE))
+    return;
+  auto* extradata = static_cast<uint8_t*>(av_mallocz(record.size() + AV_INPUT_BUFFER_PADDING_SIZE));
+  if (!extradata)
+    return;
+
+  std::memcpy(extradata, record.data(), record.size());
+  av_freep(&params.extradata);
+  params.extradata = extradata;
+  params.extradata_size = static_cast<int>(record.size());
+  bool viewSideData = false;
+  auto stereoMode = GetStereoModeFromSideData(stream, viewSideData);
+  if (stereoMode.empty())
+    stereoMode = GetStereoModeFromMetadata(stream->metadata);
+  if (stereoMode.empty())
+    stereoMode = GetStereoModeFromMetadata(m_pFormatContext->metadata);
+
+  ConfigureMvHevc(stream, video, stereoMode, viewSideData);
+  video.extraData = FFmpegExtraData(params.extradata, params.extradata_size);
+  // CheckStreamChanges reopens the video codec before decoding this packet.
+  ++video.changes;
+  CLog::LogF(LOGDEBUG, "stream {}: recovered MV-HEVC dependent parameter sets", streamIndex);
 }
 
 void CDVDDemuxFFmpeg::ConfigureOffsetMetadata(const AVStream* pStream,

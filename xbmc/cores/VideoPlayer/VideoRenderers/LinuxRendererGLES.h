@@ -197,6 +197,10 @@ protected:
   // Failure is terminal for this frame: never silently use the ordinary shader.
   virtual bool RenderDVBridge(int idx);
   virtual bool BuildDVBridgeLayer(int idx, CDVBridgeGLES::Layer& layer);
+  bool ConfigureP20Output(const VideoPicture& picture);
+  bool RenderP20(int index);
+  bool m_p20IPT{false};
+  std::unique_ptr<class CP20GLESRenderer> m_p20Renderer;
   virtual bool SupportsNativePeakLookahead() const { return false; }
   virtual bool UploadNativePeakTexture(int index) { return false; }
   void ResetNativePeakLookahead();

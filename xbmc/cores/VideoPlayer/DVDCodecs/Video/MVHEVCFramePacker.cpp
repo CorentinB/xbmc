@@ -1,0 +1,189 @@
+/*
+ *  Copyright (C) 2026 Team Kodi
+ *  Copyright (C) 2026 LibreELEC Hades
+ *  This file is part of Kodi - https://kodi.tv
+ *
+ *  SPDX-License-Identifier: GPL-2.0-or-later
+ *  See LICENSES/README.md for more information.
+ */
+
+#include "MVHEVCFramePacker.h"
+
+#include "cores/FFmpeg.h"
+
+#include <climits>
+#include <cstring>
+
+extern "C"
+{
+#include <libavutil/dict.h>
+#include <libavutil/error.h>
+#include <libavutil/imgutils.h>
+#include <libavutil/pixdesc.h>
+#include <libavutil/rational.h>
+#include <libavutil/stereo3d.h>
+}
+
+namespace
+{
+int ViewId(const AVFrame* frame)
+{
+#if FFMPEG_HAVE_MULTIVIEW
+  const auto* side = av_frame_get_side_data(frame, AV_FRAME_DATA_VIEW_ID);
+  if (side && side->size >= sizeof(int))
+  {
+    int id;
+    std::memcpy(&id, side->data, sizeof(id));
+    return id;
+  }
+#else
+  (void)frame;
+#endif
+  return -1;
+}
+
+bool BaseOnRight(const AVFrame* base, bool containerRight)
+{
+  const auto* side = av_frame_get_side_data(base, AV_FRAME_DATA_STEREO3D);
+  if (side && side->size >= sizeof(AVStereo3D))
+  {
+    const auto* stereo = reinterpret_cast<const AVStereo3D*>(side->data);
+    if (stereo->type == AV_STEREO3D_FRAMESEQUENCE)
+    {
+      if (stereo->view == AV_STEREO3D_VIEW_LEFT)
+        return false;
+      if (stereo->view == AV_STEREO3D_VIEW_RIGHT)
+        return true;
+    }
+  }
+  return containerRight;
+}
+
+bool WholeView(const AVFrame* frame)
+{
+  return !frame->crop_left && !frame->crop_right && !frame->crop_top && !frame->crop_bottom;
+}
+
+// Based on Hades' CMultiviewPacker::Pack (patches 9112 and 9208).
+int Pack(const AVFrame* base, const AVFrame* other, AVFrame* output, bool containerRight)
+{
+  auto format = static_cast<AVPixelFormat>(base->format);
+  const auto* layout = av_pix_fmt_desc_get(format);
+  if (!layout || (layout->flags & (AV_PIX_FMT_FLAG_HWACCEL | AV_PIX_FMT_FLAG_PAL |
+                                   AV_PIX_FMT_FLAG_BITSTREAM)) ||
+      !WholeView(base) || base->width <= 0 || base->width > INT_MAX / 2 || base->height <= 0 ||
+      base->width % (1 << layout->log2_chroma_w))
+    return AVERROR(EINVAL);
+
+  av_frame_unref(output);
+  output->format = base->format;
+  output->width = 2 * base->width;
+  output->height = base->height;
+  int result = av_frame_get_buffer(output, 0);
+  if (result >= 0)
+    result = av_frame_copy_props(output, base);
+  if (result < 0)
+  {
+    av_frame_unref(output);
+    return result;
+  }
+
+  if (!other)
+    other = base;
+  const bool right = BaseOnRight(base, containerRight);
+  const AVFrame* views[] = {right ? other : base, right ? base : other};
+  for (int eye = 0; eye < 2; ++eye)
+  {
+    uint8_t* dest[4]{};
+    const uint8_t* src[4]{};
+    for (int plane = 0; plane < 4; ++plane)
+    {
+      if (!output->data[plane])
+        continue;
+      const int bytes = av_image_get_linesize(format, base->width, plane);
+      if (bytes <= 0 || !views[eye]->data[plane] || views[eye]->linesize[plane] < bytes ||
+          output->linesize[plane] / 2 < bytes)
+      {
+        av_frame_unref(output);
+        return AVERROR(EINVAL);
+      }
+      dest[plane] = output->data[plane] + eye * bytes;
+      src[plane] = views[eye]->data[plane];
+    }
+    av_image_copy(dest, output->linesize, src, views[eye]->linesize,
+                  format, base->width, base->height);
+  }
+
+  const auto sar = base->sample_aspect_ratio;
+  output->sample_aspect_ratio =
+      av_mul_q(sar.num > 0 && sar.den > 0 ? sar : AVRational{1, 1}, AVRational{1, 2});
+  if (output->pts != AV_NOPTS_VALUE)
+    output->best_effort_timestamp = output->pts;
+#if FFMPEG_HAVE_MULTIVIEW
+  av_frame_remove_side_data(output, AV_FRAME_DATA_VIEW_ID);
+#endif
+  av_frame_remove_side_data(output, AV_FRAME_DATA_STEREO3D);
+  result = av_dict_set(&output->metadata, "stereo_mode", "left_right", 0);
+  if (result < 0)
+  {
+    av_frame_unref(output);
+    return result;
+  }
+  return 1;
+}
+} // namespace
+
+CMVHEVCFramePacker::~CMVHEVCFramePacker()
+{
+  av_frame_free(&m_base);
+}
+
+int CMVHEVCFramePacker::Push(AVFrame* decoded, AVFrame* output, int baseView, bool baseOnRight)
+{
+  const int view = ViewId(decoded);
+  if (view >= 0 && m_firstView < 0)
+    m_firstView = view;
+
+  if (view >= 0 && view != (baseView >= 0 ? baseView : m_firstView))
+  {
+    int result = 0;
+    if (m_base && m_base->buf[0] && m_base->pts == decoded->pts)
+    {
+      const bool usable = m_base->width == decoded->width && m_base->height == decoded->height &&
+                          m_base->format == decoded->format && WholeView(decoded) &&
+                          !decoded->decode_error_flags &&
+                          !(decoded->flags & (AV_FRAME_FLAG_CORRUPT | AV_FRAME_FLAG_DISCARD));
+      result = Pack(m_base, usable ? decoded : nullptr, output, baseOnRight);
+      av_frame_unref(m_base);
+    }
+    av_frame_unref(decoded);
+    return result;
+  }
+
+  const int result = Drain(output, baseOnRight);
+  if (!m_base)
+    m_base = av_frame_alloc();
+  if (result < 0 || !m_base)
+  {
+    av_frame_unref(decoded);
+    return result < 0 ? result : AVERROR(ENOMEM);
+  }
+  av_frame_move_ref(m_base, decoded);
+  return result;
+}
+
+int CMVHEVCFramePacker::Drain(AVFrame* output, bool baseOnRight)
+{
+  if (!m_base || !m_base->buf[0])
+    return 0;
+  const int result = Pack(m_base, nullptr, output, baseOnRight);
+  av_frame_unref(m_base);
+  return result;
+}
+
+void CMVHEVCFramePacker::Reset()
+{
+  if (m_base)
+    av_frame_unref(m_base);
+  m_firstView = -1;
+}

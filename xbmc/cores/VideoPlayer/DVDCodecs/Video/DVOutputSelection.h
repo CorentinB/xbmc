@@ -27,6 +27,8 @@ struct OutputSelection
 
 inline bool WantsPlayerLedResolution(const OutputPreferences& prefs, const VideoPicture* picture)
 {
+  if (picture && picture->doviSourceInfo.profile == 20)
+    return false;
   if (!picture || picture->doviSourceInfo.profile ||
       picture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION)
     return prefs.output == OutputMode::PlayerLed && !prefs.hdr10TransportFallback;

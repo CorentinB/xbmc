@@ -10,6 +10,7 @@
 
 #include "BlurayOffsetMetadata.h"
 #include "DVDDemux.h"
+#include "MvHevc.h"
 #include "cores/VideoPlayer/Interface/DemuxPacket.h"
 #include "threads/CriticalSection.h"
 #include "threads/SystemClock.h"
@@ -185,6 +186,9 @@ protected:
   std::string GetStereoModeFromMetadata(AVDictionary* pMetadata);
   std::string GetStereoModeFromSideData(const AVStream* pStream, bool& multiview);
   bool HasMvcExtension(const AVStream* pStream);
+  void ConfigureMvHevc(AVStream* stream, CDemuxStreamVideo& video,
+                       const std::string& stereoMode, bool viewSideData);
+  void ReadMvHevcSets(int streamIndex, CDemuxStreamVideo& video, const DemuxPacket& packet);
   void ConfigureOffsetMetadata(const AVStream* pStream, const CDemuxStreamVideo* stream);
   void ReadOffsetMetadata(DemuxPacket& packet);
   void ResetOffsetMetadata();
@@ -211,6 +215,7 @@ protected:
   CCriticalSection m_critSection;
   std::map<int, CDemuxStream*> m_streams;
   std::map<int, std::unique_ptr<CDemuxParserFFmpeg>> m_parsers;
+  std::map<int, KODI::VIDEO::MVHEVC::InBandSearch> m_mvHevcSearches;
 
   AVIOContext* m_ioContext;
 

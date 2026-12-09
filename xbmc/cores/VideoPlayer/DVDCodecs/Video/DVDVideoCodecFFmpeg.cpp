@@ -506,12 +506,14 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 
   m_multiview = false;
   m_multiviewPairer.Reset();
+  m_mvHevcPacker.Reset();
+  m_mvHevcBaseView = -1;
   m_stereoMode.clear();
   if (hints.multiview)
   {
     // Ask for every coded view rather than just the base layer. The views come
-    // out as separate frames sharing one pts; the filter graph packs them side
-    // by side into the layout the demuxer already advertised.
+    // out as separate frames sharing one PTS. MV-HEVC packing preserves the
+    // base view's Dolby Vision side data.
     if (av_opt_set(m_pCodecContext, "view_ids", "-1", AV_OPT_SEARCH_CHILDREN) < 0)
     {
       CLog::Log(LOGWARNING,
@@ -635,6 +637,7 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 
 void CDVDVideoCodecFFmpeg::Dispose()
 {
+  m_mvHevcPacker.Reset();
 #ifdef HAVE_DVBRIDGE
   m_dvPending.clear();
   m_dvFel.reset();
@@ -1220,6 +1223,15 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetBasePicture(VideoPicture* pVid
 
   if (ret == AVERROR_EOF)
   {
+    if (PacksMVHEVC())
+    {
+      const auto result = GetMVHEVCPicture(nullptr, pVideoPicture);
+      if (result != VC_NONE)
+        return result;
+      m_eof = true;
+      return VC_EOF;
+    }
+
     // next drain hw accel or filter
     if (m_pHardware)
     {
@@ -1365,6 +1377,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetBasePicture(VideoPicture* pVid
 
     return ret == VC_BUFFER && continueBaseDrain ? VC_NONE : ret;
   }
+  else if (PacksMVHEVC())
+  {
+    return GetMVHEVCPicture(m_pDecodedFrame, pVideoPicture);
+  }
   // process filters for sw decoding
   else
   {
@@ -1420,6 +1436,48 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetBasePicture(VideoPicture* pVid
   }
 
   return VC_NONE;
+}
+
+bool CDVDVideoCodecFFmpeg::PacksMVHEVC() const
+{
+  return m_multiview && m_hints.codec == AV_CODEC_ID_HEVC;
+}
+
+CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetMVHEVCPicture(AVFrame* frame,
+                                                            VideoPicture* picture)
+{
+#if FFMPEG_HAVE_MULTIVIEW
+  if (frame && m_mvHevcBaseView < 0)
+  {
+    unsigned count{0};
+    int64_t first{-1};
+    if (av_opt_get_array_size(m_pCodecContext, "view_ids_available", AV_OPT_SEARCH_CHILDREN,
+                              &count) >= 0 &&
+        count > 0 &&
+        av_opt_get_array(m_pCodecContext, "view_ids_available", AV_OPT_SEARCH_CHILDREN, 0, 1,
+                         AV_OPT_TYPE_INT64, &first) >= 0)
+      m_mvHevcBaseView = static_cast<int>(first);
+  }
+#endif
+
+  const bool baseOnRight = m_hints.stereo_mode == "right_left";
+  const int result = frame ? m_mvHevcPacker.Push(frame, m_pFrame, m_mvHevcBaseView, baseOnRight)
+                           : m_mvHevcPacker.Drain(m_pFrame, baseOnRight);
+  if (result < 0)
+  {
+    CLog::Log(LOGERROR, "MV-HEVC: could not pack the decoded views ({})", result);
+    return VC_ERROR;
+  }
+  if (result == 0)
+    return VC_NONE;
+
+  if (m_pFrame->pts != AV_NOPTS_VALUE)
+  {
+    if (m_dropCtrl.m_lastPTS == AV_NOPTS_VALUE)
+      m_dropCtrl.Reset(true);
+    UpdateDropControl(m_pFrame->pts);
+  }
+  return SetPictureParams(picture) ? VC_PICTURE : VC_ERROR;
 }
 
 void CDVDVideoCodecFFmpeg::UpdateDropControl(int64_t pts)
@@ -1494,6 +1552,8 @@ void CDVDVideoCodecFFmpeg::Reset()
 
   m_filters = "";
   m_multiviewPairer.Reset();
+  m_mvHevcPacker.Reset();
+  m_mvHevcBaseView = -1;
   FilterClose();
   m_dropCtrl.Reset(false);
 }
@@ -1739,6 +1799,17 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   pVideoPicture->qscale_type = 0;
 
   pVideoPicture->hdrType = m_hints.hdrType;
+  if (m_hints.codec == AV_CODEC_ID_HEVC && m_hints.dovi.dv_profile == 20 &&
+      m_hints.dovi.dv_bl_signal_compatibility_id == 4)
+  {
+    // Preserve the Dolby configuration for diagnostics, while presenting the
+    // compatible base layer through the ordinary HLG output.
+    pVideoPicture->hdrType = StreamHdrType::HDR_TYPE_HLG;
+    pVideoPicture->color_primaries = AVCOL_PRI_BT2020;
+    pVideoPicture->m_originalColorPrimaries = AVCOL_PRI_BT2020;
+    pVideoPicture->color_transfer = AVCOL_TRC_ARIB_STD_B67;
+    pVideoPicture->color_space = AVCOL_SPC_BT2020_NCL;
+  }
 #ifdef HAVE_DVBRIDGE
   bool retainStaticDV = m_dvNativeOutput;
 #endif

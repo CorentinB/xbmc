@@ -472,6 +472,10 @@ void CWinSystemGbm::UpdateResolutions()
   // Publish from the complete local enumeration, before rebuilding the GUI catalogue.
   // An empty/mono enumeration must also clear a previously advertised 3D capability.
   m_bluray3DDisplayCapabilities.store(Bluray3DDisplayCapabilities(resolutions));
+  m_hasStereoDisplayMode.store(std::ranges::any_of(resolutions, [](const auto& mode) {
+    return !(mode.dwFlags & D3DPRESENTFLAG_INTERLACED) &&
+           (mode.dwFlags & (D3DPRESENTFLAG_MODE3DSBS | D3DPRESENTFLAG_MODE3DTB));
+  }));
   if (resolutions.empty())
   {
     CDisplaySettings::GetInstance().ClearCustomResolutions();

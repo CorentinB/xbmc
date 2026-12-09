@@ -5293,7 +5293,8 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
   hint.preferHybridHDR10Plus = hint.HasHDR10PlusCompatibleDolbyVisionBase() &&
       settings->GetInt("dvbridge.hybridsource") == 1;
   bool lldvRateFallback = false;
-  if (!hint.preferHybridHDR10Plus &&
+  // Profile 20 negotiates only a reconstructed HDR10/SDR output or HLG.
+  if (!hint.preferHybridHDR10Plus && hint.dovi.dv_profile != 20 &&
       (m_CurrentVideo.id < 0 || (m_dvStartupPlaybackPending && !pMenus)) &&
       hint.stereo_mode.empty() &&
       (hint.dovi.dv_profile || hint.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION))

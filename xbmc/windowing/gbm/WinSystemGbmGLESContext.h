@@ -105,6 +105,7 @@ public:
 
   // GUI compositing for HDR
   bool SetGuiCompositing(int colorTransfer) override;
+  bool SupportsP20Compatibility() const override;
   bool BeginGuiComposite(bool guiWillRender) override;
   bool CanReuseGuiComposite() const override;
   void EndGuiComposite() override;

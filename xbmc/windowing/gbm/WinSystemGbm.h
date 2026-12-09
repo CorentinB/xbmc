@@ -101,6 +101,10 @@ public:
   {
     return m_bluray3DDisplayCapabilities.load();
   }
+  std::optional<bool> HasStereoDisplayMode() const override
+  {
+    return m_hasStereoDisplayMode.load();
+  }
 
   bool UseLimitedColor() override;
 
@@ -338,6 +342,7 @@ private:
   bool m_scanoutYuv{false};
   // Claim no 3D display formats until an entire DRM mode enumeration proves them.
   std::atomic<uint32_t> m_bluray3DDisplayCapabilities{0};
+  std::atomic<bool> m_hasStereoDisplayMode{false};
   CDRMPropertyBlob m_hdrBlob;
   std::optional<hdr_output_metadata> m_hdrWire;
   KODI::UTILS::Eotf m_eotf = KODI::UTILS::Eotf::TRADITIONAL_SDR;

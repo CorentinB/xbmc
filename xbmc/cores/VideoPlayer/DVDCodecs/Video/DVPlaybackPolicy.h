@@ -8,6 +8,12 @@ class VideoPicture;
 
 namespace DVBRIDGE
 {
+// P20.0 carries IPT-PQ rather than a directly displayable base layer.
+constexpr bool P20IPT(unsigned profile, unsigned compatibility)
+{
+  return profile == 20 && compatibility == 0;
+}
+
 enum class NativeHDRSignal { None, HDR10, HLG, Unknown };
 inline std::atomic<int> modeChangeResolution{-1};
 inline std::atomic<NativeHDRSignal> modeChangeNativeHDR{NativeHDRSignal::None};
