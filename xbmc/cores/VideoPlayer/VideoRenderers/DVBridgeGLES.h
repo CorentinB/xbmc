@@ -398,6 +398,7 @@ public:
   bool Presented(bool success);
 
 private:
+  void ApplyOverlayVisibility(dvbridge_mode mode);
   bool StandardDVScreenshot() const
   {
     return m_effectiveMode == DVBRIDGE_MODE_STANDARD &&
@@ -559,7 +560,8 @@ private:
   dvbridge_native_overlay m_nativeOverlay{};
   unsigned m_nativeOverlayTextures[3]{};
   bool m_nativeOverlayEnabled{}, m_nativeOverlayPrimed{}, m_overlayVisible{}, m_pendingOverlayVisible{};
-  bool m_overlayRequiresFullRaster{};
+  bool m_overlayRequiresFullRaster{}, m_pendingOverlayRequiresFullRaster{};
+  bool m_committedOverlayRequiresFullRaster{};
   uint64_t m_nativeOverlayContent{};
   uint64_t m_nativeOverlayRevision{}, m_pendingOverlayRevision{}, m_committedOverlayRevision{};
   bool m_prepared = false;

@@ -132,7 +132,7 @@ protected:
                              //this is increased exponentially from CVideoPlayerVideo::CalcFrameRate()
 
   bool m_bFpsInvalid;        // needed to ignore fps (e.g. dvd stills)
-  bool m_bRenderSubs;
+  std::atomic<bool> m_bRenderSubs;
   float m_fForcedAspectRatio;
   int m_speed;
 #ifdef HAVE_DVBRIDGE

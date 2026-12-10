@@ -132,6 +132,7 @@ public:
   virtual void GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info) const {}
   virtual void SetSubtitle(int iStream) {}
   virtual bool GetSubtitleVisible() const { return false; }
+  virtual bool CanDrawSubtitles() const { return false; }
   virtual void SetSubtitleVisible(bool bVisible) {}
 
   /*!

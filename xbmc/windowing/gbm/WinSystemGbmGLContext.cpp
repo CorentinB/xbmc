@@ -4327,11 +4327,12 @@ bool CWinSystemGbmGLContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
           dvbridge_mode_native_reference(m_dvSelection.policy.mode),m_hdrConversion,capturing && !masterCapture,
           m_guiFboWidth,m_guiFboHeight,m_dvPQSubtitleDraws));
   const bool overlayVisible = (guiAvailable && GetGUIElementCount()) || m_dvOverlays;
-  // A Master Reference subtitle cue must not change the TV's video mapping.
-  const bool requiresFullRaster = m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE
-                                      ? m_dvOverlayRequiresFullRaster ||
-                                            (guiAvailable && GetGUIElementCount() > m_dvSubtitleDraws)
-                                      : overlayVisible;
+  // Keep the TV's active area stable across subtitle cues, including authored bars.
+  const bool requiresFullRaster =
+      m_dvSelection.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE
+          ? (player && player->CanDrawSubtitles()) || m_dvOverlayRequiresFullRaster ||
+                (guiAvailable && GetGUIElementCount() > m_dvSubtitleDraws)
+          : overlayVisible;
   m_dvBridge->SetOverlayVisibility(overlayVisible, requiresFullRaster);
   // Prime the subtitle shader once; empty frames retain the lean native shader.
   // Captures and PQ subtitles still use the separate composition pass.

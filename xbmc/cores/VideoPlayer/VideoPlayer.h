@@ -331,6 +331,7 @@ public:
   void GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info) const override;
   void SetSubtitle(int iStream) override;
   bool GetSubtitleVisible() const override;
+  bool CanDrawSubtitles() const override;
   void SetSubtitleVisible(bool bVisible) override;
 
   /*!
@@ -487,6 +488,7 @@ protected:
    * \param isEnabled Set to true to enable the stream, otherwise false
    */
   void SetEnableStream(CCurrentStream& current, bool isEnabled);
+  void UpdateSubtitleRenderCapability();
 
   void SetSubtitleVisibleInternal(bool bVisible);
   void ReopenSubtitleStream(const SelectionStream& stream);
@@ -642,6 +644,8 @@ protected:
   bool m_bdjDraining{false};
   bool m_bdjAudioHandoff{false};
   CCurrentStream m_CurrentSubtitle;
+  enum class SubtitleRenderCapability { None, Selected, ForcedOverlays };
+  std::atomic<SubtitleRenderCapability> m_subtitleRenderCapability{SubtitleRenderCapability::None};
   CCurrentStream m_CurrentTeletext;
   CCurrentStream m_CurrentRadioRDS;
   CCurrentStream m_CurrentAudioID3;

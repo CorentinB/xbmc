@@ -563,6 +563,12 @@ bool CApplicationPlayer::GetSubtitleVisible() const
   return player && player->GetSubtitleVisible();
 }
 
+bool CApplicationPlayer::CanDrawSubtitles() const
+{
+  const auto player = GetInternal();
+  return player && player->CanDrawSubtitles();
+}
+
 bool CApplicationPlayer::CanPause() const
 {
   const std::shared_ptr<const IPlayer> player = GetInternal();

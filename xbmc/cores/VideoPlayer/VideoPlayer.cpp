@@ -1018,6 +1018,7 @@ void CVideoPlayer::OnStartup()
   m_CurrentVideo.Clear();
   m_CurrentAudio.Clear();
   m_CurrentSubtitle.Clear();
+  UpdateSubtitleRenderCapability();
   m_CurrentTeletext.Clear();
   m_CurrentRadioRDS.Clear();
   m_CurrentAudioID3.Clear();
@@ -4747,6 +4748,24 @@ bool CVideoPlayer::GetSubtitleVisible() const
   return m_VideoPlayerVideo->IsSubtitleEnabled();
 }
 
+bool CVideoPlayer::CanDrawSubtitles() const
+{
+  const auto capability = m_subtitleRenderCapability.load();
+  return capability == SubtitleRenderCapability::ForcedOverlays ||
+         (capability == SubtitleRenderCapability::Selected && m_VideoPlayerVideo->IsSubtitleEnabled());
+}
+
+void CVideoPlayer::UpdateSubtitleRenderCapability()
+{
+  // Use the opened stream: bitmap codecs may still draw forced rectangles when hidden.
+  if (m_CurrentSubtitle.id < 0 || m_CurrentSubtitle.demuxDisabled)
+    m_subtitleRenderCapability = SubtitleRenderCapability::None;
+  else if (StreamUtils::IsCodecSupportForcedOverlay(m_CurrentSubtitle.hint.codec))
+    m_subtitleRenderCapability = SubtitleRenderCapability::ForcedOverlays;
+  else
+    m_subtitleRenderCapability = SubtitleRenderCapability::Selected;
+}
+
 void CVideoPlayer::SetSubtitleVisible(bool bVisible)
 {
   m_messenger.Put(
@@ -4772,7 +4791,11 @@ void CVideoPlayer::SetEnableStream(CCurrentStream& current, bool isEnabled)
     // Only a demuxer that really supports it stops delivering a disabled stream. Others
     // (e.g. ffmpeg) ignore the request and keep delivering, so there is nothing to reopen later.
     if (m_pDemuxer->EnableStream(current.demuxerId, current.id, isEnabled))
+    {
       current.demuxDisabled = !isEnabled;
+      if (&current == &m_CurrentSubtitle)
+        UpdateSubtitleRenderCapability();
+    }
   }
 }
 
@@ -5144,6 +5167,8 @@ bool CVideoPlayer::OpenStream(CCurrentStream& current, int64_t demuxerId, int iS
     current.demuxDisabled = false;
     current.replaying = false;
     current.hint = hint;
+    if (&current == &m_CurrentSubtitle)
+      UpdateSubtitleRenderCapability();
     current.stream = (void*)stream;
     current.lastdts = DVD_NOPTS_VALUE;
 #if defined(HAVE_LIBBLURAY)
@@ -5707,6 +5732,8 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
   }
 
   current.Clear();
+  if (&current == &m_CurrentSubtitle)
+    UpdateSubtitleRenderCapability();
   return true;
 }
 

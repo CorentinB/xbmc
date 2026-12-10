@@ -106,6 +106,7 @@ public:
   int GetSubtitleCount() const;
   void GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info) const;
   bool GetSubtitleVisible() const;
+  bool CanDrawSubtitles() const;
   bool HasTeletextCache() const;
   std::shared_ptr<TextCacheStruct_t> GetTeletextCache();
   int64_t GetTime() const;
