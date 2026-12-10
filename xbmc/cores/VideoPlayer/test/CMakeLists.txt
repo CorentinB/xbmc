@@ -1,4 +1,5 @@
-set(SOURCES TestDVDSubtitlesLibass.cpp
+set(SOURCES TestDVDMessageQueue.cpp
+            TestDVDSubtitlesLibass.cpp
             TestExternalUpscaler.cpp
             TestHDR10AIMemory.cpp
             TestNativeStudioPeak.cpp
