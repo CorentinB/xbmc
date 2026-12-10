@@ -29,9 +29,11 @@ public:
       bool metadataOnly = false);
   bool MetadataOnly() const { return m_metadataOnly; }
   bool HDR10Plus() const { return m_preferences.hdr10Source == DVBRIDGE::HDR10SourceMode::HDR10PlusDV; }
+  static cb1_hdr10plus_dovi_status DescribeHDR10PlusMetadata(cb1_hdr10plus_dovi_result& result,
+      const AVDynamicHDRPlus& source, const pl_hdr_metadata& hdr);
   Decision DescribeHDR10Plus(DVBRIDGE::SourceBinding binding,
       std::shared_ptr<const AVDynamicHDRPlus> source, double pts, uint64_t now,
-      cb1_ai_result* result);
+      cb1_ai_result* result, const pl_hdr_metadata& hdr = {});
   cb1_ai_status Submit(const pl_frame* frame, DVBRIDGE::SourceBinding binding, double pts,
       std::shared_ptr<void> lease,std::shared_ptr<const AVDynamicHDRPlus> metadata = {},uint64_t sourceSerial = 0);
   bool GuidedSourceMatches(DVBRIDGE::SourceBinding binding,uint64_t serial) const;

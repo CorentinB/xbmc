@@ -1672,7 +1672,8 @@ HDR10AISource::Decision CDVBridgeGLES::Context::PrepareHDR10AIQueue(
   if (curveChanged || !HDR10AI().Current(head.binding,preferences) || HDR10AI().ResetPending())
   {
     cb1_hdr10plus_dovi_result description{};
-    const bool direct=!guidedCurve && metadata && cb1_hdr10plus_dovi_describe(&description,metadata.get(),nullptr)==CB1_HDR10PLUS_DOVI_OK;
+    const bool direct = !guidedCurve && metadata &&
+        HDR10AISource::DescribeHDR10PlusMetadata(description, *metadata, head.hdr) == CB1_HDR10PLUS_DOVI_OK;
     // A stop completed at entry already retired prior analysis/leases.
     if(direct && !retiring && !StopHDR10AI())return Decision::Wait;
     const auto status = direct ? (m_state->gl && !Quarantined() ?
@@ -1728,7 +1729,7 @@ HDR10AISource::Decision CDVBridgeGLES::Context::PrepareHDR10AIQueue(
   source.DiscardBefore(head.binding, now);
   source.SetPresentationDeadline(presentationDeadline);
   if(source.MetadataOnly())
-    return source.DescribeHDR10Plus(head.binding,metadata,head.pts,now,result);
+    return source.DescribeHDR10Plus(head.binding, metadata, head.pts, now, result, head.hdr);
   const bool drain = !paused && !source.AwaitingPresentation() && buffered;
   for (;;)
   {

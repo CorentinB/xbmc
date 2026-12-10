@@ -242,8 +242,31 @@ bool HDR10AISource::Presented(DVBRIDGE::SourceBinding binding,
   return true;
 }
 
+cb1_hdr10plus_dovi_status HDR10AISource::DescribeHDR10PlusMetadata(cb1_hdr10plus_dovi_result& result,
+    const AVDynamicHDRPlus& source, const pl_hdr_metadata& hdr)
+{
+  const auto status = cb1_hdr10plus_dovi_describe(&result, &source, nullptr);
+  if (status != CB1_HDR10PLUS_DOVI_UNSUPPORTED || source.num_windows != 1)
+    return status;
+
+  // This validated single-window payload has no usable scene peak. Keep the
+  // source's static PQ envelope and mark the resulting L1 as an estimate.
+  const auto validPeak = [](float nits) { return nits > 0 && nits <= 10000 ? nits : 0.0f; };
+  const float staticPeak = std::max(validPeak(hdr.max_cll), validPeak(hdr.max_luma));
+  const float peak = staticPeak > 0 ? staticPeak : 10000.0f;
+  const float average = static_cast<float>(av_q2d(source.params[0].average_maxrgb) * 10000.0);
+  const auto pqCode = [](float nits)
+  {
+    return static_cast<uint16_t>(std::lround(4095.0f * pl_hdr_rescale(PL_HDR_NITS, PL_HDR_PQ, nits)));
+  };
+  const cb1_l1l3 estimate{0, std::max(uint16_t{1}, pqCode(peak)),
+                          pqCode(std::min(average, peak)), 2048, 2048, 2048};
+  return cb1_hdr10plus_dovi_describe(&result, &source, &estimate);
+}
+
 HDR10AISource::Decision HDR10AISource::DescribeHDR10Plus(DVBRIDGE::SourceBinding binding,
-    std::shared_ptr<const AVDynamicHDRPlus> source,double pts,uint64_t now,cb1_ai_result* result)
+    std::shared_ptr<const AVDynamicHDRPlus> source,double pts,uint64_t now,cb1_ai_result* result,
+    const pl_hdr_metadata& hdr)
 {
   if(!result || !Current(binding,m_preferences) || !std::isfinite(pts))return Decision::Ignore;
   if(m_fallback)return Decision::Native;
@@ -256,8 +279,8 @@ HDR10AISource::Decision HDR10AISource::DescribeHDR10Plus(DVBRIDGE::SourceBinding
       cb1_hdr10plus_dovi_same_scene(source.get(),m_committedHDR10Plus.get());
   const bool reusable=same && (m_committed->source_flags&CB1_SOURCE_STATISTICS);
   cb1_hdr10plus_dovi_result metadata{};
-  if(!source || (!reusable && cb1_hdr10plus_dovi_describe(&metadata,source.get(),
-      m_metadataOnly ? nullptr : &described.raw)!=CB1_HDR10PLUS_DOVI_OK))
+  if (!source || (!reusable && (m_metadataOnly ? DescribeHDR10PlusMetadata(metadata, *source, hdr)
+      : cb1_hdr10plus_dovi_describe(&metadata, source.get(), &described.raw)) != CB1_HDR10PLUS_DOVI_OK))
   {
     RecordStatus("hdr10plus-description",CB1_AI_INCOMPATIBLE);
     m_activation.Observe(CB1_AI_INCOMPATIBLE,Identity(binding),now);
