@@ -39,6 +39,13 @@ public:
   bool IsConnected() { return m_connector->connection == DRM_MODE_CONNECTED; }
   bool CheckConnector(const drmModeModeInfo& mode);
 
+  bool SupportsHDR10PlusOutput()
+  {
+    return SupportsProperty("HDR10PLUS_METADATA") &&
+           (m_connector->connector_type != DRM_MODE_CONNECTOR_DisplayPort ||
+            ReadPropertyValue("CB1_NATIVE_TMDS") == 1);
+  }
+
   std::vector<uint8_t> GetEDID(bool refresh = false, uint64_t* publishedBlob = nullptr) const;
 
   /*!

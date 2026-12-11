@@ -101,7 +101,12 @@ public:
     m_generatedTiming={};
     return sample;
   }
-  void ResetDVActivation() { m_dvRetry.Reset(); }
+  void ResetDVActivation()
+  {
+    m_dvRetry.Reset();
+    m_dpHDR10Failures = 0;
+  }
+  bool StableDPHDR10Rejected() const { return m_dpHDR10Failures >= 2; }
   void SetDVActivationPending(bool pending) { m_dvActivating = pending; }
   bool CanAsyncDVBridge() const
   {
@@ -137,6 +142,8 @@ private:
                        bool strict = false, bool* lldvTestRejected = nullptr);
   void FinishRequest(bool accepted);
   DVBRIDGE::OutputRetry m_dvRetry;
+  unsigned m_dpHDR10Failures{};
+  void RecordDPHDR10Rejection(int error);
   bool m_dvLinkKnown{false};
   uint32_t m_dvLinkConnector{0}, m_dvLinkBlob{0}, m_dvLinkStatus{0};
   void RefreshDVLink();

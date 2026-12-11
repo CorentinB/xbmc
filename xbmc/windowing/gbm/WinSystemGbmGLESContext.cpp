@@ -596,7 +596,7 @@ int CWinSystemGbmGLESContext::HDR10PlusCurveReason(int version)
   if (!HDR10PlusCurveLab() || !ToneCurveGPUAvailable()) return 42660;
   if (!GetDisplayInfo() || GetDisplayInfo()->HDR10PlusVersion()<std::max(0,version)) return 41336;
   auto* port=m_DRM ? m_DRM->GetConnector() : nullptr;
-  if (!port || !port->GetPropertyValue("EDID").value_or(0) || !port->SupportsProperty("HDR10PLUS_METADATA") ||
+  if (!port || !port->GetPropertyValue("EDID").value_or(0) || !port->SupportsHDR10PlusOutput() ||
       !port->SupportsProperty("CB1_HDR10PLUS_STATUS") || !port->ReadPropertyValue("CB1_HDR10PLUS_STATUS") ||
       !port->SupportsProperty("CB1_OUTPUT_BPC"))
     return 41335;
@@ -1317,6 +1317,9 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
         presented = drm && (nvidiaRestore ? (valid && FlipDVBridgePage(m_dvState,true,false,true,bo,
                                 m_sdrConversion ? 0u : (exactHDR10Guard ? 2u : 1u))) :
                             drm->FlipPageTransactional(valid ? bo : nullptr, false, asynchronous));
+        if (valid && !presented && !nvidiaRestore && !m_sdrConversion &&
+            drm->StableDPHDR10Rejected())
+          m_dvActivating = true;
         if (presented)
         {
           if (exactHDR10Guard && !drm->LastCommitFellBack())
@@ -2252,7 +2255,7 @@ int CWinSystemGbmGLESContext::StageNativeHDR10Plus()
       reason = "output-buffer-below-10-bit";
       fallback = 41334;
     }
-    else if (!drm->GetConnector() || !drm->GetConnector()->SupportsProperty("HDR10PLUS_METADATA"))
+    else if (!drm->GetConnector() || !drm->GetConnector()->SupportsHDR10PlusOutput())
     {
       reason = "driver-unsupported";
       fallback = 41335;
@@ -3143,7 +3146,7 @@ void CWinSystemGbmGLESContext::RefreshDVOutputCapabilities()
   caps.hdr10 = SupportsHDR10Conversion();
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
   const auto* display = GetDisplayInfo();
-  caps.hdr10plus = connector && connector->SupportsProperty("HDR10PLUS_METADATA") &&
+  caps.hdr10plus = connector && connector->SupportsHDR10PlusOutput() &&
       display && display->HDR10PlusVersion() >= 0;
   bool referenceCurveGPU = false;
   if (m_renderableType != EGL_OPENGL_ES3_BIT)
@@ -4233,6 +4236,9 @@ bool CWinSystemGbmGLESContext::RecoverDVActivation()
       retryEDID = current && result == Recovery::Result::Ready;
     }
   }
+  // Clear the accepted DP HDR metadata with the first restored framebuffer.
+  if (drm && drm->StableDPHDR10Rejected())
+    m_failedHDR10SetupRestore = true;
   if (!EndDVBridge())
   {
     std::lock_guard lock(m_dvCapabilityMutex);
@@ -4322,8 +4328,9 @@ DVBRIDGE::OutputReason CWinSystemGbmGLESContext::ConsumeDVPlaybackFailure(
 void CWinSystemGbmGLESContext::RefreshHDR10LinkDepth()
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
-  if (!connector || connector->GetType().rfind("HDMI", 0) != 0 ||
-      !connector->SupportsProperty("max bpc"))
+  if (!connector || !connector->SupportsProperty("max bpc") ||
+      (connector->GetType().rfind("HDMI", 0) != 0 &&
+       (connector->GetType() != "DP" || !connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR"))))
   {
     m_hdr10MaxBpc = 0;
     return;
@@ -4359,9 +4366,15 @@ bool CWinSystemGbmGLESContext::SupportsHDR10Conversion(bool requireCurrentMode)
   if (!IsHDRDisplay() || !GetDisplayHDRCapabilities().SupportsHDR10())
     return false;
   auto* connector = m_DRM->GetConnector();
-  return connector && connector->IsConnected() && connector->SupportsProperty("HDR_OUTPUT_METADATA") &&
-      (connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") || FloatOutputUsable()) &&
-      SupportsDVOutputMode(requireCurrentMode);
+  if (!connector || !connector->IsConnected() || !connector->SupportsProperty("HDR_OUTPUT_METADATA"))
+    return false;
+  const bool guarded = connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR");
+  if (guarded && connector->GetType() == "DP" &&
+      (!connector->SupportsProperty("max bpc") ||
+       (!connector->GetPropertyEnumValue("Colorspace", "BT2020_RGB") &&
+        !connector->GetPropertyEnumValue("Colorspace", "BT2020_YCC"))))
+    return false;
+  return (guarded || FloatOutputUsable()) && SupportsDVOutputMode(requireCurrentMode);
 }
 
 bool CWinSystemGbmGLESContext::SupportsSDRConversion() const
@@ -4436,8 +4449,8 @@ bool CWinSystemGbmGLESContext::PrepareHDR10Scanout(const VideoPicture* picture)
     return false;
   const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
   auto* connector = drm ? drm->GetConnector() : nullptr;
-  if (!connector || !connector->GetType().starts_with("HDMI") ||
-      !connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR"))
+  if (!connector || !connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ||
+      (!connector->GetType().starts_with("HDMI") && connector->GetType() != "DP"))
     return false;
   std::string driverVersion;
   std::ifstream("/sys/module/nvidia/version") >> driverVersion;
@@ -4707,7 +4720,7 @@ bool CWinSystemGbmGLESContext::CaptureCB1ConnectorPreferences()
       // keeps its own transport format and never uses this preference.
       if (limited && m_cb1ConnectorState.Before("Broadcast RGB") &&
           drm->HasQuirk(QUIRK_AMD_HDR10_HDMI_AUTO_FORMAT) &&
-          connector->GetType() == "HDMI-A" &&
+          (connector->GetType() == "HDMI-A" || connector->GetType() == "DP") &&
           connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR"))
         m_hdr10AutoColorFormat = connector->GetPropertyEnumValue("color format", "AUTO");
     }

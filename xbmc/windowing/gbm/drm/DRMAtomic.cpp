@@ -252,8 +252,10 @@ bool CDRMAtomic::PrepareSDRRestore(int& flags)
       m_connector->GetPropertyValue("CB1_SDR_BT2020_DEEP_COLOR").value_or(0);
   const auto inheritedSdrFormat = !m_committedMode.clock &&
       m_connector->GetPropertyValue("CB1_SDR_HDMI_FORMAT").value_or(0);
-  const bool inheritedTransport =
-      inheritedStandard || inheritedPlayerLed || inheritedWideSDR || inheritedSdrFormat;
+  const auto inheritedDPHDR10 = !m_committedMode.clock && m_connector->GetType() == "DP" &&
+      m_connector->GetPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0);
+  const bool inheritedTransport = inheritedStandard || inheritedPlayerLed || inheritedWideSDR ||
+                                  inheritedSdrFormat || inheritedDPHDR10;
   if (!m_sdrRestorePending && !inheritedTransport) return true;
   const bool hasHDRMetadata = m_connector->SupportsProperty("HDR_OUTPUT_METADATA");
   if (!hasHDRMetadata && !inheritedTransport)
@@ -312,6 +314,19 @@ bool CDRMAtomic::TryCommitInitialVrr(int flags)
   m_crtc->CachePropertyValue(property, 0);
   CLog::Log(LOGINFO, "Disabled inherited VRR on CRTC {}", m_crtc->GetId());
   return true;
+}
+
+void CDRMAtomic::RecordDPHDR10Rejection(int error)
+{
+  if ((error != EINVAL && error != EOPNOTSUPP) || m_dvActivating || m_dvRestoring ||
+      m_req->sdrRestore || !m_connector || m_connector->GetType() != "DP" ||
+      m_connector->GetPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0) != 1)
+  {
+    m_dpHDR10Failures = 0;
+    return;
+  }
+  if (++m_dpHDR10Failures == 2)
+    FailDVActivation(error);
 }
 
 bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool videoLayer, bool strict,
@@ -488,6 +503,10 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
     if (strict || m_req->sdrRestore || frameMetadata || m_colorRangeTransition ||
         (m_mode->flags & DRM_MODE_FLAG_3D_MASK))
     {
+      if (strict && rendered)
+        RecordDPHDR10Rejection(testError);
+      else
+        m_dpHDR10Failures = 0;
       if (lldvTestRejected && !m_req->sdrRestore)
         *lldvTestRejected = testError == EINVAL || testError == EOPNOTSUPP;
       return reject("atomic-test", testError, (flags & DRM_MODE_ATOMIC_ALLOW_MODESET) != 0);
@@ -534,7 +553,11 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
   }
   if (ret < 0)
   {
-    const int error = errno;
+    const int error = ret == -1 ? errno : -ret;
+    if (strict && rendered)
+      RecordDPHDR10Rejection(error);
+    else
+      m_dpHDR10Failures = 0;
     if (!strict && !m_req->sdrRestore)
       CLog::LogF(LOGERROR, "atomic commit failed: {}", strerror(errno));
     if (!strict && DVBRIDGE::DiagnosticsEnabled() &&
@@ -542,6 +565,7 @@ bool CDRMAtomic::DrmAtomicCommit(int fb_id, int flags, bool rendered, bool video
       CollectDVKernelLog();
     return reject("atomic-commit", error);
   }
+  m_dpHDR10Failures = 0;
   if (strict)
   {
     if (auditCommit)
@@ -911,6 +935,7 @@ bool CDRMAtomic::InitDrm()
 
 void CDRMAtomic::DestroyDrm()
 {
+  m_dpHDR10Failures = 0;
   SetSDRRestorePending(false);
   ResetCB1PresentationTime();
   m_hdr10plusPacket.reset();
