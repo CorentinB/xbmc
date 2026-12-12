@@ -64,8 +64,54 @@ bool WholeView(const AVFrame* frame)
   return !frame->crop_left && !frame->crop_right && !frame->crop_top && !frame->crop_bottom;
 }
 
+} // namespace
+
+int CMVHEVCFramePacker::AllocatePackedBuffer(AVFrame* output)
+{
+  if (!m_packedPool || m_packedWidth != output->width || m_packedHeight != output->height ||
+      m_packedFormat != output->format)
+  {
+    // Let FFmpeg define the packed layout, including plane padding, once per format.
+    const int result = av_frame_get_buffer(output, 0);
+    if (result < 0)
+      return result;
+
+    auto* pool = av_buffer_pool_init(output->buf[0]->size, nullptr);
+    if (!pool)
+      return AVERROR(ENOMEM);
+
+    av_buffer_pool_uninit(&m_packedPool);
+    m_packedPool = pool;
+    m_packedWidth = output->width;
+    m_packedHeight = output->height;
+    m_packedFormat = output->format;
+    for (size_t plane = 0; plane < m_planeOffsets.size(); ++plane)
+    {
+      m_planeOffsets[plane] = output->data[plane] ? output->data[plane] - output->buf[0]->data : -1;
+      m_planeStrides[plane] = output->linesize[plane];
+    }
+    return 0;
+  }
+
+  // The renderer can retain a frame; its buffer returns to the pool on the last unref.
+  output->buf[0] = av_buffer_pool_get(m_packedPool);
+  if (!output->buf[0])
+    return AVERROR(ENOMEM);
+
+  for (size_t plane = 0; plane < m_planeOffsets.size(); ++plane)
+  {
+    if (m_planeOffsets[plane] >= 0)
+      output->data[plane] = output->buf[0]->data + m_planeOffsets[plane];
+    output->linesize[plane] = m_planeStrides[plane];
+  }
+  return 0;
+}
+
 // Based on Hades' CMultiviewPacker::Pack (patches 9112 and 9208).
-int Pack(const AVFrame* base, const AVFrame* other, AVFrame* output, bool containerRight)
+int CMVHEVCFramePacker::Pack(const AVFrame* base,
+                            const AVFrame* other,
+                            AVFrame* output,
+                            bool containerRight)
 {
   auto format = static_cast<AVPixelFormat>(base->format);
   const auto* layout = av_pix_fmt_desc_get(format);
@@ -79,7 +125,7 @@ int Pack(const AVFrame* base, const AVFrame* other, AVFrame* output, bool contai
   output->format = base->format;
   output->width = 2 * base->width;
   output->height = base->height;
-  int result = av_frame_get_buffer(output, 0);
+  int result = AllocatePackedBuffer(output);
   if (result >= 0)
     result = av_frame_copy_props(output, base);
   if (result < 0)
@@ -131,10 +177,10 @@ int Pack(const AVFrame* base, const AVFrame* other, AVFrame* output, bool contai
   }
   return 1;
 }
-} // namespace
 
 CMVHEVCFramePacker::~CMVHEVCFramePacker()
 {
+  av_buffer_pool_uninit(&m_packedPool);
   av_frame_free(&m_base);
 }
 
@@ -183,6 +229,7 @@ int CMVHEVCFramePacker::Drain(AVFrame* output, bool baseOnRight)
 
 void CMVHEVCFramePacker::Reset()
 {
+  av_buffer_pool_uninit(&m_packedPool);
   if (m_base)
     av_frame_unref(m_base);
   m_firstView = -1;

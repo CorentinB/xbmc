@@ -9,6 +9,9 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
+
 extern "C"
 {
 #include <libavutil/frame.h>
@@ -31,6 +34,15 @@ public:
   void Reset();
 
 private:
+  int Pack(const AVFrame* base, const AVFrame* other, AVFrame* output, bool containerRight);
+  int AllocatePackedBuffer(AVFrame* output);
+
   AVFrame* m_base{};
   int m_firstView{-1};
+  AVBufferPool* m_packedPool{};
+  int m_packedWidth{};
+  int m_packedHeight{};
+  int m_packedFormat{-1};
+  std::array<std::ptrdiff_t, AV_NUM_DATA_POINTERS> m_planeOffsets{};
+  std::array<int, AV_NUM_DATA_POINTERS> m_planeStrides{};
 };
