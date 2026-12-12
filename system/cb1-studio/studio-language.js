@@ -519,18 +519,14 @@ const bootOnceFrench = {
 Object.assign(studioTranslations.fr_fr, bootOnceFrench);
 Object.assign(studioTranslations.fr_ca, bootOnceFrench);
 
-for(const [locale,label] of Object.entries({
-  de_de:"Videokalibrierung in Kodi", es_es:"Calibración de vídeo en Kodi",
-  fr_fr:"Calibration vidéo sur Kodi", fr_ca:"Calibration vidéo sur Kodi",
-  hu_hu:"Videokalibrálás a Kodiban", it_it:"Calibrazione video su Kodi",
-  ja_jp:"Kodi のビデオキャリブレーション", ko_kr:"Kodi 비디오 보정",
-  nl_nl:"Videokalibratie in Kodi", pl_pl:"Kalibracja obrazu w Kodi",
-  pt_br:"Calibração de vídeo no Kodi", pt_pt:"Calibração de vídeo no Kodi",
-  ru_ru:"Калибровка видео в Kodi", tr_tr:"Kodi’de video kalibrasyonu",
-  zh_cn:"在 Kodi 中校准视频", zh_tw:"在 Kodi 上校正視訊"
-})) {
-  studioTranslations[locale]['Video calibration on Kodi']=label;
-}
+for(const locale of ['fr_fr','fr_ca']) Object.assign(studioTranslations[locale],{
+  'Display target':'Cible écran',
+  'Peak luminance (nits)':'Pic lumineux (nits)',
+  'Black level (nits)':'Niveau de noir (nits)',
+  'Target gamut':'Gamut cible',
+  'Used for Dolby Vision LLDV and HDR10 LLDV Reference.':'Utilisée pour Dolby Vision LLDV et HDR10 LLDV Reference.',
+  'Remove the saved display target?':'Supprimer la cible écran enregistrée ?',
+});
 
 studioNativeEnglish["41370"] = "ArtCNN C4F16";
 

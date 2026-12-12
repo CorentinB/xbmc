@@ -19,11 +19,12 @@ constexpr bool IsResettableSetting(std::string_view id, SettingType type)
 
   if (id.starts_with("dvbridge."))
   {
-    // Preserve both forms of the configured TV calibration as a unit.
+    // Preserve display targets when resetting playback defaults.
     constexpr std::string_view profile[] = {
         "dvbridge.tvpeak", "dvbridge.tvpanel", "dvbridge.tvgamut", "dvbridge.expertpeak",
         "dvbridge.expertgamut", "dvbridge.expertblack", "dvbridge.expertblackcustom",
-        "dvbridge.expertblackcustomset"};
+        "dvbridge.expertblackcustomset", "dvbridge.displaytargetpeak",
+        "dvbridge.displaytargetblack", "dvbridge.displaytargetgamut"};
     return std::ranges::find(profile, id) == std::ranges::end(profile);
   }
 

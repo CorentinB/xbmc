@@ -6,6 +6,8 @@
 #include "cb1_master_reference.h"
 #include "dvbridge_creative.h"
 
+#include <algorithm>
+
 namespace DVBRIDGE
 {
 // Call after confirmed presentation with the packed framebuffer's binding and transport.
@@ -82,9 +84,11 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
   output.creativeStatus = plan.status;
   output.creativeReason = plan.reason;
   output.felUpscaling = fel && felUpscaled ? 2 : -1;
+  std::array<double, 6> primaries;
+  std::ranges::copy(plan.policy.lldv_primaries, primaries.begin());
   output.lldv = Trims{{plan.analysis[1], plan.analysis[2]}, groups,
                       plan.cmv40_status == CB1_CMV40_APPEND, plan.policy.lldv_edid_version,
-                      connector.display.primaries,
+                      primaries,
                       connector.display.reported, connector.activeForced, encoding,
                       packed.connectorId, packed.edidGeneration, LldvTransportBit(packed)};
   return output;

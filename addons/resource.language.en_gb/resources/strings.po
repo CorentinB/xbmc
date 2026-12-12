@@ -29262,3 +29262,39 @@ msgstr ""
 msgctxt "#41370"
 msgid "ArtCNN C4F16"
 msgstr ""
+
+msgctxt "#43877"
+msgid "Display target"
+msgstr ""
+
+msgctxt "#43878"
+msgid "Enter a peak from 50 to 10,000 nits and a black level from 0 to 0.5 nits."
+msgstr ""
+
+msgctxt "#43879"
+msgid "Used for Dolby Vision LLDV and HDR10 LLDV Reference."
+msgstr ""
+
+msgctxt "#43880"
+msgid "Peak luminance (nits)"
+msgstr ""
+
+msgctxt "#43881"
+msgid "Black level (nits)"
+msgstr ""
+
+msgctxt "#43882"
+msgid "Target gamut"
+msgstr ""
+
+msgctxt "#43883"
+msgid "Not configured"
+msgstr ""
+
+msgctxt "#43884"
+msgid "Edit display target"
+msgstr ""
+
+msgctxt "#43885"
+msgid "Stop playback before editing the display target."
+msgstr ""

@@ -10,6 +10,7 @@
 #include "DVMetadataBuffer.h"
 #include "DVOutputTransport.h"
 #include "utils/DVBridgeEdid.h"
+#include "utils/DVBridgeLldv.h"
 #include "utils/SDROutputGamut.h"
 #include <array>
 #include <atomic>
@@ -102,6 +103,7 @@ struct OutputPreferences
   double peak{0};
   double expertPeak{}, expertBlack{};
   int expertGamut{};
+  DisplayTarget displayTarget{};
   bool hdr10Reference42212{};
   int lldvFormat{};
   bool hdr10TransportFallback{};
@@ -168,7 +170,7 @@ struct OutputPreferences
         processingOptimizations == other.processingOptimizations &&
         ((output!=OutputMode::HDR10 || method!=1) ||
          (expertPeak == other.expertPeak && expertBlack == other.expertBlack && expertGamut == other.expertGamut)) &&
-        hdr10Reference42212 == other.hdr10Reference42212 &&
+        displayTarget == other.displayTarget && hdr10Reference42212 == other.hdr10Reference42212 &&
         (transport!=OutputTransport::LLDV || lldvFormat==other.lldvFormat) &&
         std::bit_cast<uint64_t>(peak) == std::bit_cast<uint64_t>(other.peak);
   }
@@ -999,6 +1001,16 @@ inline OutputPreferences ReadOutputTuning()
       const int black=settings->GetInt("dvbridge.expertblack");
       next.expertBlack=black==0 ? 0 : black==1 ? 0.005 : black==2 ? 0.05 :
           black==3 ? settings->GetNumber("dvbridge.expertblackcustom") : -1;
+    }
+    const DisplayTarget target{settings->GetNumber("dvbridge.displaytargetpeak"),
+                               settings->GetNumber("dvbridge.displaytargetblack"),
+                               settings->GetInt("dvbridge.displaytargetgamut")};
+    if (target.Valid())
+    {
+      next.displayTarget = target;
+      next.expertPeak = target.peak;
+      next.expertBlack = target.black;
+      next.expertGamut = target.gamut;
     }
     next.peak = settings->GetNumber("dvbridge.tvpeak");
     next.panel = settings->GetInt("dvbridge.tvpanel");

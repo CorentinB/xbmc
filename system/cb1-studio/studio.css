@@ -600,6 +600,18 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .recipe-fields > :not(#compressor-controls) { flex-shrink:0; }
 #compressor-controls { flex:1 0 310px; }
 #dynamic-expansion-controls input[type=checkbox] { justify-self:center; }
+#editor #base-fields:has(#dynamic-expansion-controls:not([hidden])) .output-peak-fields {
+  inline-size:calc(var(--base-control-width, 101px) + 24px);
+}
+#editor #base-fields:has(#dynamic-expansion-controls:not([hidden])) #output-peak-nits { min-inline-size:6ch; }
+@container (min-width:720px) and (max-width:810px) {
+  #editor #base-fields:has(#dynamic-expansion-controls:not([hidden])) .output-peak-fields .recipe-adjust {
+    grid-template-columns:14px minmax(0,1fr) 14px;
+  }
+  #editor #base-fields:has(#dynamic-expansion-controls:not([hidden])) .output-peak-fields .tonal-step {
+    inline-size:14px;
+  }
+}
 .compressor-fields:has(input[type=range]) { flex:1; }
 .compressor-field:has(input[type=range]) { flex:1 1 auto; }
 .recipe-fields label, .compressor-field label {

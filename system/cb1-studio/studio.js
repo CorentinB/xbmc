@@ -480,7 +480,7 @@ function startStudio() {
   const routes=['SDR → SDR','SDR → HDR','HDR → SDR','HDR → HDR'],families=['SDR','Dolby Vision','HDR10','HDR10+','HLG'];
   const call=createApi((url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(30000)}));
   const ownerOps=new Set(['studioState','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
-    'apply','receipt','cancel','update','delete','settingsRead','settingsApply','openVideoCalibration','liveStart','liveUpdate','liveCompare','liveRestore','liveReceipt','liveSave','circuitChoices','circuitSwitch']);
+    'apply','receipt','cancel','update','delete','settingsRead','settingsApply','liveStart','liveUpdate','liveCompare','liveRestore','liveReceipt','liveSave','circuitChoices','circuitSwitch']);
   let ownerTail=Promise.resolve(),signedIn=false,ownerRecovering=false,checkingSession=false;
   function api(op,args={}){
     if(!ownerOps.has(op))return call(op,args);
@@ -514,12 +514,6 @@ function startStudio() {
   const handle=fn=>async e=>{try{await fn(e);}catch(err){const busy=ownerBusy(err);notice(t(busy?ownerCommandRefused:err.message),!busy);}};
   const bind=(id,fn,event='click')=>$(id).addEventListener(event,handle(fn));
   bind('dismiss-notice',()=>notice(''));
-  bind('open-video-calibration',async event=>{
-    const button=event.currentTarget;
-    button.disabled=true;
-    try{await api('openVideoCalibration');}
-    finally{button.disabled=false;}
-  });
   function download(name,content,type){
     const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type}));
     a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -3366,7 +3360,41 @@ function startStudio() {
     finally{settingsWriting=false;renderPlaybackSettings();await loadPlaybackSettings();}
   }
   bind('refresh-settings',async()=>{await loadPlaybackSettings(true);await refreshCatalogue();});
+  bind('display-target',()=>{
+    const snapshot=playbackSettings,row=snapshot?.displayTarget;
+    if(!row)return;
+    if(!row.enabled){playbackSettingsStatus(playbackSettingsError(row.reason));return;}
+    const [peak,black,gamut]=row.value||row.previousHdr10||['',0,2];
+    const labels=['BT.709','P3-D65','BT.2020'];
+    const heading=t('Display target');
+    const number=(id,label,value,min,max,step)=>field(esc(t(label)),id,
+      '<input id="'+id+'" type="number" min="'+min+'" max="'+max+'" step="'+step+'" value="'+esc(value)+'" required>');
+    async function apply(value){
+      try {
+        settingsWriting=true;
+        playbackSettings=await api('settingsApply',{id:row.id,value,expected:row.value,context:snapshot.context});
+        playbackSettingsStatus('Saved in Kodi',true);
+        renderOutputSettings();
+      } catch(e) { throw Error(t(playbackSettingsError(e.message))); }
+      finally { settingsWriting=false; }
+    }
+    dialog(heading,'<p class="muted">'+esc(t('Used for Dolby Vision LLDV and HDR10 LLDV Reference.'))+'</p>'+
+      number('display-target-peak','Peak luminance (nits)',peak,50,10000,'any')+
+      number('display-target-black','Black level (nits)',black,0,.5,'any')+
+      field(esc(t('Target gamut')),'display-target-gamut','<select id="display-target-gamut">'+labels.map((label,i)=>
+        '<option value="'+(i+1)+'"'+(gamut===i+1?' selected':'')+'>'+label+'</option>').join('')+'</select>')+
+      (row.value?'<button id="clear-display-target" class="danger" type="button">'+esc(t('Remove'))+'</button>':''),t('Save'),async()=>{
+        const peakInput=$('display-target-peak'),blackInput=$('display-target-black');
+        if(!peakInput.reportValidity()||!blackInput.reportValidity())return true;
+        await apply([peakInput.valueAsNumber,blackInput.valueAsNumber,Number($('display-target-gamut').value)]);
+      });
+    if(row.value)bind('clear-display-target',()=>dialog(heading,
+      '<p>'+esc(t('Remove the saved display target?'))+'</p>',t('Remove'),()=>apply(null)));
+  });
   function renderOutputSettings(){
+    const row=playbackSettings?.displayTarget,button=$('display-target');
+    button.disabled=!row;
+    button.title=row&&!row.enabled?t(playbackSettingsError(row.reason)):'';
     const items=(playbackSettings?.groups||[]).find(group=>group.key==='output-formats')?.items||[];
     $('output-settings').innerHTML=items.map(localizedSetting).map(settingRow).join('');
   }

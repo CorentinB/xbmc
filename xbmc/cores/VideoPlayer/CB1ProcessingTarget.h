@@ -23,7 +23,8 @@ struct ProfileTarget
 // An ordinary queued page can make timingCommitted false; matching the
 // accepted frame and active readback still proves the previous picture.
 inline ProfileTarget LldvProfileTarget(const DVBRIDGE::LldvConnectorStatus& status,
-                                       int preference, bool allowModeSwitch)
+                                       int preference, bool allowModeSwitch,
+                                       const DVBRIDGE::DisplayTarget& manual = {})
 {
   const auto transport = DVBRIDGE::SelectLldvTransport(status, preference, allowModeSwitch);
   if (!transport.connectorId || !transport.edidGeneration ||
@@ -36,8 +37,9 @@ inline ProfileTarget LldvProfileTarget(const DVBRIDGE::LldvConnectorStatus& stat
     unavailable.unavailableLabel = DVBRIDGE::LldvUnavailableLabel(status, preference, allowModeSwitch);
     return unavailable;
   }
-  return {static_cast<float>(status.display.peak), static_cast<float>(status.display.black), 0,
-          LutPrimaries::CustomD65, LutCoordinates(status.display.primaries), transport};
+  const auto display = DVBRIDGE::LldvRenderingTarget(status.display, manual);
+  return {static_cast<float>(display.peak), static_cast<float>(display.black), 0,
+          LutPrimaries::CustomD65, LutCoordinates(display.primaries), transport};
 }
 
 inline std::array<uint64_t,3> LldvTargetToken(const ProfileTarget& target)

@@ -4,7 +4,6 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "GUIUserMessages.h"
-#include "GUIPassword.h"
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
 #include "application/ApplicationComponents.h"
@@ -174,7 +173,7 @@ CB1::Processing::ProfileTarget ReadLldvProfileTarget(const DVBRIDGE::OutputPrefe
       CServiceBroker::GetWinSystem());
   if (window && window->ToneCurveGPUAvailable())
     return CB1::Processing::LldvProfileTarget(window->GetLldvConnectorStatus(),
-                                             preferences.lldvFormat, !current);
+                                             preferences.lldvFormat, !current, preferences.displayTarget);
 #endif
   return {};
 }
@@ -2598,7 +2597,7 @@ nlohmann::json CDVPlaybackModes::StudioDisplayState()
         {"scanoutBits",available ? Json(transport.rgbScanoutBits) : Json()}});
   }
   const auto target = CB1::Processing::LldvProfileTarget(status,prefs.lldvFormat,
-      !active || prefs.output != OutputMode::PlayerLed);
+      !active || prefs.output != OutputMode::PlayerLed, prefs.displayTarget);
   const auto token = CB1::Processing::LldvTargetToken(target);
   const auto defaultToken = CB1::Processing::LldvTargetToken(
       ReadCurveTarget(CurveCircuit::DvToLldv,DefaultOutputSettings()));
@@ -2693,9 +2692,7 @@ constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"defaults","dvbridge.hybridsource","next"},
     {"targets","dvbridge.sdrpreset","live"}, {"targets","dvbridge.sdrpeak","live"},
     {"targets","dvbridge.sdrgamma","live"}, {"targets","dvbridge.sdrblack","live"},
-    {"targets","dvbridge.curvehdrpeak","live"}, {"targets","dvbridge.expertpeak","live"},
-    {"targets","dvbridge.expertblack","live"}, {"targets","dvbridge.expertblackcustom","live"},
-    {"targets","dvbridge.expertgamut","live"}, {"targets","dvbridge.tvpeak","live"},
+    {"targets","dvbridge.curvehdrpeak","live"}, {"targets","dvbridge.tvpeak","live"},
     {"targets","dvbridge.tvgamut","live"},
     {"upscaling",KODI::VIDEO::UPSCALER::RULE,"next"},
     {"upscaling",KODI::VIDEO::UPSCALER::AT_LEAST_1080P,"next"},
@@ -3174,7 +3171,21 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
     }
     groups.push_back({{"key",key},{"label",label},{"items",std::move(items)}});
   }
-  return {{"version",1},{"ok",true},{"context",context},{"groups",std::move(groups)}};
+  const auto tuning = DVBRIDGE::DefaultOutputSettings();
+  const auto& target = tuning.displayTarget;
+  const auto values = [](double peak, double black, int gamut) {
+    return StudioJson::array({peak, black, gamut});
+  };
+  const StudioJson targetRow{
+      {"id", "display-target"}, {"scope", "display"}, {"visible", true},
+      {"enabled", !playing && blocked.empty()},
+      {"reason", playing ? "stop-playback-to-change-display" : blocked},
+      {"value", target.Valid() ? values(target.peak, target.black, target.gamut) : StudioJson{}},
+      {"previousHdr10", !target.Valid() && tuning.ExpertProfileValid() ?
+          values(tuning.expertPeak, tuning.expertBlack, tuning.expertGamut) : StudioJson{}},
+  };
+  return {{"version",1},{"ok",true},{"context",context},{"groups",std::move(groups)},
+          {"displayTarget",targetRow}};
 }
 }
 
@@ -3215,7 +3226,8 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   const auto id=bypass ? std::string("dvbridge.processingtweaks") : request["id"].get<std::string>();
   auto value=bypass ? request["enabled"] : request["value"];
   const auto snapshot=SettingsRead(*settings,context,display);
-  StudioJson item;
+  const bool displayTarget = id == "display-target";
+  StudioJson item = displayTarget ? snapshot["displayTarget"] : StudioJson{};
   for (const auto& group:snapshot["groups"])
     for (const auto& row:group["items"])
       if (row["id"]==id) item=row;
@@ -3226,7 +3238,18 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
       (item["kind"]=="choice" && item["value"].is_number_integer() && !request["expected"].is_number_integer()) ||
       (item["kind"]=="boolean" && !request["expected"].is_boolean())))
     return StudioSettingError("stale-value");
-  if (!ValidSettingValue(item,value)) return StudioSettingError("invalid-value");
+  DVBRIDGE::DisplayTarget target;
+  if (displayTarget && !value.is_null())
+  {
+    if (!value.is_array() || value.size() != 3 || !value[0].is_number() ||
+        !value[1].is_number() || !value[2].is_number_integer() || value[2] < 1 || value[2] > 3)
+      return StudioSettingError("invalid-value");
+    target = {value[0].get<double>(), value[1].get<double>(), value[2].get<int>()};
+    if (!target.Valid())
+      return StudioSettingError("invalid-value");
+  }
+  else if (!displayTarget && !ValidSettingValue(item,value))
+    return StudioSettingError("invalid-value");
   const bool folderPath=id==KODI::VIDEO::UPSCALER::FOLDER_PATH;
   const auto previousFolder=folderPath ? settings->GetString(id) : std::string{};
   if (folderPath)
@@ -3240,6 +3263,13 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   std::vector<SettingWrite> writes;
   std::vector<std::string> companions;
   std::mutex* composite=nullptr;
+  if (displayTarget)
+  {
+    writes = {{"dvbridge.displaytargetpeak", target.peak},
+              {"dvbridge.displaytargetblack", target.black},
+              {"dvbridge.displaytargetgamut", target.Valid() ? target.gamut : 2}};
+    composite = &DVBRIDGE::OutputSettingsMutex();
+  }
   for (const auto& entry:STUDIO_DEFAULTS)
     if (id==entry.id)
     {
@@ -3394,6 +3424,76 @@ std::string ActiveOutputSummary()
   return format;
 }
 
+void ShowDisplayTarget(CGUIDialogSelect& dialog, const StudioJson& snapshot)
+{
+  const auto& row = snapshot["displayTarget"];
+  if (!row.value("enabled", false))
+  {
+    CGUIDialogOK::ShowAndGetInput(CVariant{43877}, CVariant{43885});
+    return;
+  }
+
+  const auto& stored = row["value"];
+  const auto& values = stored.is_null() ? row["previousHdr10"] : stored;
+  const auto save = [&](const StudioJson& value) {
+    const auto result = CDVPlaybackModes::StudioSettingsRequest({{"op", "settingsApply"},
+        {"id", row["id"]}, {"value", value}, {"expected", stored}, {"context", snapshot["context"]}});
+    if (!result.value("ok", false))
+      CGUIDialogOK::ShowAndGetInput(CVariant{43877}, CVariant{40851});
+  };
+  if (!stored.is_null())
+  {
+    dialog.Reset();
+    dialog.SetHeading(43877);
+    dialog.Add(StudioStrings().Get(43884));
+    dialog.Add(StudioStrings().Get(15015));
+    dialog.SetSelected(0);
+    dialog.Open();
+    if (!dialog.IsConfirmed())
+      return;
+    if (dialog.GetSelectedItem() == 1)
+    {
+      save(nullptr);
+      return;
+    }
+    if (dialog.GetSelectedItem() != 0)
+      return;
+  }
+
+  double peak = values.is_null() ? 0 : values[0].get<double>();
+  double black = values.is_null() ? 0 : values[1].get<double>();
+  const auto edit = [](double& value, int label, double minimum, double maximum) {
+    std::string input = value < minimum ? std::string{} : StringUtils::Format("{:g}", value);
+    while (CGUIKeyboardFactory::ShowAndGetInput(input, StudioStrings().Get(label), false))
+    {
+      std::ranges::replace(input, ',', '.');
+      try
+      {
+        size_t used{};
+        value = std::stod(input, &used);
+        if (used == input.size() && value >= minimum && value <= maximum)
+          return true;
+      }
+      catch (const std::exception&) {}
+      CGUIDialogOK::ShowAndGetInput(CVariant{43877}, CVariant{43878});
+    }
+    return false;
+  };
+  if (!edit(peak, 43880, 50, 10000) || !edit(black, 43881, 0, .5))
+    return;
+
+  dialog.Reset();
+  dialog.SetHeading(43882);
+  for (int id : {40838, 40839, 40840})
+    dialog.Add(StudioStrings().Get(id));
+  dialog.SetSelected(values.is_null() ? 1 : values[2].get<int>() - 1);
+  dialog.Open();
+  if (!dialog.IsConfirmed() || dialog.GetSelectedItem() < 0)
+    return;
+
+  save(StudioJson::array({peak, black, dialog.GetSelectedItem() + 1}));
+}
+
 void ShowOutputFormats()
 {
   auto* dialog=CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
@@ -3417,7 +3517,6 @@ void ShowOutputFormats()
     dialog->Reset();
     dialog->SetHeading(StudioStrings().Get(43852));
     const auto settings=CServiceBroker::GetSettingsComponent()->GetSettings();
-    const auto calibration = settings->GetSetting(CSettings::SETTING_VIDEOSCREEN_GUICALIBRATION);
     const bool estuary=settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN)=="skin.estuary";
     dialog->SetUseDetails(!estuary);
     dialog->SetProperty("CB1.LldvStatus", StudioStrings().Get(43859)+"\n"+ActiveOutputSummary());
@@ -3438,8 +3537,15 @@ void ShowOutputFormats()
         item.SetProperty("disabled",true);
       dialog->Add(item);
     }
-    if (calibration)
-      dialog->Add(CFileItem(StudioStrings().Get(calibration->GetLabel())));
+    CFileItem targetItem(StudioStrings().Get(43877));
+    const auto& target = snapshot["displayTarget"]["value"];
+    const auto summary = target.is_null() ? StudioStrings().Get(43883) :
+        StringUtils::Format("{:g} nits · {:g} nits · {}", target[0].get<double>(),
+                            target[1].get<double>(), StudioStrings().Get(40837 + target[2].get<int>()));
+    targetItem.SetLabel2(summary);
+    if (estuary)
+      targetItem.SetProperty("CB1.LldvNote", summary);
+    dialog->Add(targetItem);
     dialog->SetSelected(focused);
     dialog->Open();
     for (const char* key : {"CB1.LldvStatus", "CB1.LldvDetails", "CB1.LldvDetailLabels",
@@ -3450,11 +3556,10 @@ void ShowOutputFormats()
       return;
 
     const auto selected = static_cast<size_t>(focused);
-    if (calibration && selected == items.size())
+    if (selected == items.size())
     {
-      if (!CDVPlaybackModes::OpenVideoCalibration())
-        continue;
-      return;
+      ShowDisplayTarget(*dialog, snapshot);
+      continue;
     }
     if (selected >= items.size())
       return;
@@ -3502,18 +3607,6 @@ void ShowOutputFormats()
   }
 }
 } // namespace
-
-bool CDVPlaybackModes::OpenVideoCalibration()
-{
-  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
-  const auto calibration = settings->GetSetting(CSettings::SETTING_VIDEOSCREEN_GUICALIBRATION);
-  if (!calibration || !calibration->IsEnabled() ||
-      !g_passwordManager.CheckSettingLevelLock(calibration->GetLevel(), true))
-    return false;
-
-  calibration->OnSettingAction(calibration);
-  return true;
-}
 
 void CDVPlaybackModes::OnSettingAction(const std::shared_ptr<const CSetting>& setting)
 {

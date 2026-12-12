@@ -55,7 +55,7 @@ inline OutputSelection SelectPlayerLedOutput(const OutputPreferences& preference
   else
   {
     result.route = OutputRoute::PlayerLed;
-    const auto& display = caps.lldvDisplay;
+    const auto display = LldvRenderingTarget(caps.lldvDisplay, preferences.displayTarget);
     result.policy.tv = {display.peak, DVBRIDGE_PANEL_UNSET, DVBRIDGE_GAMUT_BT2020};
     result.policy.expert_black_nits = display.black;
     result.policy.lldv_edid_generation = caps.lldvEdidGeneration;
