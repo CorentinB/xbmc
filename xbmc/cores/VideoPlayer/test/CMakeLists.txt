@@ -2,6 +2,7 @@ set(SOURCES TestDVDSubtitlesLibass.cpp
             TestExternalUpscaler.cpp
             TestHDR10AIMemory.cpp
             TestNativeStudioPeak.cpp
+            TestOverlayRenderer.cpp
             TestOverlayRendererUtil.cpp
             TestVideoCodecPictureFormat.cpp
             TestVideoPlayer.cpp)

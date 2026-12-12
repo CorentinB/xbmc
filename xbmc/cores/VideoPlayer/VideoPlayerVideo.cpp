@@ -21,7 +21,6 @@
 
 #include "DVDCodecs/DVDCodecUtils.h"
 #include "DVDCodecs/DVDFactoryCodec.h"
-#include "DVDCodecs/Overlay/DVDOverlay.h"
 #include "DVDCodecs/Video/DVDVideoCodecFFmpeg.h"
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
@@ -72,7 +71,6 @@ public:
 };
 
 CVideoPlayerVideo::CVideoPlayerVideo(CDVDClock* pClock,
-                                     CDVDOverlayContainer* pOverlayContainer,
                                      CDVDMessageQueue& parent,
                                      CRenderManager& renderManager,
                                      CProcessInfo& processInfo,
@@ -84,13 +82,10 @@ CVideoPlayerVideo::CVideoPlayerVideo(CDVDClock* pClock,
     m_renderManager(renderManager)
 {
   m_pClock = pClock;
-  m_pOverlayContainer = pOverlayContainer;
   m_speed = DVD_PLAYSPEED_NORMAL;
 
-  m_bRenderSubs = false;
   m_paused = false;
   m_syncState = IDVDStreamPlayer::SYNC_STARTING;
-  m_iSubtitleDelay = 0;
   m_iLateFrames = 0;
   m_iDroppedRequest = 0;
   m_fForcedAspectRatio = 0;
@@ -628,7 +623,7 @@ void CVideoPlayerVideo::Process()
         m_renderManager.ShowVideo(false);
       }
 
-      m_renderManager.DiscardBuffer();
+      m_renderManager.DiscardBuffer(true);
       FlushMessages();
       drain = DrainState::Idle;
     }
@@ -1073,55 +1068,6 @@ void CVideoPlayerVideo::Flush(bool sync)
   m_bAbortOutput = true;
 }
 
-void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
-{
-  VecOverlays overlays;
-
-  {
-    std::unique_lock lock(*m_pOverlayContainer);
-
-    // Cleanup, visibility and rendering must agree on the subtitle clock.
-    const double subtitlePts = pts - m_iSubtitleDelay;
-    if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
-      m_pOverlayContainer->CleanUp(subtitlePts);
-
-    const double fileOffset = m_pOverlayContainer->GetSubtitleFileTimeOffset();
-    const auto overlayPts = [&](const CDVDOverlay& overlay) {
-      return overlay.ToOverlayPts(overlay.bForced ? pts : subtitlePts, fileOffset);
-    };
-
-    VecOverlays* pVecOverlays = m_pOverlayContainer->GetOverlays();
-    auto it = pVecOverlays->begin();
-
-    //Check all overlays and render those that should be rendered, based on time and forced
-    //Both forced and subs should check timing
-    while (it != pVecOverlays->end())
-    {
-      std::shared_ptr<CDVDOverlay>& pOverlay = *it++;
-      if(!pOverlay->bForced && !m_bRenderSubs)
-        continue;
-
-      const double pts2 = overlayPts(*pOverlay);
-
-      if((pOverlay->iPTSStartTime <= pts2 && (pOverlay->iPTSStopTime > pts2 || pOverlay->iPTSStopTime == 0LL)))
-      {
-        if(pOverlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
-          overlays.insert(overlays.end(),
-                          static_cast<CDVDOverlayGroup&>(*pOverlay).m_overlays.begin(),
-                          static_cast<CDVDOverlayGroup&>(*pOverlay).m_overlays.end());
-        else
-          overlays.push_back(pOverlay);
-      }
-    }
-
-    for(it = overlays.begin(); it != overlays.end(); ++it)
-    {
-      const double pts2 = overlayPts(**it);
-      m_renderManager.AddOverlay(*it, pts2);
-    }
-  }
-}
-
 #ifdef HAVE_DVBRIDGE
 bool CVideoPlayerVideo::HandleDVPlaybackFailure(const VideoPicture* picture)
 {
@@ -1344,8 +1290,6 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
 
     return OUTPUT_AGAIN;
   }
-
-  ProcessOverlays(pPicture, pPicture->pts);
 
   EINTERLACEMETHOD deintMethod = EINTERLACEMETHOD::VS_INTERLACEMETHOD_NONE;
   deintMethod = m_processInfo.GetVideoSettings().m_InterlaceMethod;
