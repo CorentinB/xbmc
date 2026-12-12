@@ -530,17 +530,13 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
       m_multiview = true;
       m_stereoMode = hints.stereo_mode;
 
-      // A multiview stream never reaches a hardware accelerator, so it would
-      // otherwise decode on the single thread the hardware path leaves it with.
-      // Thread it, but by slice only: frame threading overlaps consecutive
-      // frames, which multiview coding does not allow, because the dependent
-      // view of an access unit predicts from the base view of that same access
-      // unit. Measured on an H.264 MVC stream frame threading is about a
-      // quarter slower than slice threading alone. A stream this decoder plays
-      // as 2D keeps the threading it has today.
+      // FFmpeg can decode consecutive HEVC pictures in parallel while preserving
+      // the dependency between views of the same access unit. Slice threading
+      // alone cannot parallelise titles with only one slice per eye.
       m_pCodecContext->thread_count =
           std::max(1, std::min(CServiceBroker::GetCPUInfo()->GetCPUCount(), 16));
-      m_pCodecContext->thread_type = FF_THREAD_SLICE;
+      m_pCodecContext->thread_type =
+          hints.codec == AV_CODEC_ID_HEVC ? FF_THREAD_FRAME : FF_THREAD_SLICE;
     }
   }
 
