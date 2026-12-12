@@ -444,11 +444,16 @@ private:
     using namespace KODI::VIDEO::UPSCALER;
     const bool carrier = domain == DVBRIDGE_SPATIAL_DOVI_CARRIER;
     const bool external = UsesExternalHooks(m_method);
+    const bool compute = UsesComputeHooks(m_method);
     const int signal = carrier || image.color.transfer == PL_COLOR_TRC_PQ ||
         image.color.transfer == PL_COLOR_TRC_HLG || image.color.transfer == PL_COLOR_TRC_LINEAR;
     const bool referenceCoefficients = carrier || image.color.primaries == PL_COLOR_PRIM_BT_2020;
     std::array<float, 4> sourceRect{image.crop.x0, image.crop.y0, image.crop.x1, image.crop.y1};
     std::array<float, 4> destRect{fitted.crop.x0, fitted.crop.y0, fitted.crop.x1, fitted.crop.y1};
+    if (m_method == VS_SCALINGMETHOD_ARTCNN &&
+        !CnnEnlargement(sourceRect[2] - sourceRect[0], sourceRect[3] - sourceRect[1],
+                        destRect[2] - destRect[0], destRect[3] - destRect[1]))
+      return false;
     std::optional<ExternalRequest> request;
     if (external)
     {
@@ -460,15 +465,17 @@ private:
           ExternalSkipsMinorUpscaling(m_method));
       if (!request || !ExternalSupportsSignal(m_method, signal))
         return false;
-      // Only the optional compute scaler opts into GLES compute. The engine's
-      // existing graphics capabilities and fast paths remain unchanged.
+    }
+    if (compute)
+    {
+      // The selected compute upscaler has its own context.
       if (!ExternalContext())
         return false;
     }
     else if (!m_hookRenderer)
       m_hookRenderer = pl_renderer_create(m_log, m_gpu);
-    const auto gpu = external ? m_externalGL->gpu : m_gpu;
-    const auto renderer = external ? m_externalRenderer : m_hookRenderer;
+    const auto gpu = compute ? m_externalGL->gpu : m_gpu;
+    const auto renderer = compute ? m_externalRenderer : m_hookRenderer;
     if (!renderer)
       return false;
 
@@ -481,7 +488,8 @@ private:
       const bool loaded = external ?
           LoadExternalHooks(gpu, *request, m_hooks, m_externalPasses) :
           LoadHooks(gpu, m_method, m_hooks,
-                    m_method == VS_SCALINGMETHOD_FSRCNNX || referenceCoefficients);
+                    m_method == VS_SCALINGMETHOD_FSRCNNX || referenceCoefficients,
+                    &m_externalPasses);
       if (!loaded)
       {
         DestroyHooks(m_hooks);
@@ -507,7 +515,7 @@ private:
         pl_tex_destroy(gpu, &destination);
       }
     } borrowed{gpu};
-    if (external)
+    if (compute)
     {
       borrowed.source = BorrowTexture(gpu, image.planes[0].texture);
       borrowed.destination = BorrowTexture(gpu, fitted.planes[0].texture);
@@ -516,7 +524,7 @@ private:
       input.planes[0].texture = borrowed.source;
       output.planes[0].texture = borrowed.destination;
     }
-    const bool luma = external || m_method == VS_SCALINGMETHOD_FSRCNNX;
+    const bool luma = compute || m_method == VS_SCALINGMETHOD_FSRCNNX;
     if (carrier)
     {
       // The transport texture contains encoded intensity and two opponent
@@ -535,7 +543,7 @@ private:
     if (luma)
     {
       pl_frame adapted{};
-      if (!AdaptExternalInput(gpu, renderer, external ? m_externalAdapted : m_adapted,
+      if (!AdaptExternalInput(gpu, renderer, compute ? m_externalAdapted : m_adapted,
                               input, signal, adapted))
         return false;
       input = adapted;
@@ -560,7 +568,7 @@ private:
     params.border = PL_CLEAR_SKIP;
     params.cb1_nearest_identity = true;
     params.cb1_dovi_transport = carrier && !luma;
-    if (external)
+    if (compute)
     {
       m_externalPasses.Reset();
       params.info_callback = ObserveExternalPasses;
@@ -569,7 +577,7 @@ private:
     const bool drawn = pl_render_image(renderer, &input, &output, &params);
     const auto errors = pl_renderer_get_errors(renderer);
     if (!drawn || errors.errors || errors.num_disabled_hooks ||
-        (external && !m_externalPasses.AllExecuted()))
+        (compute && !m_externalPasses.AllExecuted()))
     {
       CLog::Log(LOGERROR, "Spatial upscaler {} failed (drawn={}, errors={}, hooks={})",
                 m_method, drawn, static_cast<unsigned>(errors.errors), errors.num_disabled_hooks);

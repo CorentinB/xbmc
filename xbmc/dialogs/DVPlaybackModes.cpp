@@ -1035,6 +1035,9 @@ int UpscalerUnavailable(int method, const VideoStreamInfo& stream,
     return 41521;
   if (method == KODI_DEFAULT)
     return 0;
+  if (method == VS_SCALINGMETHOD_ARTCNN &&
+      !CnnEnlargement(src.Width(), src.Height(), dst.Width(), dst.Height()))
+    return 41524;
   if (ExternalSkipsMinorUpscaling(method) &&
       IsMinorExternalEnlargement(src.Width(), src.Height(), dst.Width(), dst.Height()))
     return 41530;
@@ -1056,7 +1059,7 @@ int UpscalerUnavailable(int method, const VideoStreamInfo& stream,
         ExternalSignal(hdr, pq, hlg, video.tags.fullRange, video.sourceBits)))
       return 41522;
   }
-  else if (dst.Width() <= 1.3f * src.Width() || dst.Height() <= 1.3f * src.Height())
+  else if (!CnnEnlargement(src.Width(), src.Height(), dst.Width(), dst.Height()))
     return 41524;
   // The actual matrix, field and textures are renderer-owned. Unknown telemetry
   // is provisional; observed tags use the same domain rules as that renderer.

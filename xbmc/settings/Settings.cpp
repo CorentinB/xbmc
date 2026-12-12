@@ -826,7 +826,8 @@ void KODI::VIDEO::UPSCALER::FillOptions(const std::shared_ptr<const CSetting>&,
                              VS_SCALINGMETHOD_LANCZOS3, VS_SCALINGMETHOD_SPLINE36_FAST,
                              VS_SCALINGMETHOD_SPLINE36, VS_SCALINGMETHOD_FSR1,
                              VS_SCALINGMETHOD_FSR1_RCAS, VS_SCALINGMETHOD_FSRCNNX,
-                             VS_SCALINGMETHOD_ANIME4K, VS_SCALINGMETHOD_ANIME4K_HQ};
+                             VS_SCALINGMETHOD_ANIME4K, VS_SCALINGMETHOD_ANIME4K_HQ,
+                             VS_SCALINGMETHOD_ARTCNN};
   bool available = false;
   for (const int method : methods)
   {

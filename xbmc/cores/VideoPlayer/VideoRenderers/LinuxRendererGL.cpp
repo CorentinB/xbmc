@@ -118,20 +118,20 @@ struct CLinuxRendererGL::ShaderUpscaler
   bool Load(int method, const std::optional<KODI::VIDEO::UPSCALER::ExternalRequest>& request)
   {
     preset = method;
+    const bool compute = KODI::VIDEO::UPSCALER::UsesComputeHooks(method);
     if (request)
-    {
       externalKey = request->key;
+    if (compute)
       log = KODI::VIDEO::UPSCALER::ExternalBackendLog(backendMessages);
-    }
     pl_opengl_params context{};
     context.get_proc_addr = reinterpret_cast<pl_voidfunc_t (*)(const char*)>(eglGetProcAddress);
     context.egl_display = eglGetCurrentDisplay();
     context.egl_context = eglGetCurrentContext();
-    gl = request ? pl_opengl_create_with_gles_compute(log, &context)
+    gl = compute ? pl_opengl_create_with_gles_compute(log, &context)
                  : pl_opengl_create(log, &context);
     if (!gl)
       return false;
-    if (request)
+    if (compute)
     {
       const auto gpu = gl->gpu;
       CLog::Log(LOGDEBUG, "External upscaler graphics: GLSL={} GLES={} compute={} threads={} "
@@ -143,7 +143,8 @@ struct CLinuxRendererGL::ShaderUpscaler
     if (!renderer)
       return false;
     return request ? KODI::VIDEO::UPSCALER::LoadExternalHooks(gl->gpu, *request, hooks, externalPasses)
-                   : KODI::VIDEO::UPSCALER::LoadHooks(gl->gpu, method, hooks);
+                   : KODI::VIDEO::UPSCALER::LoadHooks(gl->gpu, method, hooks, false,
+                                                      &externalPasses);
   }
 };
 #endif
@@ -1389,6 +1390,7 @@ void CLinuxRendererGL::UpdateVideoFilter()
   case VS_SCALINGMETHOD_FSRCNNX:
   case VS_SCALINGMETHOD_ANIME4K:
   case VS_SCALINGMETHOD_ANIME4K_HQ:
+  case VS_SCALINGMETHOD_ARTCNN:
   case VS_SCALINGMETHOD_BICUBIC_SOFTWARE:
   case VS_SCALINGMETHOD_LANCZOS_SOFTWARE:
   case VS_SCALINGMETHOD_SINC_SOFTWARE:
@@ -2821,6 +2823,7 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset, bool rule)
   const auto& buf = m_buffers[index];
   using namespace KODI::VIDEO::UPSCALER;
   const bool external = UsesExternalHooks(preset);
+  const bool compute = UsesComputeHooks(preset);
   const bool hdr = m_passthroughHDR;
   const bool pq = buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084;
   const bool hlg = buf.m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67;
@@ -2843,7 +2846,7 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset, bool rule)
   CRect src, dst, view;
   GetVideoRect(src, dst, view);
   // All bundled CNN presets need enlargement on both axes.
-  if ((!external && (dst.Width() <= 1.3f * src.Width() || dst.Height() <= 1.3f * src.Height())) ||
+  if ((!external && !CnnEnlargement(src.Width(), src.Height(), dst.Width(), dst.Height())) ||
       src.Width() <= 0 || src.Height() <= 0)
     return false;
   const auto format = GetShaderFormat();
@@ -2963,7 +2966,7 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset, bool rule)
     params.skip_caching_single_frame = true;
     bool drawn = false;
     const auto draw = [&]() {
-      if (external)
+      if (compute)
       {
         scaler.externalPasses.Reset();
         params.info_callback = ObserveExternalPasses;
@@ -2978,7 +2981,7 @@ bool CLinuxRendererGL::RenderShaderUpscaler(int index, int preset, bool rule)
           pl_render_image(scaler.renderer, needsAdapter ? &adapted : &image, &output, &params);
       const auto errors = pl_renderer_get_errors(scaler.renderer);
       return drawn && !errors.errors && !errors.num_disabled_hooks &&
-                 (!external || scaler.externalPasses.AllExecuted());
+                 (!compute || scaler.externalPasses.AllExecuted());
     };
     rendered = scaler.redraw.Render(buf.shaderPicture, m_fps,
         CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS(), image.crop, output,

@@ -59,10 +59,20 @@ constexpr bool UsesFSR1(int method)
   return method == VS_SCALINGMETHOD_FSR1 || method == VS_SCALINGMETHOD_FSR1_RCAS;
 }
 
+constexpr bool UsesComputeHooks(int method)
+{
+  return method == VS_SCALINGMETHOD_ARTCNN || UsesExternalHooks(method);
+}
+
 constexpr bool UsesShaderHooks(int method)
 {
   return method == VS_SCALINGMETHOD_FSRCNNX || method == VS_SCALINGMETHOD_ANIME4K ||
-         method == VS_SCALINGMETHOD_ANIME4K_HQ || UsesExternalHooks(method);
+         method == VS_SCALINGMETHOD_ANIME4K_HQ || UsesComputeHooks(method);
+}
+
+constexpr bool CnnEnlargement(float width, float height, float targetWidth, float targetHeight)
+{
+  return targetWidth > width * 1.3f && targetHeight > height * 1.3f;
 }
 
 // A rule shader can fall back to the common filter. Native filters are
@@ -133,6 +143,7 @@ constexpr int Label(int method)
     case VS_SCALINGMETHOD_FSRCNNX: return 41307;
     case VS_SCALINGMETHOD_ANIME4K: return 41308;
     case VS_SCALINGMETHOD_ANIME4K_HQ: return 41314;
+    case VS_SCALINGMETHOD_ARTCNN: return 41370;
     default: return 0;
   }
 }

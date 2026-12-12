@@ -531,3 +531,5 @@ for(const [locale,label] of Object.entries({
 })) {
   studioTranslations[locale]['Video calibration on Kodi']=label;
 }
+
+studioNativeEnglish["41370"] = "ArtCNN C4F16";
