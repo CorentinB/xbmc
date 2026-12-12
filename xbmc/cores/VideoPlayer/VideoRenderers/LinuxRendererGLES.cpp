@@ -2990,7 +2990,7 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     if (peak > 0 && peak <= 10000)
       base.dynamic.fallback_peak = peak;
   }
-  if (pl_cb1_dynamic_mapping(base.mode) && base.dynamic.strength)
+  if (pl_cb1_dynamic_mapping(base.mode) && (base.dynamic.strength || base.dynamic.limit_highlights))
   {
     if (!m_nativeDynamicPeak)
       m_nativeDynamicPeak = std::make_unique<NativeDynamicPeak>();
@@ -3004,7 +3004,7 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
         {buffer.sourceSerial, buffer.hdr10PlusCurvePts}, base.dynamic.adaptation_speed,
         draw.lookahead);
     draw.dynamicSample = m_nativeDynamicPeak->WantsSample();
-    if (base.mode == PL_CB1_BASE_DYNAMIC_LIBPLACEBO)
+    if (base.mode == PL_CB1_BASE_DYNAMIC_LIBPLACEBO || pl_cb1_dynamic_expansion_mapping(base.mode))
       base.dynamic.scene_average = m_nativeDynamicPeak->AverageNits();
   }
   else

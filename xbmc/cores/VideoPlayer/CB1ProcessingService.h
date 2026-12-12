@@ -373,7 +373,7 @@ private:
       if (request.contains("dynamicPeakNits"))
       {
         const auto& peaks = request["dynamicPeakNits"];
-        if (!ToneCurves::HasDynamicCompression(draft) || !peaks.is_array() ||
+        if (!ToneCurves::HasDynamicBase(draft) || !peaks.is_array() ||
             (peaks.size() != 2 && peaks.size() != 3) ||
             !std::ranges::all_of(peaks, [](const auto& value) { return value.is_number(); }))
           return Error("invalid-source-peak");
@@ -394,7 +394,7 @@ private:
         const auto nits = request["sourcePeakNits"].get<float>();
         if (!std::isfinite(nits) || nits <= 0 || nits > 10000)
           return Error("invalid-source-peak");
-        if (ToneCurves::HasDynamicCompression(draft))
+        if (ToneCurves::HasDynamicBase(draft))
           draft.advanced->previewDynamicFallbackNits = nits;
         else
           draft.advanced->sourcePeakNits = nits;
@@ -447,6 +447,15 @@ private:
               {"enabled", supported}, {"reason", supported ? "" : "Requires a compatible playback circuit."}});
           addBase("libplacebo-compression", "Libplacebo Compression");
           addBase("dynamic-compression", "CB1 Compression");
+        }
+        if (draft.route == ToneCurves::Route::HdrToHdr10)
+        {
+          const bool supported = !circuit || ToneCurves::SupportsDynamicExpansion(*circuit);
+          const char* reason = supported ? "" : "Requires a compatible playback circuit.";
+          response["bases"].push_back({{"key", "cb1-adaptative-hdr"}, {"label", "CB1 Adaptative HDR"},
+              {"enabled", supported}, {"reason", reason}});
+          response["bases"].push_back({{"key", "cb1-dynamic-expansion"}, {"label", "CB1 Expansion"},
+              {"enabled", supported}, {"reason", reason}});
         }
         if (!preview->sourcePoints.empty())
         {

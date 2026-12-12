@@ -7,7 +7,11 @@ const hdrExpansion = 'hdr-peak-expansion';
 const hdrCompressor = 'hdr-compressor';
 const dynamicCompression = 'dynamic-compression';
 const libplaceboCompression = 'libplacebo-compression';
-const isDynamicBase = key => key===dynamicCompression||key===libplaceboCompression;
+const adaptativeHdr = 'cb1-adaptative-hdr';
+const dynamicExpansion = 'cb1-dynamic-expansion';
+const isDynamicExpansion = key => key===adaptativeHdr||key===dynamicExpansion;
+const isDynamicBase = key => key===dynamicCompression||key===libplaceboCompression||isDynamicExpansion(key);
+const usesSceneAverage = key => key===libplaceboCompression||isDynamicExpansion(key);
 const dynamicBases = [[libplaceboCompression,'Libplacebo Compression'],[dynamicCompression,'CB1 Compression']];
 const conversionIdentity = 'conversion-identity';
 const none = ['','None'];
@@ -21,7 +25,8 @@ const profileBases = [
   [['bt2446-a','BT.2446 A (Adapted)',100,2.4],['sdr-reference','CB1 SDR Reference',100,2.4],
     ['sdr-bright-room','CB1 SDR Bright Room',200,2.2],['hdr-to-sdr','CB1 Custom SDR'],
     fixedCompression,...dynamicBases,[conversionIdentity,'None']],
-  [[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases,none]
+  [[hdrExpansion,'CB1 Custom Expansion'],[hdrCompressor,'CB1 Custom Compression'],fixedCompression,...dynamicBases,
+    [adaptativeHdr,'CB1 Adaptative HDR'],[dynamicExpansion,'CB1 Expansion'],none]
 ];
 const defaultConversionBases = {1:'sdr-soft-expansion',2:'sdr-reference'};
 const dynamicFields = [
@@ -1014,20 +1019,6 @@ function startStudio() {
   const filterChevron='<svg class="filter-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>';
   const basePicker=$('base-curve'),baseOptionsMenu=$('base-curve-options');
   basePicker.insertAdjacentHTML('beforeend',filterChevron);
-  const baseFields=$('base-fields'),baseFieldsToggle=$('base-fields-toggle');
-  function layoutBaseFields(){
-    const width=$('output-controls').clientWidth;
-    const compressor=!$('compressor-controls').hidden;
-    const dynamic=!$('dynamic-compression-controls').hidden;
-    const gamma=!$('sdr-output-gamma-control').hidden;
-    const speed=!$('adaptation-speed-control').hidden;
-    if(speed)$('adaptation-speed').labels[0].textContent=t(width<810?'Speed':'Adaptation speed');
-    const compact=width<(compressor?640:speed&&dynamic?(gamma?638:560):dynamic?(gamma?620:540):500);
-    if(baseFields.hasAttribute('popover')===compact)return;
-    if(compact)baseFields.setAttribute('popover','auto');
-    else baseFields.removeAttribute('popover');
-    baseFieldsToggle.hidden=!compact;
-  }
   let sliderLayoutFrame=0;
   function queueSliderLayout(){
     if(sliderLayoutFrame)return;
@@ -1050,19 +1041,10 @@ function startStudio() {
     });
   }
   const adjustmentResize=new ResizeObserver(()=>{
-    layoutBaseFields();
     queueSliderLayout();
   });
   adjustmentResize.observe($('output-controls'));
   adjustmentResize.observe($('quick-controls'));
-  bind('base-fields-toggle',()=>{
-    if(baseFields.matches(':popover-open'))baseFields.hidePopover();
-    else openCurvePopover(baseFieldsToggle,baseFields);
-  });
-  baseFields.addEventListener('toggle',()=>{
-    baseFieldsToggle.setAttribute('aria-expanded',String(baseFields.matches(':popover-open')));
-    queueSliderLayout();
-  });
   const gammaChoices=Array.from({length:11},(_,i)=>(i+18)/10);
   function renderGamma(select,value){
     const choices=gammaChoices.includes(value)||!value?gammaChoices:[...gammaChoices,value].sort((a,b)=>a-b);
@@ -1125,14 +1107,28 @@ function startStudio() {
       syncBaseSteps(input);
     }
     controls.hidden=!compressor;
-    const speedAvailable=hasTonal()&&isDynamicBase(key);
+    const expansionSettings=a?.dynamicExpansion;
+    $('dynamic-expansion-controls').hidden=key!==dynamicExpansion||!expansionSettings;
+    for(const [suffix,property] of expansionFields){
+      const input=$('dynamic-expansion-'+suffix);
+      if(input!==document.activeElement)
+        input.value=expansionSettings?decimalValue(expansionSettings[property]*100):'';
+      input.disabled=toneLocked()||!expansionSettings;
+      syncBaseSteps(input);
+    }
+    const limiter=$('dynamic-expansion-limiter');
+    limiter.setAttribute('aria-label',t('Limit highlights'));
+    limiter.labels[0].title=t('Limit highlights');
+    limiter.checked=Boolean(expansionSettings?.limitHighlights);
+    limiter.disabled=toneLocked()||!expansionSettings;
+    const speedAvailable=hasTonal()&&isDynamicBase(key)&&key!==adaptativeHdr;
     $('adaptation-speed-control').hidden=!speedAvailable;
     renderSpeed(a?.adaptationSpeed??1,!speedAvailable||toneLocked());
-    layoutBaseFields();
     queueSliderLayout();
     const icon=$('base-compressor-icon');
     const conversionBase=a?.conversionPreset&&key!==conversionIdentity;
-    const baseGlyph=id=>isDynamicBase(id)||id===hdrCompressor||id===st2094||draft.route===2&&id&&id!==conversionIdentity
+    const baseGlyph=id=>isDynamicExpansion(id)?filters.expansion[1]:
+      isDynamicBase(id)||id===hdrCompressor||id===st2094||draft.route===2&&id&&id!==conversionIdentity
       ?filters.compressor[1]:id===hdrExpansion||draft.route===1&&id&&id!==conversionIdentity
       ?filters.expansion[1]:'M3 19 21 5';
     const glyph=baseGlyph(conversionBase?key:'');
@@ -1169,12 +1165,14 @@ function startStudio() {
       const blocked=toneLocked()||id&&(!supported||supported.enabled===false||blockedOnLive||nativeClf||isDynamicBase(id)&&clf||
         clf&&target!==undefined&&target!==draft.targetNits);
       const heading=id===libplaceboCompression?'<div class="dynamic-base-group" role="presentation">'+esc(t('Dynamic'))+'</div>':'';
-      return heading+'<button type="button" role="option" tabindex="-1" data-base="'+esc(id)+'" aria-selected="'+
+      const dynamicClass=isDynamicBase(id)?' class="dynamic-base-option"':'';
+      return heading+'<button type="button" role="option" tabindex="-1"'+dynamicClass+' data-base="'+esc(id)+'" aria-selected="'+
         (selected===id)+'"'+(blocked?' disabled title="'+esc(supported?.reason||t('Unavailable'))+'"':'')+'>'+
         filterIcon(baseGlyph(id))+'<span>'+esc(t(label))+'</span>'+
         (id===libplaceboCompression?'<small>'+esc(t('Default'))+'</small>':'')+'</button>';
     };
-    const savedOption=!legacy&&base?'':'<button type="button" role="option" tabindex="-1" aria-selected="true" disabled>'+
+    const savedOption=!legacy&&base?'':'<button type="button" role="option" tabindex="-1"'+
+      (isDynamicBase(key)?' class="dynamic-base-option"':'')+' aria-selected="true" disabled>'+
       filterIcon(baseGlyph(key))+'<span>'+esc(selectedLabel)+'</span></button>';
     const staticOptions=choices.slice(0,-1).filter(([id])=>!isDynamicBase(id)).map(baseOption).join('');
     const dynamicOptions=choices.filter(([id])=>isDynamicBase(id)).map(baseOption).join('');
@@ -1188,7 +1186,6 @@ function startStudio() {
     basePicker.title=legacy?selectedLabel+' · '+t('Preview only'):selectedLabel;
     basePicker.setAttribute('aria-label',t('Base mapping')+' � '+selectedLabel);
     basePicker.disabled=toneLocked()||!hasTonal();
-    baseFieldsToggle.disabled=toneBusy||circuitSwitching;
     status('base-curve-status',hasTonal()?(nativeClf?t('Base locked by CLF.'):
       baseOptions.find(b=>b?.key===key&&b.reason)?.reason||
       (isDynamicBase(key)&&ref.dynamicPeak?.[0]<0?t('Fixed compression active.'):'')):'');
@@ -1425,6 +1422,29 @@ function startStudio() {
       return changeTone(candidate=>{candidate.advanced.dynamicCompression[key]=value;});
     },'change');
   }
+  const expansionFields=[['start','startRatio','Start (% of mastering peak)',1],
+    ['strength','strength','Strength',5]];
+  for(const [suffix,property,label,step] of expansionFields){
+    const id='dynamic-expansion-'+suffix;
+    bindBaseSteps(id,'strength',label,undefined,step);
+    if(suffix==='start'){
+      const input=$(id);
+      input.setAttribute('aria-label',t(label));
+      input.labels[0].title=t(label);
+    }
+    bind(id,e=>{
+      if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicExpansion)return;
+      const raw=e.target.valueAsNumber,current=draft.advanced.dynamicExpansion[property];
+      const value=Number.isFinite(raw)?Math.max(0,Math.min(100,raw))/100:current;
+      e.target.value=decimalValue(value*100);
+      return changeTone(candidate=>{candidate.advanced.dynamicExpansion[property]=value;});
+    },'change');
+  }
+  bind('dynamic-expansion-limiter',e=>{
+    if(e.target.disabled||toneLocked()||draft?.advanced?.baseCurve!==dynamicExpansion)return;
+    const enabled=e.target.checked;
+    return changeTone(candidate=>{candidate.advanced.dynamicExpansion.limitHighlights=enabled;});
+  },'change');
   function changeBaseCurve(value){
     const choice=profileBases[draft.route]?.find(([id])=>id===value);
     if(!choice)return;
@@ -1434,7 +1454,8 @@ function startStudio() {
       const a=candidate.advanced;
       if(value!==hdrCompressor)delete a.compressor;
       if(value!==dynamicCompression)delete a.dynamicCompression;
-      if(!isDynamicBase(value))delete a.adaptationSpeed;
+      if(value!==dynamicExpansion)delete a.dynamicExpansion;
+      if(!isDynamicBase(value)||value===adaptativeHdr)delete a.adaptationSpeed;
       if(value!==hdrExpansion)delete a.expansionStartNits;
       if(value){
         a.baseCurve=value;
@@ -1445,6 +1466,8 @@ function startStudio() {
           delete a.peakRollOffNits;
           if(value===dynamicCompression)
             a.dynamicCompression={thresholdNits:Math.min(25,compressionThresholdLimit(candidate.targetNits)),strength:.8};
+          if(value===dynamicExpansion)
+            a.dynamicExpansion={startRatio:.05,strength:.5,limitHighlights:true};
         }else if(value===st2094){
           if(a.autoPeak)candidate.targetNits=peak;
           a.autoPeak=false;
@@ -2029,7 +2052,7 @@ function startStudio() {
     simulateButton.hidden=!dynamic||nearBlack||limit<2;
     if(simulateButton.hidden&&simulatePopover.matches(':popover-open'))simulatePopover.hidePopover();
     if(simulateButton.hidden||!simulatePopover.matches(':popover-open'))return null;
-    const usesAverage=draft.advanced?.baseCurve===libplaceboCompression;
+    const usesAverage=usesSceneAverage(draft.advanced?.baseCurve);
     $('simulation-average-field').hidden=!usesAverage;
     simulatedPeak.max=limit;
     if(simulatedProfile!==draft){
@@ -2066,7 +2089,7 @@ function startStudio() {
 
   async function sampleSimulation({profile,ref,context,key,peak,average}){
     if(page!=='editor'||tab!=='tone'||draft!==profile||!simulatePopover.matches(':popover-open'))return;
-    const selectedAverage=draft.advanced?.baseCurve===libplaceboCompression?simulatedAverage.value:0;
+    const selectedAverage=usesSceneAverage(draft.advanced?.baseCurve)?simulatedAverage.value:0;
     if(simulationContext(currentRef())+':'+simulatedPeak.value+':'+selectedAverage!==key)return;
     simulationBusy=true;
     try{

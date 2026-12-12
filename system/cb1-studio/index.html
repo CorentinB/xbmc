@@ -140,7 +140,6 @@
                     <div id="base-curve-options" popover="auto" class="filter-options" role="listbox" aria-label="Base mapping"></div>
                   </div>
                 </div>
-                <button id="base-fields-toggle" type="button" aria-controls="base-fields" aria-expanded="false" aria-label="Adjust base mapping" hidden>Adjust</button>
                 <div class="recipe-fields" id="base-fields">
                   <div class="output-peak-fields">
                     <label class="compact" for="output-peak-nits">Output peak</label>
@@ -149,6 +148,24 @@
                   </div>
                   <div id="compressor-controls" class="compressor-fields" hidden></div>
                   <div id="dynamic-compression-controls" class="compressor-fields" hidden></div>
+                  <div id="dynamic-expansion-controls" class="compressor-fields" hidden>
+                    <div class="compressor-field">
+                      <label for="dynamic-expansion-start">Start</label>
+                      <div class="recipe-adjust"><span class="recipe-value">
+                        <input type="number" id="dynamic-expansion-start" min="0" max="100" step="1"><span>%</span>
+                      </span></div>
+                    </div>
+                    <div class="compressor-field">
+                      <label for="dynamic-expansion-strength">Strength</label>
+                      <div class="recipe-adjust"><span class="recipe-value">
+                        <input type="number" id="dynamic-expansion-strength" min="0" max="100" step="1"><span>%</span>
+                      </span></div>
+                    </div>
+                    <div class="compressor-field">
+                      <label for="dynamic-expansion-limiter">Limit</label>
+                      <input type="checkbox" id="dynamic-expansion-limiter">
+                    </div>
+                  </div>
                   <div id="adaptation-speed-control" class="compressor-field" hidden>
                     <div class="speed-label">
                       <label for="adaptation-speed">Speed</label>

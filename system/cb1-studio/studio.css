@@ -560,7 +560,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 #editor .dynamic-graph #curve-graph .curve-line { stroke:var(--dynamic-blue); stroke-width:3; }
 #dynamic-base-label { margin-inline-start:9px; color:var(--dynamic-blue); font-size:.76rem; font-weight:600; }
 .dynamic-base #base-compressor-icon svg,
-#base-curve-options :is([data-base=libplacebo-compression],[data-base=dynamic-compression]) svg {
+#base-curve-options .dynamic-base-option svg {
   color:var(--dynamic-blue);
 }
 #base-curve-options .dynamic-base-group { margin:5px 3px 1px; padding:7px 7px 3px; border-top:1px solid var(--line);
@@ -584,6 +584,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 }
 #editor .tonal-panel #base-mapping-heading {
   grid-area:1/2; margin:0; color:var(--green); font-size:.92rem; line-height:17px; white-space:nowrap;
+  min-width:0; overflow:hidden; text-overflow:ellipsis;
 }
 #editor .tonal-panel .dynamic-base #base-mapping-heading { color:var(--dynamic-blue); }
 #base-compressor-icon { grid-area:1/1/3/2; display:flex; }
@@ -595,7 +596,10 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
   margin-block-start:4px; border-block-start:1px solid var(--line); border-radius:0 0 5px 5px;
 }
 .recipe-fields, .compressor-fields { display:flex; align-items:center; gap:9px; min-width:0; }
-.recipe-fields { flex:1; }
+.recipe-fields { flex:1; overflow-x:auto; scrollbar-width:thin; padding:1px; }
+.recipe-fields > :not(#compressor-controls) { flex-shrink:0; }
+#compressor-controls { flex:1 0 310px; }
+#dynamic-expansion-controls input[type=checkbox] { justify-self:center; }
 .compressor-fields:has(input[type=range]) { flex:1; }
 .compressor-field:has(input[type=range]) { flex:1 1 auto; }
 .recipe-fields label, .compressor-field label {
@@ -628,16 +632,6 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
   min-height:24px; min-width:80px; padding:0 4px; border:0; border-radius:3px;
   font-size:.85rem; font-weight:inherit; text-align:center; background:none;
 }
-#base-fields-toggle { margin-left:auto; min-height:28px; padding:2px 8px; }
-.recipe-fields[popover] {
-  inset:auto; margin:0; width:min(276px,calc(100vw - 16px)); padding:10px;
-  color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:7px;
-  box-shadow:0 6px 18px #0007; overflow:auto;
-}
-.recipe-fields[popover]:not(:popover-open) { display:none; }
-.recipe-fields[popover]:popover-open { display:grid; gap:8px; }
-.recipe-fields[popover] .compressor-fields { display:grid; }
-.recipe-fields[popover] .compressor-field input[type=range] { display:block; }
 #adaptation-speed-control { flex:none; }
 #adaptation-speed-control .speed-label {
   display:flex; align-items:center; grid-column:1/-1; height:15px; gap:3px;
@@ -696,7 +690,7 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
 .recipe-row p:empty { display:none; }
 @container (max-width:680px) {
   .recipe-line { gap:8px; }
-  .recipe-line:has(#base-fields[popover]) .base-mapping-group { flex:1; }
+  .recipe-line .base-mapping-group { flex-basis:174px; }
   .recipe-fields, .compressor-fields { gap:6px; }
 
 }
@@ -1259,45 +1253,55 @@ button.graph-key[aria-pressed=false]::before { opacity:.35; }
   #editor .tonal-panel .tonal-value { width:55px; }
 }
 @container (min-width:720px) {
-  #output-controls .recipe-line:has(#base-fields:not([popover])) {
+  #output-controls .recipe-line {
     align-items:flex-start;min-height:46px;padding:4px 8px;gap:15px;
   }
-  #output-controls .recipe-line:has(#base-fields:not([popover])) .base-mapping-group {
+  #output-controls .recipe-line .base-mapping-group {
     flex:0 0 197px;grid-template-rows:15px 23px;gap:1px 5px;
   }
   #editor #output-controls #base-mapping-heading { line-height:15px; }
   #output-controls #base-curve { min-height:23px;padding:0;line-height:17px; }
-  #editor #base-fields:not([popover]) {
+  #editor #base-fields {
     --base-control-width:108px;--base-step-width:16px;
     align-items:start;gap:12px;
   }
-  #base-fields:not([popover]) :is(.output-peak-fields,.expansion-start-fields,.compressor-field:not(:has(input[type=range]))) {
+  #base-fields :is(.output-peak-fields,.expansion-start-fields,.compressor-field:not(:has(input[type=range]))) {
     grid-template-rows:15px 23px;row-gap:1px;
   }
-  #base-fields:not([popover]) :is(.output-peak-fields,#sdr-output-gamma-control,#adaptation-speed-control) {
+  #base-fields :is(.output-peak-fields,#sdr-output-gamma-control,#adaptation-speed-control) {
     grid-template-columns:1fr;justify-items:center;inline-size:var(--base-control-width);
   }
-  #base-fields:not([popover]) .speed-label { justify-content:center; }
-  #base-fields:not([popover]) .recipe-adjust { align-self:center;justify-self:center;block-size:23px; }
-  #editor #base-fields:not([popover]) .tonal-step { min-height:22px; }
-  #base-fields:not([popover]) .recipe-value { min-height:22px;block-size:22px; }
-  #base-fields:not([popover]) .recipe-value input { padding-block:0;line-height:20px; }
-  #base-fields:not([popover]) :is(.output-peak-fields,#adaptation-speed-control) .recipe-adjust {
+  #base-fields .speed-label { justify-content:center; }
+  #base-fields .recipe-adjust { align-self:center;justify-self:center;block-size:23px; }
+  #editor #base-fields .tonal-step { min-height:22px; }
+  #base-fields .recipe-value { min-height:22px;block-size:22px; }
+  #base-fields .recipe-value input { padding-block:0;line-height:20px; }
+  #base-fields :is(.output-peak-fields,#adaptation-speed-control) .recipe-adjust {
     display:grid;inline-size:100%;gap:0;
     grid-template-columns:var(--base-step-width) minmax(0,1fr) var(--base-step-width);
   }
-  #editor #base-fields:not([popover]) :is(.output-peak-fields,#adaptation-speed-control) .tonal-step {
+  #editor #base-fields :is(.output-peak-fields,#adaptation-speed-control) .tonal-step {
     inline-size:var(--base-step-width);
   }
-  #base-fields:not([popover]) :is(.output-peak-fields,#adaptation-speed-control) .recipe-value {
+  #base-fields :is(.output-peak-fields,#adaptation-speed-control) .recipe-value {
     display:grid;grid-template-columns:minmax(0,1fr) 22px;
     gap:2px;padding-inline:6px 3px;text-align:center;
   }
-  #editor #base-fields:not([popover]) :is(.output-peak-fields,#adaptation-speed-control) .recipe-value input { inline-size:100%; }
-  #editor #base-fields:not([popover]) #sdr-output-gamma-control :is(.recipe-adjust,.recipe-value,#sdr-output-gamma) { inline-size:100%; }
-  #base-fields:not([popover]) #sdr-output-gamma-control .recipe-adjust { padding-inline:var(--base-step-width); }
-  #editor #base-fields:not([popover]) #sdr-output-gamma {
+  #editor #base-fields :is(.output-peak-fields,#adaptation-speed-control) .recipe-value input { inline-size:100%; }
+  #editor #base-fields #sdr-output-gamma-control :is(.recipe-adjust,.recipe-value,#sdr-output-gamma) { inline-size:100%; }
+  #base-fields #sdr-output-gamma-control .recipe-adjust { padding-inline:var(--base-step-width); }
+  #editor #base-fields #sdr-output-gamma {
     min-height:21px;min-width:0;padding:0 3px;line-height:21px;
+  }
+}
+
+@container (max-width:810px) {
+  #output-controls .recipe-line:has(#dynamic-expansion-controls:not([hidden])) { gap:8px; }
+  #output-controls .recipe-line:has(#dynamic-expansion-controls:not([hidden])) .base-mapping-group {
+    flex-basis:174px;
+  }
+  #editor #output-controls:has(#dynamic-expansion-controls:not([hidden])) #base-fields {
+    --base-control-width:90px; gap:8px;
   }
 }
 

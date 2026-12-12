@@ -98,6 +98,10 @@ highp vec4 cb1NativeCorrect(highp vec4 color, highp vec2 rangeCode)
         rgb = pow(rgb,vec3(2.4)) * 0.4926108419895172;
 #endif
 #ifdef CB1_NATIVE_PROCESSING
+    // Expansion may use spare headroom without lowering a brighter source pixel.
+    float dynamicLimit = cb1DynamicCap;
+    if (dynamicLimit < 0.0)
+        dynamicLimit = max(-dynamicLimit, max(max(rgb.r,rgb.g),rgb.b));
     if (cb1HasCurve>0.5)
 #endif
     {
@@ -109,8 +113,8 @@ highp vec4 cb1NativeCorrect(highp vec4 color, highp vec2 rangeCode)
 #ifdef CB1_NATIVE_PROCESSING
     if (any(greaterThan(cb1Stages,vec4(0.5))))
         rgb=cb1NativeProfile(rgb);
-    if (cb1DynamicCap > 0.0)
-        rgb *= min(1.0, cb1DynamicCap / max(max(rgb.r,rgb.g),max(rgb.b,1e-8)));
+    if (dynamicLimit > 0.0)
+        rgb *= min(1.0, dynamicLimit / max(max(rgb.r,rgb.g),max(rgb.b,1e-8)));
 #endif
 #ifdef CB1_NATIVE_PQ
         rgb = max(rgb,0.0) * (1.0/49.261085510253906);

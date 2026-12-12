@@ -533,3 +533,30 @@ for(const [locale,label] of Object.entries({
 }
 
 studioNativeEnglish["41370"] = "ArtCNN C4F16";
+
+for(const [locale,labels] of Object.entries({
+  de_de:["Limit","Start","Start (% der Mastering-Spitze)","Spitzlichter begrenzen"],
+  es_es:["Límite","Inicio","Inicio (% del pico de masterización)","Limitar altas luces"],
+  fr_ca:["Limite","Départ","Départ (% du pic de mastering)","Limiter les hautes lumières"],
+  fr_fr:["Limite","Départ","Départ (% du pic de mastering)","Limiter les hautes lumières"],
+  hu_hu:["Korlát","Kezdet","Kezdet (a master csúcsának %-a)","Csúcsfények korlátozása"],
+  it_it:["Limite","Inizio","Inizio (% del picco del master)","Limita alte luci"],
+  ja_jp:["制限","開始点","開始点（マスタリングピークの %）","ハイライトを制限"],
+  ko_kr:["제한","시작점","시작점 (마스터링 피크의 %)", "하이라이트 제한"],
+  nl_nl:["Limiet","Begin","Begin (% van masteringpiek)","Hooglichten begrenzen"],
+  pl_pl:["Limit","Początek","Początek (% szczytu masteringu)","Ogranicz jasne partie"],
+  pt_br:["Limite","Início","Início (% do pico de masterização)","Limitar realces"],
+  pt_pt:["Limite","Início","Início (% do pico de masterização)","Limitar realces"],
+  ru_ru:["Предел","Начало","Начало (% пика мастеринга)","Ограничивать яркие участки"],
+  tr_tr:["Sınır","Başlangıç","Başlangıç (mastering tepe değerinin %’si)","Parlak alanları sınırla"],
+  zh_cn:["上限","起点","起点（母版峰值的百分比）","限制高光"],
+  zh_tw:["上限","起點","起點（母帶峰值的百分比）","限制亮部"],
+})) {
+  const [shortLimit,shortStart,start,limit]=labels;
+  Object.assign(studioTranslations[locale], {
+    "Start": shortStart,
+    "Start (% of mastering peak)": start,
+    "Limit": shortLimit,
+    "Limit highlights": limit,
+  });
+}

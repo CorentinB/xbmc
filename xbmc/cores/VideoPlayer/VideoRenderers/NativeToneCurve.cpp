@@ -147,7 +147,8 @@ bool NativeToneCurve::Prepare(Shaders::GLES::NativeCurveDomain domain,
     std::copy_n(next.m_importedMin,3,m_importedMin);
     std::copy_n(next.m_importedMax,3,m_importedMax);
     m_importedSize=next.m_importedSize;
-    m_dynamicCap=pl_cb1_dynamic_mapping(base.mode) ? base.target_peak / PL_COLOR_SDR_WHITE : 0;
+    m_dynamicCap = pl_cb1_dynamic_mapping(base.mode) ?
+        base.target_peak / PL_COLOR_SDR_WHITE * (pl_cb1_mapping_limits_output(base) ? 1 : -1) : 0;
     m_peakNorm=next.m_peakNorm;
     m_inversePeakPQ=next.m_inversePeakPQ;
     std::copy_n(next.m_luma,3,m_luma);

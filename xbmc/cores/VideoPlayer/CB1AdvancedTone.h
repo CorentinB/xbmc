@@ -368,7 +368,8 @@ inline float SampleNativeBaseLuma(const pl_cb1_hdr_mapping& base,
   if (!pl_cb1_hdr_mapping_active(base))
     return pl_cb1_processing_luma(processing, x);
   const float mapped = pl_cb1_hdr_mapping_sample(base, x * domain) / domain;
-  return std::min(base.target_peak / domain, pl_cb1_processing_luma(processing, mapped));
+  const float adjusted = pl_cb1_processing_luma(processing, mapped);
+  return pl_cb1_mapping_limits_output(base) ? std::min(base.target_peak / domain, adjusted) : adjusted;
 }
 
 inline float SampleNativeBaseLuma(const NativeBaseMapping& base,
@@ -392,7 +393,7 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     const bool hdrExpansion = HasPeakExpansion(draft);
     const bool nativeBase = UsesNativeBaseMapping(draft);
     domain = nativeBase && !circuit ?
-        (HasDynamicCompression(draft) && draft.route == Route::SdrToSdr ? 100.0f : 10000.0f) :
+        (HasDynamicBase(draft) && draft.route == Route::SdrToSdr ? 100.0f : 10000.0f) :
         ConversionOutputPeak(draft, domain);
     if (nativeBase && (circuit == CurveCircuit::Hdr10Rendering || circuit == CurveCircuit::DvToHdr10))
       domain = draft.targetNits;
@@ -415,7 +416,7 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     const bool hdrSource = hdrToSdr || hdrToHdr;
     const auto standardBase = StandardConversionBase(draft);
     const bool standard = standardBase.mode != PL_CB1_BASE_HDR;
-    const bool dynamic = HasDynamicCompression(draft);
+    const bool dynamic = HasDynamicBase(draft);
     const bool fixedST = HasSt2094Base(draft);
     const float scenePeak = advanced.previewDynamicSceneNits.value_or(advanced.sourcePeakNits);
     const bool expansion = HasSdrExpansionBase(draft) || (!identity &&
@@ -464,16 +465,22 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     const bool filters = pl_cb1_processing_quick_active(&processing) || processing.mask;
     const auto outputFilter = [&](float nits) {
       const float value = filters ? pl_cb1_processing_luma(&processing, nits / domain) * domain : nits;
-      return mapped ? std::min(value, hdrMapping.target_peak) : value;
+      return mapped && pl_cb1_mapping_limits_output(hdrMapping) ?
+          std::min(value, hdrMapping.target_peak) : value;
     };
     preview.basePoints.reserve(count);
     preview.sourcePoints.reserve(count);
     preview.outputPoints.reserve(count);
+    // Keep the measured peak as a knot so interpolation cannot hide the target.
+    const size_t peakIndex = HasDynamicExpansion(draft) && count > 2 &&
+        scenePeak > 0 && scenePeak < sourceDomain ?
+        std::clamp<size_t>(std::lround((count - 1) * std::pow(scenePeak / sourceDomain, .25f)),
+                           1, count - 2) : count;
     for (size_t i = 0; i < count; ++i)
     {
       const float t = static_cast<float>(i) / static_cast<float>(count - 1);
       const float u = t * t * t * t;
-      const float x = u * sourceDomain;
+      const float x = i == peakIndex ? scenePeak : u * sourceDomain;
       const float displayInput = u * filterDomain;
       if (identity)
       {
