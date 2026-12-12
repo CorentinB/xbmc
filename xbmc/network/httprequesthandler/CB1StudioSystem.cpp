@@ -186,12 +186,12 @@ UpdateJobs g_updateJobs;
 
 bool SystemOperation(std::string_view op)
 {
-  return op == "systemStatus" || op == "systemJob";
+  return op == "systemStatus" || op == "systemJob" || op == "openVideoCalibration";
 }
 
 bool ValidSystemRequest(const Json& request)
 {
-  if (request["op"] == "systemStatus")
+  if (request["op"] == "systemStatus" || request["op"] == "openVideoCalibration")
     return request.size() == 2;
   const auto command = request.find("command");
   if (command == request.end() || !command->is_string())

@@ -26,6 +26,7 @@ public:
   static void SetStudioLiveAccess(bool allowed);
   static void CancelStudioLiveEdit();
   static bool ConfigureProfile();
+  static bool OpenVideoCalibration();
   static std::string DefaultPlaybackLabel();
   static DVBRIDGE::OutputSelectors EffectivePlaybackDefaults();
   static DVBRIDGE::OutputTransport DefaultDolbyVisionTransport();

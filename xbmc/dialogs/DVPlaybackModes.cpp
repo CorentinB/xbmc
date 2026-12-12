@@ -4,6 +4,7 @@
 #include "FileItem.h"
 #include "FileItemList.h"
 #include "GUIUserMessages.h"
+#include "GUIPassword.h"
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
 #include "application/ApplicationComponents.h"
@@ -3413,6 +3414,7 @@ void ShowOutputFormats()
     dialog->Reset();
     dialog->SetHeading(StudioStrings().Get(43852));
     const auto settings=CServiceBroker::GetSettingsComponent()->GetSettings();
+    const auto calibration = settings->GetSetting(CSettings::SETTING_VIDEOSCREEN_GUICALIBRATION);
     const bool estuary=settings->GetString(CSettings::SETTING_LOOKANDFEEL_SKIN)=="skin.estuary";
     dialog->SetUseDetails(!estuary);
     dialog->SetProperty("CB1.LldvStatus", StudioStrings().Get(43859)+"\n"+ActiveOutputSummary());
@@ -3433,13 +3435,25 @@ void ShowOutputFormats()
         item.SetProperty("disabled",true);
       dialog->Add(item);
     }
+    if (calibration)
+      dialog->Add(CFileItem(StudioStrings().Get(calibration->GetLabel())));
     dialog->SetSelected(focused);
     dialog->Open();
     for (const char* key : {"CB1.LldvStatus", "CB1.LldvDetails", "CB1.LldvDetailLabels",
                             "CB1.LldvDetailValues", "CB1.LldvDetailNote"})
       dialog->SetProperty(key,CVariant{});
     focused=dialog->GetSelectedItem();
-    if (!dialog->IsConfirmed() || focused<0 || static_cast<size_t>(focused)>=items.size())
+    if (!dialog->IsConfirmed() || focused < 0)
+      return;
+
+    const auto selected = static_cast<size_t>(focused);
+    if (calibration && selected == items.size())
+    {
+      if (!CDVPlaybackModes::OpenVideoCalibration())
+        continue;
+      return;
+    }
+    if (selected >= items.size())
       return;
 
     const auto& row=items[focused];
@@ -3485,6 +3499,18 @@ void ShowOutputFormats()
   }
 }
 } // namespace
+
+bool CDVPlaybackModes::OpenVideoCalibration()
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const auto calibration = settings->GetSetting(CSettings::SETTING_VIDEOSCREEN_GUICALIBRATION);
+  if (!calibration || !calibration->IsEnabled() ||
+      !g_passwordManager.CheckSettingLevelLock(calibration->GetLevel(), true))
+    return false;
+
+  calibration->OnSettingAction(calibration);
+  return true;
+}
 
 void CDVPlaybackModes::OnSettingAction(const std::shared_ptr<const CSetting>& setting)
 {

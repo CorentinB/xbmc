@@ -654,6 +654,14 @@ Json Dispatch(const Json& request)
       });
     return CB1::Studio::StartSystemJob(request);
   }
+  if (op == "openVideoCalibration")
+    return OnNativeOwner([] {
+      // A Kodi profile PIN prompt must not hold the Studio owner queue open.
+      static KODI::MESSAGING::ThreadMessageCallback calibration{
+          [](void*) { CDVPlaybackModes::OpenVideoCalibration(); }, nullptr};
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1, &calibration);
+      return Json{{"version", 1}, {"ok", true}};
+    });
   if(op=="settingsRead" || op=="settingsApply")
     return OnNativeOwner([request]{return CDVPlaybackModes::StudioSettingsRequest(request);});
   if(op=="videoAnalyzer")return ReadVideoAnalyzer(request["seq"].get<uint64_t>(),

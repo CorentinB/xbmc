@@ -475,7 +475,7 @@ function startStudio() {
   const routes=['SDR → SDR','SDR → HDR','HDR → SDR','HDR → HDR'],families=['SDR','Dolby Vision','HDR10','HDR10+','HLG'];
   const call=createApi((url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(30000)}));
   const ownerOps=new Set(['studioState','state','playback','bypass','capabilities','resolve','validate','assign','saveProfileRules',
-    'apply','receipt','cancel','update','delete','settingsRead','settingsApply','liveStart','liveUpdate','liveCompare','liveRestore','liveReceipt','liveSave','circuitChoices','circuitSwitch']);
+    'apply','receipt','cancel','update','delete','settingsRead','settingsApply','openVideoCalibration','liveStart','liveUpdate','liveCompare','liveRestore','liveReceipt','liveSave','circuitChoices','circuitSwitch']);
   let ownerTail=Promise.resolve(),signedIn=false,ownerRecovering=false,checkingSession=false;
   function api(op,args={}){
     if(!ownerOps.has(op))return call(op,args);
@@ -509,6 +509,12 @@ function startStudio() {
   const handle=fn=>async e=>{try{await fn(e);}catch(err){const busy=ownerBusy(err);notice(t(busy?ownerCommandRefused:err.message),!busy);}};
   const bind=(id,fn,event='click')=>$(id).addEventListener(event,handle(fn));
   bind('dismiss-notice',()=>notice(''));
+  bind('open-video-calibration',async event=>{
+    const button=event.currentTarget;
+    button.disabled=true;
+    try{await api('openVideoCalibration');}
+    finally{button.disabled=false;}
+  });
   function download(name,content,type){
     const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type}));
     a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
