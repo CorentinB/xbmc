@@ -148,6 +148,17 @@ VideoProcessingInfo CDataCacheCore::GetVideoProcessingInfo()
   return m_videoProcessingInfo;
 }
 
+bool CDataCacheCore::UpdateVideoProcessingProfileName(std::string& name)
+{
+  std::unique_lock lock(m_videoPlayerSection);
+  const auto& presented = m_videoProcessingInfo.output.toneCurve;
+  if (name == presented)
+    return false;
+
+  name = presented;
+  return true;
+}
+
 bool CDataCacheCore::SetVideoSourceSideData(
     uint64_t generation, std::shared_ptr<const VideoSourceSideData> source)
 {

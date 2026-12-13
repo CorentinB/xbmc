@@ -38,6 +38,7 @@ public:
   uint64_t GetVideoProcessingGeneration();
   bool SetVideoProcessingInfo(uint64_t generation, const VideoProcessingInfo& info);
   VideoProcessingInfo GetVideoProcessingInfo();
+  bool UpdateVideoProcessingProfileName(std::string& name);
   void SetVideoUpscaler(int method, uint64_t generation);
   int GetVideoUpscaler();
   bool SetVideoSourceSideData(uint64_t generation, std::shared_ptr<const VideoSourceSideData> source);

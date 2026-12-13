@@ -11,6 +11,8 @@
 #include "guilib/GUIDialog.h"
 #ifdef HAVE_DVBRIDGE
 #include "utils/DVRenderUsage.h"
+
+#include <string>
 #if defined(HAVE_GBM)
 #include <future>
 #endif
@@ -33,6 +35,7 @@ private:
   void RefreshInfo();
   void UpdatePanelHeight();
   DVBRIDGE::RenderUsage m_renderUsage;
+  std::string m_processingProfileName;
 #ifdef HAVE_GBM
   std::optional<double> SampleNvidiaRenderUsage();
   std::string m_nvidiaRenderPci;

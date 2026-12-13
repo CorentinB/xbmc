@@ -481,7 +481,8 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
         CServiceBroker::GetDataCacheCore().HasVideoHDR10PlusSource()));
     SetProperty("DV.Mode", data.output.renderingCircuit ? Text(data.output.renderingCircuit) :
         actualMode.empty() ? Text(40866) : actualMode);
-    SetProperty("DV.ToneCurve", data.output.toneCurve);
+    m_processingProfileName = data.output.toneCurve;
+    SetProperty("DV.ToneCurve", m_processingProfileName);
     const int upscaler = CServiceBroker::GetDataCacheCore().GetVideoUpscaler();
     SetProperty("DV.VideoUpscaler", upscaler < 0 ? "" : KODI::VIDEO::UPSCALER::Name(upscaler));
     SetProperty("DV.Engine", data.output.engine);
@@ -738,11 +739,18 @@ void CGUIDialogPlayerProcessInfo::RefreshInfo()
 void CGUIDialogPlayerProcessInfo::Process(unsigned int currentTime, CDirtyRegionList& dirtyregions)
 {
 #ifdef HAVE_DVBRIDGE
-  const bool refresh = DVBRIDGE::EnhancedInfoEnabled() && currentTime >= m_nextRefresh;
+  const bool enhanced = DVBRIDGE::EnhancedInfoEnabled();
+  const bool refresh = enhanced && currentTime >= m_nextRefresh;
   if (refresh)
   {
     m_nextRefresh = currentTime + 500;
     RefreshInfo();
+  }
+  else if (enhanced && CServiceBroker::GetDataCacheCore()
+                           .UpdateVideoProcessingProfileName(m_processingProfileName))
+  {
+    // A profile can change on a paused picture between the full info refreshes.
+    SetProperty("DV.ToneCurve", m_processingProfileName);
   }
 #endif
   CGUIDialog::Process(currentTime, dirtyregions);
