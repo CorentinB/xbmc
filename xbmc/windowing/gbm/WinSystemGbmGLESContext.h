@@ -144,7 +144,7 @@ public:
       const DVBRIDGE::OutputPreferences& preferences, bool allowModeSwitch = false) const;
   bool CanRetainDVSource() const;
   bool SupportsDVOutputTiming(const RESOLUTION_INFO& mode) const;
-  RESOLUTION ChooseHDR10FallbackResolution(RESOLUTION chosen) const;
+  RESOLUTION ChooseDVCompatibleResolution(RESOLUTION chosen) const;
   bool CompleteDVModeSwitch(const VideoPicture& picture);
   std::optional<RESOLUTION> PlayerLedResolution(double fps, bool atStartup, const VideoPicture* picture) const;
   int PlayerLedResolutionReason(RESOLUTION resolution, int preference) const;

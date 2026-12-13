@@ -1107,12 +1107,17 @@ RESOLUTION CRenderManager::ChoosePlaybackResolution(double fps,
 #endif
   const RESOLUTION chosen = CResolutionUtils::ChooseBestResolution(fps, width, height, stereo);
 #ifdef HAVE_DVBRIDGE
-  // When the startup fallback is active, the empty whitelist's desktop size floor
-  // can hide usable HDR10 modes on an 8K display. Keep the refresh Kodi selected.
+  // The default whitelist's desktop size floor can hide a compatible UHD
+  // mode. Keep Kodi's cadence for TV-led playback or its HDR10 fallback.
   if (window && (!picture || picture->doviSourceInfo.profile ||
-                 picture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION) &&
-      DVBRIDGE::FrameOutputSettings().hdr10TransportFallback)
-    return window->ChooseHDR10FallbackResolution(chosen);
+                 picture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION))
+  {
+    const auto preferences = DVBRIDGE::FrameOutputSettings();
+    if (preferences.hdr10TransportFallback ||
+        (DVBRIDGE::TransportForMode(preferences.output) == DVBRIDGE::OutputTransport::TVLed &&
+         window->GetDVOutputCapabilities(nullptr, true).nativeDV))
+      return window->ChooseDVCompatibleResolution(chosen);
+  }
 #endif
   return chosen;
 }

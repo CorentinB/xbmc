@@ -2259,7 +2259,7 @@ bool CWinSystemGbmGLContext::SupportsDVOutputTiming(const RESOLUTION_INFO& mode)
   });
 }
 
-RESOLUTION CWinSystemGbmGLContext::ChooseHDR10FallbackResolution(RESOLUTION chosen) const
+RESOLUTION CWinSystemGbmGLContext::ChooseDVCompatibleResolution(RESOLUTION chosen) const
 {
   const auto& display = CDisplaySettings::GetInstance();
   const auto original = display.GetResolutionInfoCopy(chosen);
@@ -2286,7 +2286,7 @@ RESOLUTION CWinSystemGbmGLContext::ChooseHDR10FallbackResolution(RESOLUTION chos
     }
   }
   if (best != chosen)
-    CLog::Log(LOGDEBUG, "CB1 HDR10 fallback: selected {} (original mode {})",
+    CLog::Log(LOGDEBUG, "CB1 compatible output timing: selected {} (original mode {})",
               display.GetResolutionInfoCopy(best).strMode, original.strMode);
   return best;
 }
@@ -2387,7 +2387,7 @@ std::optional<RESOLUTION> CWinSystemGbmGLContext::PlayerLedStartupHDR10Resolutio
   }
 
   const bool allowModeSwitch = resolution != RES_INVALID;
-  const auto target = allowModeSwitch ? ChooseHDR10FallbackResolution(resolution) : RES_INVALID;
+  const auto target = allowModeSwitch ? ChooseDVCompatibleResolution(resolution) : RES_INVALID;
   if (allowModeSwitch &&
       !SupportsDVOutputTiming(CDisplaySettings::GetInstance().GetResolutionInfoCopy(target)))
     return std::nullopt;
