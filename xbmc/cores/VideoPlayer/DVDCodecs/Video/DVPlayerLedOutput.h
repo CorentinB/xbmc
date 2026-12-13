@@ -44,16 +44,24 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
   unsigned groups = 0;
   if (family == l8)
   {
-    constexpr unsigned toneDetail = 1u << 5;
-    if (plan.l8_coverage.applied & toneDetail)
+    const unsigned applied = plan.l8_coverage.applied;
+    if (applied & (1u << 5))
       groups |= Trims::Detail;
+
     dvbridge_cm4_coefficients cm4{};
     if (dvbridge_creative_cm4_coefficients(&cm4, &plan))
     {
-      if (cm4.sop[0] != 1 || cm4.sop[1] != 0 || cm4.sop[2] != 1) groups |= Trims::SOP;
-      if (cm4.chroma_base != 1 || cm4.saturation_gain != 1) groups |= Trims::Colour;
-      if (cm4.mid_exponent != 1) groups |= Trims::Mid;
-      if (cm4.clip_strength != 0) groups |= Trims::Clip;
+      if (((applied & (1u << 0)) && cm4.sop[0] != 1) ||
+          ((applied & (1u << 1)) && cm4.sop[1] != 0) ||
+          ((applied & (1u << 2)) && cm4.sop[2] != 1))
+        groups |= Trims::SOP;
+      if (((applied & (1u << 3)) && cm4.chroma_base != 1) ||
+          ((applied & (1u << 4)) && cm4.saturation_gain != 1))
+        groups |= Trims::Colour;
+      if ((applied & (1u << 6)) && cm4.mid_exponent != 1)
+        groups |= Trims::Mid;
+      if ((applied & (1u << 7)) && cm4.clip_strength != 0)
+        groups |= Trims::Clip;
     }
   }
   else if (family == l2)
