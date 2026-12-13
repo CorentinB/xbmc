@@ -5487,7 +5487,10 @@ bool CVideoPlayer::OpenVideoStream(CDVDStreamInfo& hint, bool reset)
           const auto native = DVBRIDGE::HDR10SourceMode::Native;
           if (hlg || hdr10)
           {
-            if (DVBRIDGE::FrameOutputSettings(false, hlg).hdr10Source == native)
+            const auto preferences = DVBRIDGE::FrameOutputSettings(false, hlg);
+            // HDR10+ may first appear in frame metadata and require a different output.
+            if (preferences.hdr10Source == native &&
+                (hlg || preferences.HDR10Mode(true) == native))
               hdrSignal = hlg ? HDRSignal::HLG : HDRSignal::HDR10;
           }
           else if (unknown)
