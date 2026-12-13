@@ -1180,14 +1180,16 @@ inline uint64_t ClaimDVEnhancementSeek(uint64_t serial, uint64_t generation, boo
   return 0;
 }
 
-inline void UsePlayerLedStartupFallback()
+inline bool UsePlayerLedStartupFallback(uint64_t revision = 0)
 {
   std::lock_guard lock(OutputSettingsMutex());
-  if (activeOutputSelectors && activeOutputSelectors->playerLedStartup)
-  {
-    activeOutputSelectors->hdr10TransportFallback = true;
-    activeOutputSelectors->playerLedStartup = false;
-  }
+  if (!activeOutputSelectors || !activeOutputSelectors->playerLedStartup ||
+      (revision && (revision != frameOutputRevision || pendingCurveSwitch || studioEdit.Active())))
+    return false;
+
+  activeOutputSelectors->hdr10TransportFallback = true;
+  activeOutputSelectors->playerLedStartup = false;
+  return true;
 }
 
 inline std::optional<bool> AdaptiveDefault(bool authored,int selector,std::optional<bool> saved)

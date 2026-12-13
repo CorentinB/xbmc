@@ -328,6 +328,7 @@ public:
                   std::shared_ptr<Context> context = {}, bool sdr = false,
                   unsigned int framebuffer = 0, bool packed422 = false);
   bool PlayerLed() const { return m_playerLed; }
+  bool AuthoredPlayerLed() const { return m_playerLed && m_playerLedCircuit == CB1_DV_DV_LLDV; }
   bool SetHDR10Session(const dvbridge_hdr10_session& session, uint64_t stream = 0,
                       bool limited = false);
   bool SetSDROutputRange(bool limited);

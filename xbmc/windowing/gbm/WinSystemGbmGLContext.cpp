@@ -1218,6 +1218,19 @@ void CWinSystemGbmGLContext::RefreshPlayerLedRejection(const DVBRIDGE::LldvTrans
   // Retire this carrier before Auto prepares another format on the same mode.
   if (DVBRIDGE::SelectLldvTransport(status, m_dvSelection.lldvFormat).connectorId)
     m_dvSuperseded = true;
+  else if ((transport.forced || transport.experimentalPacked12) &&
+           m_dvState.CapturedBackend() == CDVBridgeState::Backend::NVIDIA &&
+           m_dvActivating && !m_dvStopPending && m_dvActivationStream &&
+           m_previousSourceStream != m_dvActivationStream && m_dvActivationPolicy &&
+           m_dvBridge && m_dvBridge->AuthoredPlayerLed())
+  {
+    // At startup a rejected experimental carrier has no previous picture to
+    // restore. Retire it through the normal rollback before preparing HDR10.
+    const auto caps = GetDVOutputCapabilities(nullptr);
+    if (caps.hdr10 && !caps.HDR10DepthLimited() &&
+        DVBRIDGE::UsePlayerLedStartupFallback(m_dvActivationPolicy))
+      m_dvSuperseded = true;
+  }
   std::lock_guard lock(m_dvCapabilityMutex);
   m_dvLldvStatus = std::move(status);
 }
