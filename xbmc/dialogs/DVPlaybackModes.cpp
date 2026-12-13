@@ -1358,7 +1358,7 @@ void RefreshPlaybackOptions(const std::shared_ptr<CSettingInt>& setting,
 }
 
 // Caller owns the current file's selectors. A deferred guided profile publishes its own revision.
-bool ApplyLivePlaybackChoice(StreamHdrType nativeSource, uint64_t generation,
+bool ApplyLivePlaybackChoice(StreamHdrType nativeSource, uint64_t generation, uint64_t serial,
                              const CB1::ToneCurves::PlaybackChoice& choice,
                              std::optional<CurveCircuit> circuit, int output, bool adaptive,
                              const std::optional<CurveReference>& curve,
@@ -1435,7 +1435,21 @@ bool ApplyLivePlaybackChoice(StreamHdrType nativeSource, uint64_t generation,
   else if (hdr10Source) active.hdr10Source=static_cast<DVBRIDGE::HDR10SourceMode>(output);
   else
   {
-    active.output = static_cast<DVBRIDGE::OutputMode>(output);
+    const auto next = static_cast<DVBRIDGE::OutputMode>(output);
+    if (active.output == DVBRIDGE::OutputMode::Disabled && next != active.output)
+    {
+      const auto stream = DVBRIDGE::StreamTelemetry::Read();
+      if (generation && stream.informationGeneration == generation && stream.profile == 7 && stream.el)
+      {
+        if (!DVBRIDGE::pendingCurveSwitch)
+          DVBRIDGE::BeginCurveSwitch(generation);
+        DVBRIDGE::pendingCurveSwitch->enhancementSerial = serial;
+        DVBRIDGE::pendingCurveSwitch->enhancementDeadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(8);
+        reprime = true;
+      }
+    }
+    active.output = next;
     active.method = choice.method;
     active.hdr10TransportFallback = false;
     active.playerLedStartup = false;
@@ -1460,6 +1474,8 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
 {
   if (!settingsMenu && !MenuEnabled()) return false;
   const uint64_t upscalerToken = settingsMenu ? 0 : KODI::VIDEO::UPSCALER::PlaybackToken();
+  const auto playback = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  const uint64_t playbackSerial = playback ? playback->PlaybackOpenSerial() : 0;
   auto* dialog=CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(WINDOW_DIALOG_SELECT);
   if (!dialog) return false;
   const auto settings=CServiceBroker::GetSettingsComponent()->GetSettings();
@@ -1906,18 +1922,19 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
         }
         else
         {
-          if (!CB1::ToneCurves::CurveMenuCurrent(generation, cache.GetVideoProcessingGeneration()))
+          if (!CB1::ToneCurves::CurveMenuCurrent(generation, cache.GetVideoProcessingGeneration()) ||
+              (DVBRIDGE::pendingCurveSwitch && DVBRIDGE::pendingCurveSwitch->enhancementSerial))
             return false;
-          if (!ApplyLivePlaybackChoice(nativeSource, generation, choice, circuit, output, adaptive,
+          if (!ApplyLivePlaybackChoice(nativeSource, generation, playbackSerial, choice, circuit, output, adaptive,
                                        curve, lldvFormat, selectedTarget, reprime))
             return true;
         }
       }
       if (settingsMenu) settings->Save();
-      if (reprime)
-        ReprimePlaybackChoice();
       if (!settingsMenu)
         DVBRIDGE::FrameOutputSettings(hdr10PlusSource, hlgSource);
+      if (reprime && hlgSource)
+        ReprimePlaybackChoice();
       return true;
     };
 
@@ -2532,7 +2549,7 @@ nlohmann::json CDVPlaybackModes::StudioCircuitRequest(const nlohmann::json& requ
     if (adaptive && std::ranges::none_of(visible,[&](int i) { return choices[i].adaptive && !blocked(i); }))
       return error("circuit-unavailable");
     const int output = adaptive ? (*circuit == CurveCircuit::DvToDvReference ? 5 : 2) : requested->output;
-    ApplyLivePlaybackChoice(source, generation, *requested, circuit, output, adaptive, {}, lldv, {}, next.reprime);
+    ApplyLivePlaybackChoice(source, generation, serial, *requested, circuit, output, adaptive, {}, lldv, {}, next.reprime);
     if (adaptive)
     {
       if (const auto* actual = FindPlaybackChoice(family,output)) next.choice = *actual;
@@ -2544,7 +2561,7 @@ nlohmann::json CDVPlaybackModes::StudioCircuitRequest(const nlohmann::json& requ
   next.revision = FrameOutputSettings().revision;
   next.state = "pending";
   next.deadline = CircuitClock::now() + std::chrono::seconds(8);
-  if (next.reprime) ReprimePlaybackChoice();
+  if (next.reprime && source == StreamHdrType::HDR_TYPE_HLG) ReprimePlaybackChoice();
   studioCircuit = std::move(next);
   return StudioCircuitRequest({{"version",1},{"op","circuitChoices"}});
 }

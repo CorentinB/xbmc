@@ -20,6 +20,8 @@
 #endif
 #ifdef HAVE_DVBRIDGE
 #include "DVDCodecs/Video/DVOutputSettings.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
 #include "VideoRenderers/UpscalerSettings.h"
 #endif
 #ifdef HAVE_DVBRIDGE
@@ -3649,6 +3651,31 @@ void CVideoPlayer::OnExit()
 void CVideoPlayer::HandleMessages()
 {
   std::shared_ptr<CDVDMsg> pMsg = nullptr;
+#ifdef HAVE_DVBRIDGE
+  std::shared_ptr<CDVDMsgPlayerSeek> enhancementSeek;
+  uint64_t seekRevision{}, seekGeneration{}, seekSerial{};
+  const auto seekOwner = m_activeOpen;
+  if (DVBRIDGE::curveSwitchReceipt.load(std::memory_order_relaxed) && !m_bStop &&
+      seekOwner == m_requestedOpen.load())
+  {
+    const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+    seekSerial = player ? player->PlaybackOpenSerial() : 0;
+    seekGeneration = CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration();
+    const bool seekable = m_pDemuxer && m_State.canseek && !IsInMenu() &&
+        (m_playSpeed == DVD_PLAYSPEED_NORMAL || m_playSpeed == DVD_PLAYSPEED_PAUSE);
+    seekRevision = DVBRIDGE::ClaimDVEnhancementSeek(seekSerial, seekGeneration, seekable,
+                                                    std::chrono::steady_clock::now());
+    if (seekRevision && !m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK) &&
+        !m_messenger.GetPacketCount(CDVDMsg::PLAYER_SEEK_CHAPTER))
+    {
+      CDVDMsgPlayerSeek::CMode mode;
+      mode.time = static_cast<double>(GetTime());
+      mode.backward = true;
+      enhancementSeek = std::make_shared<CDVDMsgPlayerSeek>(mode);
+      m_messenger.Put(enhancementSeek);
+    }
+  }
+#endif
 
   while (m_messenger.Get(pMsg, 0ms) == MSGQ_OK)
   {
@@ -3719,8 +3746,23 @@ void CVideoPlayer::HandleMessages()
     {
       CDVDMsgPlayerSeek& msg(*std::static_pointer_cast<CDVDMsgPlayerSeek>(pMsg));
 
+#ifdef HAVE_DVBRIDGE
+      if (pMsg == enhancementSeek)
+      {
+        const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+        if (m_bStop || m_activeOpen != seekOwner || m_requestedOpen.load() != seekOwner ||
+            !player || player->PlaybackOpenSerial() != seekSerial ||
+            CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration() != seekGeneration ||
+            DVBRIDGE::DVEnhancementReprimeRevision(seekGeneration) != seekRevision)
+          continue;
+      }
+#endif
       if (!m_State.canseek)
       {
+#ifdef HAVE_DVBRIDGE
+        DVBRIDGE::RefuseDVEnhancementReprime(
+            CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration());
+#endif
         m_processInfo->SetStateSeeking(false);
         continue;
       }
@@ -3822,6 +3864,10 @@ void CVideoPlayer::HandleMessages()
       else if (m_pDemuxer)
       {
         CLog::Log(LOGDEBUG, "VideoPlayer: seek failed or hit end of stream");
+#ifdef HAVE_DVBRIDGE
+        DVBRIDGE::RefuseDVEnhancementReprime(
+            CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration());
+#endif
         // dts after successful seek
         if (start == DVD_NOPTS_VALUE)
           start = DVD_MSEC_TO_TIME(time) - m_State.time_offset;

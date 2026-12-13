@@ -389,6 +389,9 @@ struct PendingCurveSwitch
   uint64_t curveId{}, profileRevision{};
   bool saveLldvFormat{};
   bool allowInheritedCurveRefusal{};
+  uint64_t enhancementSerial{};
+  bool enhancementRequested{};
+  std::chrono::steady_clock::time_point enhancementDeadline{};
   uint32_t lldvConnector{};
   uint64_t lldvEdid{};
   unsigned lldvTransport{};
@@ -408,6 +411,15 @@ inline void CancelLldvDefaultSave()
   confirmedLldvDefault.reset();
   if (pendingCurveSwitch)
     pendingCurveSwitch->saveLldvFormat = false;
+}
+
+inline uint64_t DVEnhancementReprimeRevision(uint64_t generation)
+{
+  if (!curveSwitchReceipt.load(std::memory_order_relaxed))
+    return 0;
+  std::lock_guard lock(OutputSettingsMutex());
+  return pendingCurveSwitch && pendingCurveSwitch->enhancementSerial &&
+      pendingCurveSwitch->generation == generation ? pendingCurveSwitch->revision : 0;
 }
 
 inline bool AwaitingCurveSwitch(uint64_t revision)
@@ -479,6 +491,8 @@ inline void BeginCurveSwitch(uint64_t generation, uint64_t curveId = 0,
   pendingCurveSwitch->generatedProbation = false;
 #endif
   pendingCurveSwitch->generation = generation;
+  pendingCurveSwitch->enhancementSerial = 0;
+  pendingCurveSwitch->enhancementRequested = false;
   pendingCurveSwitch->lldvConnector = lldvConnector;
   pendingCurveSwitch->lldvEdid = lldvEdid;
   pendingCurveSwitch->lldvTransport = lldvTransport;
@@ -1127,6 +1141,43 @@ inline bool RefreshPausedStudioFrame()
   if (wake)
     FrameOutputSettings();
   return wake;
+}
+
+inline bool RefuseDVEnhancementReprime(uint64_t generation)
+{
+  const auto revision = DVEnhancementReprimeRevision(generation);
+  if (!revision || !FinishCurveSwitch(generation, revision, false))
+    return false;
+  FrameOutputSettings();
+  return true;
+}
+
+// Only the demuxer that owns this stream may issue the position-preserving seek.
+// Keep checking the deadline after the flush until the renderer accepts a frame.
+inline uint64_t ClaimDVEnhancementSeek(uint64_t serial, uint64_t generation, bool canSeek,
+                                      std::chrono::steady_clock::time_point now)
+{
+  {
+    std::lock_guard lock(OutputSettingsMutex());
+    if (!pendingCurveSwitch || !pendingCurveSwitch->enhancementSerial || !pendingCurveSwitch->revision)
+      return 0;
+    auto& pending = *pendingCurveSwitch;
+    if (pending.enhancementSerial == serial && now < pending.enhancementDeadline &&
+        generation >= pending.generation && generation <= pending.generation + 1)
+    {
+      if (pending.enhancementRequested || generation != pending.generation)
+        return 0;
+      if (canSeek)
+      {
+        pending.enhancementRequested = true;
+        return pending.revision;
+      }
+    }
+    activeOutputSelectors = pending.previous;
+    CancelCurveSwitch();
+  }
+  FrameOutputSettings();
+  return 0;
 }
 
 inline void UsePlayerLedStartupFallback()

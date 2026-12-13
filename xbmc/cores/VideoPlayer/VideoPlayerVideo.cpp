@@ -8,6 +8,7 @@
 
 #include "VideoPlayerVideo.h"
 #ifdef HAVE_DVBRIDGE
+#include "DVDCodecs/Video/DVOutputSettings.h"
 #include "DVDCodecs/Video/DVStreamTelemetry.h"
 #include "DVDCodecs/Video/DVPlaybackInfo.h"
 #include "DVDCodecs/Video/DVPlaybackNotification.h"
@@ -595,6 +596,28 @@ void CVideoPlayerVideo::Process()
     else if (pMsg->IsType(CDVDMsg::GENERAL_FLUSH)) // private message sent by (CVideoPlayerVideo::Flush())
     {
       const auto generation=CServiceBroker::GetDataCacheCore().ResetVideoProcessingInfo();
+#ifdef HAVE_DVBRIDGE
+      if (const auto revision = DVBRIDGE::DVEnhancementReprimeRevision(generation - 1))
+      {
+        const bool ready = CDVDVideoCodecFFmpeg::ReprimeDVEnhancement(m_pVideoCodec, [generation, revision] {
+          if (CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration() != generation)
+            return false;
+          if (!DVBRIDGE::FinishCurveSwitch(generation, revision, false))
+          {
+            // The seek may have timed out and already restored Kodi Default.
+            std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
+            return !DVBRIDGE::pendingCurveSwitch && DVBRIDGE::activeOutputSelectors &&
+                   DVBRIDGE::activeOutputSelectors->output == DVBRIDGE::OutputMode::Disabled;
+          }
+          DVBRIDGE::FrameOutputSettings();
+          CLog::Log(LOGWARNING, "DVBridge enhancement device refused: revision={}", revision);
+          return true;
+        });
+        CLog::Log(LOGINFO, "DVBridge enhancement re-prime: revision={} ready={}", revision, ready);
+        if (!ready && DVBRIDGE::FinishCurveSwitch(generation, revision, false))
+          DVBRIDGE::FrameOutputSettings();
+      }
+#endif
       if (m_pVideoCodec) m_pVideoCodec->SetVideoProcessingGeneration(generation);
       bool sync = std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value;
       if(m_pVideoCodec)
