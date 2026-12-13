@@ -328,9 +328,11 @@ bool CSettings::Load(const TiXmlElement* root, bool& updated)
                                std::string_view(value) == "3";
     const bool retiredHDR10 = std::string_view(id) == "dvbridge.hdr10source" &&
                               std::string_view(value) == "7";
+    const bool retiredSDRRendering = std::string_view(id) == "dvbridge.sdrsource" &&
+                                     std::string_view(value) == "6";
     const bool retiredSDRExpansion = std::string_view(id) == "dvbridge.sdrsource" &&
                                      std::string_view(value) == "1";
-    const auto legacy = legacyHDR10Plus || retiredHDR10 ? std::optional<int>{0} :
+    const auto legacy = legacyHDR10Plus || retiredHDR10 || retiredSDRRendering ? std::optional<int>{0} :
         retiredSDRExpansion ? std::optional<int>{7} :
             std::string_view(id) == "dvbridge.outputmode" &&
             // The SDR preset first shipped alongside the reuse of value 6.

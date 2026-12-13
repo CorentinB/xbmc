@@ -383,10 +383,12 @@ bool IsOrdinarySDR(const VideoPicture* picture)
 
 int CWinSystemGbmEGLContext::VideoOutputBitDepth(const VideoPicture* picture) const
 {
-  if (!m_nativeSDRDeepSurfaceBlocked && IsOrdinarySDR(picture) &&
-      (SDRHDMIOutputDepth() == 10 ||
-       (SDRBT2020DeepColorSupported() && WantsNativeSDRBT2020(picture) && NativeSDRBT2020Colorspace())))
-    return std::max<int>(10, picture->colorBits);
+  if (IsOrdinarySDR(picture))
+  {
+    // Decoding precision does not select the SDR HDMI surface.
+    const bool wide = WantsNativeSDRBT2020(picture) && NativeSDRBT2020Colorspace();
+    return m_nativeSDRDeepSurfaceBlocked ? 8 : SDRScanoutDepth(wide);
+  }
   return picture ? picture->colorBits : 8;
 }
 
@@ -417,14 +419,12 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
       m_priorOutputModifier = m_priorOutputPlane->GetModifier();
     }
   }
-  const bool nativePromotion = !m_dvOutputSurface && IsOrdinarySDR(videoPicture) &&
-      videoPicture->colorBits < 10 && !m_nativeSDRDeepSurfaceBlocked &&
-      (SDRHDMIOutputDepth() == 10 ||
-       (SDRBT2020DeepColorSupported() && WantsNativeSDRBT2020(videoPicture) &&
-        NativeSDRBT2020Colorspace()));
-  const auto reject = [this,videoPicture,nativePromotion]() {
+  const int requestedDepth = VideoOutputBitDepth(videoPicture);
+  const bool nativeDeepSDR = !m_dvOutputSurface && IsOrdinarySDR(videoPicture) &&
+      !m_nativeSDRDeepSurfaceBlocked && requestedDepth == 10;
+  const auto reject = [this,videoPicture,nativeDeepSDR]() {
     if (m_dvOutputSurface) RejectDVOutputSurface();
-    else if (nativePromotion && !m_nativeSDRDeepSurfaceBlocked)
+    else if (nativeDeepSDR && !m_nativeSDRDeepSurfaceBlocked)
     {
       m_nativeSDRDeepSurfaceBlocked = true;
       RejectSDRHDMIFormat(SDRHDMIOutputFormat(WantsNativeSDRBT2020(videoPicture)));
@@ -445,7 +445,7 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
   // across the rebuild, no shader-rebuild. The next flip forces a modeset
   // when needed (amdgpu), on other drivers it is a fast flip."
   int bitDepth = !m_dvOutputSurface && m_floatOutputBlocked ?
-      8 : VideoOutputBitDepth(videoPicture);
+      8 : requestedDepth;
 
   // Pick an EGL config matching the target bit depth, then rebuild
   // the surface only if that pick changed the native visual ID.
@@ -454,11 +454,11 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
 
   bool separateScanout = false;
   bool chosen = ChooseEGLConfig(m_renderableType, bitDepth);
-  if (!chosen && nativePromotion)
+  if (!chosen && nativeDeepSDR)
   {
     m_nativeSDRDeepSurfaceBlocked = true;
     RejectSDRHDMIFormat(SDRHDMIOutputFormat(WantsNativeSDRBT2020(videoPicture)));
-    bitDepth = videoPicture->colorBits;
+    bitDepth = 8;
     chosen = ChooseEGLConfig(m_renderableType, bitDepth);
   }
   if (!chosen)

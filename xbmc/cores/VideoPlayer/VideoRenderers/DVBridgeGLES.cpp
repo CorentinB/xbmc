@@ -5272,7 +5272,7 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
 #endif
         )
       output.renderingCircuit = m_effectiveMode == DVBRIDGE_MODE_SDR ?
-          (*m_pendingCurveInputHdr ? 41130 : 42602) : (*m_pendingCurveInputHdr ? 42603 : 42629);
+          (*m_pendingCurveInputHdr ? 41130 : 42656) : (*m_pendingCurveInputHdr ? 42603 : 42629);
     if (m_pendingHDR10NativeProfile)
     {
       output.renderingCircuit = 41310;

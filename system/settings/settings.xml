@@ -464,7 +464,7 @@
         </setting>
         <setting id="dvbridge.sdrsource" type="integer" label="41510" help="43512">
           <requirement>HAVE_DVBRIDGE</requirement><level>0</level><default>0</default>
-          <constraints><options><option label="42656">0</option><option label="40867">2</option><option label="42602">6</option><option label="42629">7</option><option label="43845">8</option></options></constraints>
+          <constraints><options><option label="42656">0</option><option label="40867">2</option><option label="42629">7</option><option label="43845">8</option></options></constraints>
           <control type="list" format="string"><usedetails>true</usedetails></control>
         </setting>
         <setting id="dvbridge.curvehdrpeak" type="number" label="42604">

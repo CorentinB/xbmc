@@ -79,7 +79,6 @@ constexpr bool IsGeneratedDVCurveCircuit(CurveCircuit circuit)
 inline constexpr std::array PLAYBACK_CHOICES{
     PlaybackChoice{CurveSource::Sdr, 0, 0, 42656, CurveCircuit::SdrDefault},
     PlaybackChoice{CurveSource::Sdr, 2, 0, 40867, CurveCircuit::SdrExpansionDv, false, true},
-    PlaybackChoice{CurveSource::Sdr, CUSTOM_SDR, 0, 42602, CurveCircuit::SdrRendering},
     PlaybackChoice{CurveSource::Sdr, CUSTOM_HDR10, 0, 42629, CurveCircuit::SdrToHdr10},
     PlaybackChoice{CurveSource::Hdr10, 1, 0, 40867, GeneratedLabCurve(CurveCircuit::Hdr10ToDv), false, true},
     PlaybackChoice{CurveSource::Hdr10, 2, 0, 42868, {}, true, true},
@@ -109,6 +108,8 @@ inline constexpr std::array PLAYBACK_CHOICES{
 
 constexpr const PlaybackChoice* FindPlaybackChoice(CurveSource source, int output, int method = 0)
 {
+  if (source == CurveSource::Sdr && output == CUSTOM_SDR)
+    output = 0; // legacy SDR to SDR selector
   if (source == CurveSource::Hdr10 && output == CUSTOM_SDR)
     output = 4; // legacy HDR10 to SDR selector
   if (source != CurveSource::Dv || output != 1)

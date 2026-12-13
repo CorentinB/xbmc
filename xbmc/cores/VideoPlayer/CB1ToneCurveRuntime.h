@@ -538,9 +538,11 @@ public:
 
   CB1::Processing::Config Configuration(bool sourceHdr, bool targetHdr,
                                       const DVBRIDGE::OutputPreferences& preferences, std::string_view file,
-                                      std::string* name = nullptr)
+                                      std::string* name = nullptr, bool sourceBT2020 = false)
   {
     auto config = BaseCurveConfig(sourceHdr, targetHdr, preferences);
+    if (!sourceHdr && !targetHdr)
+      config.gamut = preferences.SDRGamut(sourceBT2020);
     const auto route = RenderRoute(sourceHdr, targetHdr);
     if (preferences.studioDraft.profile)
     {
@@ -586,7 +588,9 @@ public:
       config = std::move(candidate);
       m_previewCandidate = config;
     }
-    else if (const auto* curve = m_snapshot.Find(preferences.curveChoices[static_cast<size_t>(route)]))
+    else if (const auto* curve = m_snapshot.Find(preferences.curveChoices[
+                 route == Route::SdrToSdr ? static_cast<size_t>(CurveCircuit::SdrDefault) :
+                                          static_cast<size_t>(route)]))
     {
       if (ApplyCurvePoints(config, *curve, true, std::nullopt, preferences.fixedTonePeak.nits) && dvbridge_curve_active(&config) && name)
         *name = curve->name;
@@ -618,8 +622,8 @@ private:
 
 inline CB1::Processing::Config CurveConfig(bool sourceHdr, bool targetHdr,
                                         const DVBRIDGE::OutputPreferences& preferences, std::string_view file,
-                                        std::string* name = nullptr)
+                                        std::string* name = nullptr, bool sourceBT2020 = false)
 {
-  return RunningCurves::Get().Configuration(sourceHdr,targetHdr,preferences,file,name);
+  return RunningCurves::Get().Configuration(sourceHdr,targetHdr,preferences,file,name,sourceBT2020);
 }
 }

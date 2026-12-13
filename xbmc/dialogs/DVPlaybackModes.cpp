@@ -181,8 +181,6 @@ CB1::Processing::ProfileTarget ReadLldvProfileTarget(const DVBRIDGE::OutputPrefe
 double CurveTarget(CurveCircuit circuit, const DVBRIDGE::OutputPreferences& preferences)
 {
   using namespace CB1::ToneCurves;
-  if (circuit == CurveCircuit::SdrDefault)
-    return 100;
   if (circuit == CurveCircuit::SdrExpansionHdr10)
     return 1000;
   if (circuit == CurveCircuit::SdrExpansionDv)
@@ -215,6 +213,8 @@ bool CircuitPresented(CurveCircuit circuit, const VideoProcessingInfo& video)
       video.outputType == VideoOutputType::DolbyVision && !video.output.lldv &&
       video.output.renderingCircuit == AdaptiveLabel(circuit))
     return true;
+  if (circuit == CurveCircuit::SdrDefault && video.output.renderingCircuit == 42656)
+    return video.outputType == VideoOutputType::SDR;
   if (circuit == CurveCircuit::Hdr10Native && video.output.renderingCircuit == 41310)
     return video.outputType == VideoOutputType::HDR10;
   if (CB1::ToneCurves::IsNativeCurveCircuit(circuit))
@@ -245,8 +245,6 @@ bool CircuitPresented(CurveCircuit circuit, const VideoProcessingInfo& video)
     case CurveCircuit::SdrExpansionDv:
       return video.output.sdrExpanded && video.outputType ==
           (circuit == CurveCircuit::SdrExpansionDv ? VideoOutputType::DolbyVision : VideoOutputType::HDR10);
-    case CurveCircuit::SdrRendering:
-      return video.output.renderingCircuit == 42602 && video.outputType == VideoOutputType::SDR;
     case CurveCircuit::Hdr10ToSdr:
     case CurveCircuit::DvToSdr:
       return (video.output.flags & CDVPlaybackInfo::SDR) &&
@@ -350,7 +348,7 @@ CB1::Processing::ProfileTarget ReadCurveTarget(CurveCircuit circuit,
   const bool sdr = route == Route::HdrToSdr || route == Route::SdrToSdr;
   const bool expert = circuit == CurveCircuit::DvToHdr10Calibrated;
   const float black = expert ? preferences.expertBlack :
-      (sdr && circuit != CurveCircuit::SdrDefault && preferences.sdrPreset == 2 ? preferences.sdrBlack : 0);
+      (sdr && preferences.sdrPreset == 2 ? preferences.sdrBlack : 0);
   auto gamut = expert ? static_cast<dvbridge_gamut>(preferences.expertGamut) :
       sdr ? preferences.SDRGamut() : DVBRIDGE_GAMUT_BT2020;
   if (sdr && current)
@@ -978,6 +976,8 @@ bool CurveCircuitAvailable(CurveCircuit circuit)
     return false;
 #endif
   }
+  if (circuit == CurveCircuit::SdrDefault && CurveOutputAvailable(false))
+    return true;
   if (IsNativeCurveCircuit(circuit))
   {
 #if defined(HAVE_GBM) && defined(HAS_GLES)
@@ -1009,7 +1009,7 @@ bool CurveCircuitAvailable(CurveCircuit circuit)
 
 bool ManagedOnly(CurveCircuit circuit)
 {
-  return circuit == CurveCircuit::SdrRendering || circuit == CurveCircuit::SdrToHdr10;
+  return circuit == CurveCircuit::SdrToHdr10;
 }
 
 bool PlayingSDR()

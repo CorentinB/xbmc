@@ -3669,7 +3669,11 @@ DVBRIDGE::OutputSelection CWinSystemGbmGLESContext::SelectedDVOutput(const Video
     const auto file = RunningCurves::Get().PreviewFile();
     const int preview = RunningCurves::Get().PreviewMode(!sdr, file);
     const auto sourceMode = preferences.hdr10Source;
-    const int selected = preview ? preview : sdr ? int(preferences.sdrSource) : static_cast<int>(sourceMode);
+    const bool sdrProfile = !preview && sdr &&
+        preferences.sdrSource == DVBRIDGE::SDRSourceMode::Native &&
+        HasCurveChoice(CurveCircuit::SdrDefault, preferences);
+    const int selected = preview ? preview : sdrProfile ? CUSTOM_SDR :
+        sdr ? int(preferences.sdrSource) : static_cast<int>(sourceMode);
     const bool existingSDR = !preview && !sdr && sourceMode == DVBRIDGE::HDR10SourceMode::SDR;
     const bool excluded = caps.stereoSource || (picture->iFlags & DVP_FLAG_INTERLACED);
     const bool hdrOutput = ToneCurveAvailable(true);
@@ -3687,11 +3691,13 @@ DVBRIDGE::OutputSelection CWinSystemGbmGLESContext::SelectedDVOutput(const Video
     {
       const bool hdr = principal || chosen.output == Output::HDR10;
       auto config = principal ? std::move(*principal) :
-          CurveConfig(chosen.sourceHdr, hdr, preferences, file, &curveName);
+          CurveConfig(chosen.sourceHdr, hdr, preferences, file, &curveName,
+                      picture->color_primaries == AVCOL_PRI_BT2020);
       // Conversion presets use the established HDR-to-SDR owner. That path
       // already handles the native source metadata and updates the SDR target
       // together with the picture and its processing profile.
-      if (!existingSDR || (dvbridge_curve_active(&config) && !config.conversion_preset))
+      if ((!sdrProfile || dvbridge_curve_active(&config)) &&
+          (!existingSDR || (dvbridge_curve_active(&config) && !config.conversion_preset)))
       {
         if (curveImportRejected)
           return {DVBRIDGE::OutputRoute::Vanilla, {}, DVBRIDGE::OutputReason::SourceIneligible};
@@ -5161,7 +5167,8 @@ bool CWinSystemGbmGLESContext::PrepareRendererFrame(const VideoPicture& picture,
   }
   // Keep exact buffered picture identities for immediate Quick Switch, but do
   // not run converted-output selection on every already-admitted native frame.
-  if (!ToneCurvePreviewActive() && DVBRIDGE::IsSDRExpansionSource(picture) && DVBRIDGE::NativeSDRPlayback() &&
+  if (!ToneCurvePreviewActive() && DVBRIDGE::IsSDRExpansionSource(picture) &&
+      DVBRIDGE::NativeSDRPlayback(static_cast<size_t>(CB1::ToneCurves::CurveCircuit::SdrDefault)) &&
       m_dvSelection.route == DVBRIDGE::OutputRoute::Vanilla &&
       !HasPendingDVBridgeRestore() && !HasPendingDVOutputSurface() &&
       !m_dvOrdinaryFrame && !m_dvEndPending && !m_dvRecoveryPending &&

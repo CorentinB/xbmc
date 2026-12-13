@@ -35,7 +35,7 @@ enum class HDR10SourceMode : int
 
 enum class HLGSourceMode : int { Native = 0, ReferenceDV = 1, SDR = 2,
   CurveSDR = 6, CurveHDR10 = 7, PlayerLed = HLG_LLDV };
-enum class SDRSourceMode : int { Native = 0, HDR10 = 1, DolbyVision = 2, CurveSDR = 6, CurveHDR10 = 7, PlayerLed = SDR_LLDV };
+enum class SDRSourceMode : int { Native = 0, HDR10 = 1, DolbyVision = 2, CurveHDR10 = 7, PlayerLed = SDR_LLDV };
 
 // Decoder ingress sees the last complete frame-boundary preference snapshot.
 // Legacy behavior until Kodi loads its profile settings. The persisted fresh
@@ -874,10 +874,13 @@ inline bool FinishCurveSwitch(uint64_t generation, uint64_t revision, bool prese
 
 // The current file owns its selector. Reading it does not load calibration
 // settings or publish a new processing revision for every ordinary SDR frame.
-inline bool NativeSDRPlayback()
+inline bool NativeSDRPlayback(std::optional<size_t> profileSlot = std::nullopt)
 {
   std::lock_guard lock(OutputSettingsMutex());
-  return activeOutputSelectors && activeOutputSelectors->sdrSource == SDRSourceMode::Native;
+  return activeOutputSelectors && activeOutputSelectors->sdrSource == SDRSourceMode::Native &&
+      (!profileSlot || (!pendingCurveSwitch && !studioEdit.Active() &&
+       !studioFrameRevision.load(std::memory_order_relaxed) &&
+       (!ProcessingTweaksEnabled() || !activeOutputSelectors->curveChoices[*profileSlot])));
 }
 
 
@@ -913,13 +916,9 @@ inline OutputSelectors ReadDefaultOutputSelectors()
   result.lldvFormat=confirmedLldvDefault.value_or(settings->GetInt("dvbridge.lldvformatvalue"));
   const int method=settings->GetInt("dvbridge.hdr10method");
   result.method=method>=0 && method<=2 ? method : 0;
-  const auto custom = [](int value) {
-    const auto mode = static_cast<HDR10SourceMode>(value);
-    return mode == HDR10SourceMode::CurveSDR || mode == HDR10SourceMode::CurveHDR10;
-  };
   const int sdr=settings->GetInt("dvbridge.sdrsource");
   result.sdrSource=static_cast<SDRSourceMode>(sdr==1 ? static_cast<int>(SDRSourceMode::CurveHDR10) :
-      custom(sdr) || sdr==2 || sdr==SDR_LLDV ? sdr : 0);
+      sdr==static_cast<int>(SDRSourceMode::CurveHDR10) || sdr==2 || sdr==SDR_LLDV ? sdr : 0);
   const int hdr10=CB1::NormalizeLegacySelector("dvbridge.hdr10source",
       settings->GetInt("dvbridge.hdr10source"),legacyEnabled);
   result.hdr10Source=hdr10 == static_cast<int>(HDR10SourceMode::CurveSDR) ?

@@ -39,7 +39,7 @@ namespace CB1::ToneCurves
 enum class Route { SdrToSdr = 0, SdrToHdr10 = 1, HdrToSdr = 2, HdrToHdr10 = 3 };
 enum class CurveCircuit
 {
-  SdrRendering,
+  SdrRendering, // Reserved index for profiles saved before SDR Native was consolidated.
   SdrToHdr10,
   Hdr10ToSdr,
   Hdr10Rendering, // Reserved index for profiles saved before HDR10 Native replaced this choice.
@@ -107,7 +107,8 @@ inline constexpr std::array CIRCUITS{
 
 inline constexpr bool RetiredPlaybackCircuit(CurveCircuit circuit)
 {
-  return circuit == CurveCircuit::Hdr10Rendering || circuit == CurveCircuit::SdrExpansionHdr10;
+  return circuit == CurveCircuit::SdrRendering || circuit == CurveCircuit::Hdr10Rendering ||
+         circuit == CurveCircuit::SdrExpansionHdr10;
 }
 
 inline const CircuitSignature* Describe(CurveCircuit circuit)
@@ -122,7 +123,7 @@ inline std::optional<CurveCircuit> ManagedCircuit(Route route)
   switch (route)
   {
     case Route::SdrToSdr:
-      return CurveCircuit::SdrRendering;
+      return CurveCircuit::SdrDefault;
     case Route::SdrToHdr10:
       return CurveCircuit::SdrToHdr10;
     case Route::HdrToSdr:
@@ -1353,7 +1354,8 @@ inline bool Decode(const Json& doc, Snapshot& state)
       return false;
     const auto value = id.get<uint64_t>();
     // A configured replacement (including explicit no profile) takes precedence.
-    const std::string_view replacement = key == "hdr10-rendering" ? "hdr10-native" :
+    const std::string_view replacement = key == "sdr-rendering" ? "sdr-default" :
+        key == "hdr10-rendering" ? "hdr10-native" :
         key == "sdr-expanded-hdr10" ? "sdr-hdr10" : "";
     if (!replacement.empty() && assignments.contains(std::string(replacement)))
       continue;
