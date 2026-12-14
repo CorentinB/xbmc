@@ -2962,6 +2962,9 @@ bool CDVBridgeGLES::Prepare(const Layer& base, const Layer* enhancement,
       hdr10plus && m_hdr10plusGraded ?
       dvbridge_render_hdr10plus_rgb_curve(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
           base.pts, elPts, geometry, curve) :
+      hdr10plus && m_hdr10plusCurveSource ?
+      dvbridge_render_hdr10plus_probe(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
+          base.pts, elPts, geometry) :
       dvbridge_render_rgb(m_renderer, &bl.frame, metadata.Data(), metadata.Size(),
           base.pts, elPts, geometry)));
   m_pendingInfo = 0;
@@ -3747,6 +3750,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PollHDR10PlusClassification()
     // The original reconstruction is still current. A pending switch with a different
     // curve identity is refused by PrepareDVOutputFrame before this surface can flip.
     m_hdr10plusCreativeRefused = true;
+    dvbridge_hdr10plus_probe_rejected(m_renderer);
     m_pendingCurveName.clear();
     m_pendingCurveId = m_pendingCurveRevision = 0;
     m_pendingCurveInputHdr = false;

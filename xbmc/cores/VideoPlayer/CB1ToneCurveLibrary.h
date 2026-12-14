@@ -440,6 +440,8 @@ inline bool SupportsDynamicExpansion(CurveCircuit circuit)
 {
   // These renderers associate the scene measurements with their input picture.
   return circuit == CurveCircuit::Hdr10Native || circuit == CurveCircuit::HlgNative ||
+      circuit == CurveCircuit::Hdr10PlusNative || circuit == CurveCircuit::DvToHdr10Plus ||
+      circuit == CurveCircuit::Hdr10PlusKodiDefault || circuit == CurveCircuit::DvKodiDefault ||
       circuit == CurveCircuit::DvToHdr10 || circuit == CurveCircuit::DvToHdr10Calibrated ||
       circuit == CurveCircuit::DvToLldv || circuit == CurveCircuit::Hdr10ToLldv ||
       circuit == CurveCircuit::Hdr10PlusToLldv || circuit == CurveCircuit::HlgToLldv ||
@@ -461,7 +463,11 @@ inline bool HasSt2094Base(const Curve& curve)
 
 inline bool SupportsSt2094Base(CurveCircuit circuit)
 {
-  return circuit == CurveCircuit::Hdr10Native || circuit == CurveCircuit::DvToHdr10 ||
+  return circuit == CurveCircuit::Hdr10Native || circuit == CurveCircuit::HlgNative ||
+      circuit == CurveCircuit::DvToHdr10 || circuit == CurveCircuit::Hdr10PlusNative || circuit == CurveCircuit::DvToHdr10Plus ||
+      circuit == CurveCircuit::Hdr10PlusKodiDefault || circuit == CurveCircuit::DvKodiDefault ||
+      circuit == CurveCircuit::Hdr10ToDv || circuit == CurveCircuit::Hdr10PlusToDv ||
+      circuit == CurveCircuit::HlgToDv ||
       SupportsDvMetadataAdjustment(circuit) || circuit == CurveCircuit::DvToHdr10Calibrated ||
       (IsPlayerLedProfile(circuit) && circuit != CurveCircuit::SdrToLldv) ||
       circuit == CurveCircuit::Hdr10ToSdr || circuit == CurveCircuit::Hdr10PlusToSdr ||
