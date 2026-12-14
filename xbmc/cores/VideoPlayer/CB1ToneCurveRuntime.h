@@ -148,11 +148,8 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
     return false;
   if (UsesNativeBaseMapping(curve) && adjusted)
   {
-    if (*selected == CurveCircuit::Hdr10Rendering || *selected == CurveCircuit::DvToHdr10)
-    {
-      config.target_nits = curve.targetNits;
-      config.sdr_white_nits = std::min(config.sdr_white_nits, config.target_nits);
-    }
+    config.target_nits = HdrProfileOutputDomain(curve, selected, config.target_nits);
+    config.sdr_white_nits = std::min(config.sdr_white_nits, config.target_nits);
     const float target = HdrBaseTarget(curve, selected, config.target_nits);
     config.hdr_mapping = HdrBase(curve, target, HasDynamicBase(curve) ? 0 : sourcePeak);
     if (!pl_cb1_hdr_mapping_valid(config.hdr_mapping))

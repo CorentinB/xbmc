@@ -5145,6 +5145,8 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
       hdrOutput ? hdrOutput->nominal_target.hdr.max_luma :
       m_advanced && m_effectiveMode == DVBRIDGE_MODE_ENHANCED_DV ? static_cast<float>(m_requested.peak) :
       m_hdr10 && m_hdr10Session ? m_hdr10Session->target.hdr.max_luma : 0.0f;
+  const float analyzerPeak = !hdrOutput && m_hdr10 && m_hdr10Session && m_pendingCurveTarget > 0 ?
+      m_pendingCurveTarget : peak;
   const auto preparedDynamicPeak = StudioDynamicPeak();
   const bool committed = success && m_prepared && m_packed &&
       (m_advanced ? (m_dvPolicyActive ?
@@ -5152,7 +5154,7 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
               submission.target,submission.resolveSerial) :
           dvbridge_render_policy_commit(m_renderer,&submission.identity,submission.target)) :
           dvbridge_render_commit(m_renderer));
-  FinishStudioAnalyzer(committed, peak, pagePending, preparedDynamicPeak);
+  FinishStudioAnalyzer(committed, analyzerPeak, pagePending, preparedDynamicPeak);
   CountPresentation(committed);
   if (!committed)
   {

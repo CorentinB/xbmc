@@ -6315,7 +6315,8 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
       auto metadata = m_hdr10Session->output;
       const bool adjusted = m_dvBridge->HasPreparedToneCurve();
       if (adjusted && authoredCurve && authoredCurve->hdr_mapping.target_peak)
-        metadata.max_luminance = static_cast<unsigned>(std::ceil(authoredCurve->target_nits));
+        metadata.max_luminance = static_cast<unsigned>(std::ceil(dvbridge_hdr10_output_peak(
+            m_hdr10Session->target.hdr.max_luma, authoredCurve->hdr_mapping)));
       // Original light levels no longer describe pixels modified by the curve.
       const std::array<unsigned, 5> signal{metadata.max_luminance, metadata.min_luminance,
           adjusted ? 0 : metadata.max_cll, adjusted ? 0 : metadata.max_fall, ~0u};

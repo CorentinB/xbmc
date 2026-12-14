@@ -326,8 +326,7 @@ inline AdvancedResolution AdvancedTargetStatus(const Curve& profile, float targe
     return AdvancedResolution::Ready;
   if (!std::isfinite(target) || target <= 0)
     return AdvancedResolution::Invalid;
-  if (UsesNativeBaseMapping(profile) && (circuit == CurveCircuit::Hdr10Rendering || circuit == CurveCircuit::DvToHdr10))
-    target = profile.targetNits;
+  target = HdrProfileOutputDomain(profile, circuit, target);
   const float baseTarget = HdrBaseTarget(profile, circuit, target);
   if (!pl_cb1_hdr_mapping_valid(HdrBase(profile, baseTarget)))
     return AdvancedResolution::Invalid;
@@ -395,8 +394,7 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
     domain = nativeBase && !circuit ?
         (HasDynamicBase(draft) && draft.route == Route::SdrToSdr ? 100.0f : 10000.0f) :
         ConversionOutputPeak(draft, domain);
-    if (nativeBase && (circuit == CurveCircuit::Hdr10Rendering || circuit == CurveCircuit::DvToHdr10))
-      domain = draft.targetNits;
+    domain = HdrProfileOutputDomain(draft, circuit, domain);
     QuickPreview preview;
     preview.resolvedPeak = nativeBase ? HdrBaseTarget(draft, circuit, domain) :
         TonalRangePeak(*draft.advanced, draft.targetNits, domain);

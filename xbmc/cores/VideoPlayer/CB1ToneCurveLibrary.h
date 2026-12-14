@@ -424,7 +424,9 @@ inline bool SupportsDvMetadataAdjustment(CurveCircuit circuit)
 inline bool SupportsDynamicExpansion(CurveCircuit circuit)
 {
   // These renderers associate the scene measurements with their input picture.
-  return circuit == CurveCircuit::Hdr10Native || SupportsDvMetadataAdjustment(circuit);
+  return circuit == CurveCircuit::Hdr10Native || circuit == CurveCircuit::HlgNative ||
+      circuit == CurveCircuit::DvToHdr10 || circuit == CurveCircuit::DvToHdr10Calibrated ||
+      circuit == CurveCircuit::DvToLldv || SupportsDvMetadataAdjustment(circuit);
 }
 
 inline bool HasDynamicBase(const Curve& curve)
@@ -469,7 +471,7 @@ inline bool SupportsProfileBase(CurveCircuit circuit, const Curve& profile)
 
 inline float HdrBaseTarget(const Curve& curve, std::optional<CurveCircuit> circuit, float target)
 {
-  if (circuit == CurveCircuit::DvToLldv ||
+  if ((circuit == CurveCircuit::DvToLldv && !HasDynamicExpansion(curve)) ||
       (circuit == CurveCircuit::DvToHdr10Calibrated && HasSt2094Base(curve)))
     return target;
   if (circuit == CurveCircuit::Hdr10Rendering || circuit == CurveCircuit::DvToHdr10)
@@ -528,6 +530,15 @@ inline pl_cb1_hdr_mapping HdrBase(const Curve& curve, float target, float source
     return {curve.route == Route::SdrToSdr ? 0 : source > 0 ? source : 1000.0f, target, 0,
             curve.advanced->compressor, PL_CB1_BASE_HDR};
   return {};
+}
+
+inline float HdrProfileOutputDomain(const Curve& curve, std::optional<CurveCircuit> circuit, float target)
+{
+  if (!UsesNativeBaseMapping(curve) ||
+      (circuit != CurveCircuit::Hdr10Rendering && circuit != CurveCircuit::DvToHdr10))
+    return target;
+  const auto base = HdrBase(curve, curve.targetNits);
+  return pl_cb1_mapping_limits_output(base) ? curve.targetNits : std::max(curve.targetNits, target);
 }
 
 inline float ConversionOutputPeak(const Curve& curve, float circuitPeak)

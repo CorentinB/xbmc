@@ -224,6 +224,11 @@ function assignedProfileLabel(catalogue,key) {
 }
 const explicitRuleProfile=id=>id!=='static'&&id!=='0';
 const ruleProfiles=rules=>[...rules.bands.map(b=>b.profile),rules.above,rules.unknown];
+function initialRuleDraft(saved) {
+  const draft={...saved,bands:saved.bands.map(band=>({...band})),mode:'peak'};
+  if(saved.mode==='static'&&!draft.bands.length)draft.bands.push({maxNits:1000,profile:'static'});
+  return draft;
+}
 function ruleDraftChanged(draft,saved) {
   return draft.above!==saved.above || draft.unknown!==saved.unknown || draft.bands.length!==saved.bands.length ||
     draft.bands.some((band,i)=>band.profile!==saved.bands[i].profile || String(band.maxNits)!==String(saved.bands[i].maxNits));
@@ -685,7 +690,7 @@ function startStudio() {
     if(!saved||catalogue.profileRulesError||ruleBusy.has(key))return;
     const action=button.dataset.ruleAction,editing=ruleDrafts.get(key);
     if(action==='static'){
-      if(editing&&ruleDraftChanged(editing,saved))
+      if(editing&&ruleDraftChanged(editing,initialRuleDraft(saved)))
         throw Error(t('Save or cancel your changes before switching to Fixed.'));
       ruleDrafts.delete(key);
       if(saved.mode==='peak')await saveRules(c,saved,'static');
@@ -693,7 +698,10 @@ function startStudio() {
       return;
     }
     if(action==='peak'||action==='edit'){
-      if(!editing){ruleDrafts.set(key,{...copy(saved),mode:'peak'});renderAssignments();}
+      if(!editing){
+        ruleDrafts.set(key,initialRuleDraft(saved));
+        renderAssignments();
+      }
       return;
     }
     if(!editing)return;

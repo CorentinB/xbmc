@@ -609,6 +609,8 @@ void EditCircuitProfileRules(CurveCircuit circuit,
 {
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
   const auto path = CB1::ToneCurves::ProfileFile();
+  if (!rules.byPeak && rules.bands.empty())
+    rules.bands.push_back({1000, std::nullopt});
   rules.byPeak = true;
   int focus = 0;
   while (CB1::ToneCurves::ProfileFile() == path)

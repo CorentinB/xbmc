@@ -2983,7 +2983,7 @@ std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNa
     return draw;
   }
   auto base = resolved->hdr_mapping;
-  if (pl_cb1_dynamic_mapping(base.mode) && hdr && buffer.hasDisplayMetadata &&
+  if (pl_cb1_dynamic_mapping(base.mode) && hdr && !hlg && buffer.hasDisplayMetadata &&
       buffer.displayMetadata.has_luminance)
   {
     const auto peak = av_q2d(buffer.displayMetadata.max_luminance);
