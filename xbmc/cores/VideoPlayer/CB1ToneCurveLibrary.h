@@ -460,6 +460,13 @@ inline bool SupportsHdrBaseMapping(CurveCircuit circuit)
   return signature && (signature->route == Route::HdrToHdr10 || signature->route == Route::SdrToSdr);
 }
 
+inline bool SupportsProfileBase(CurveCircuit circuit, const Curve& profile)
+{
+  return (!UsesNativeBaseMapping(profile) || SupportsHdrBaseMapping(circuit)) &&
+      (!HasSt2094Base(profile) || SupportsSt2094Base(circuit)) &&
+      (!HasDynamicExpansion(profile) || SupportsDynamicExpansion(circuit));
+}
+
 inline float HdrBaseTarget(const Curve& curve, std::optional<CurveCircuit> circuit, float target)
 {
   if (circuit == CurveCircuit::DvToLldv ||
@@ -883,7 +890,8 @@ inline ProfileAdmission ResolveProfile(const Snapshot& snapshot, CurveCircuit ci
   const auto* profile=snapshot.Assigned(circuit);
   if (!profile) return {};
   if (!enabled) return {ProfileStatus::Bypassed,profile->id,nullptr};
-  if (!ValidProfile(*profile) || (profile->curveEnabled && !capabilities.curve) ||
+  if (!ValidProfile(*profile) || !SupportsProfileBase(circuit, *profile) ||
+      (profile->curveEnabled && !capabilities.curve) ||
       (profile->advanced && !capabilities.advanced) ||
       !capabilities.Supports(profile->tweaks) ||
       (profile->lut && !profile->lut->Identity() && !capabilities.lut))
@@ -1600,6 +1608,8 @@ private:
     return Update([&](Snapshot& next) {
       const auto* signature=Describe(circuit);
       const auto* profile=next.Find(id);
+      if (id && revision && !profile)
+        return Result::Conflict;
       if (!signature || RetiredPlaybackCircuit(circuit) ||
           (id && (!profile || profile->route!=signature->route)))
         return Result::Invalid;

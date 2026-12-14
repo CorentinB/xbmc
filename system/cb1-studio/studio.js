@@ -228,12 +228,23 @@ function ruleDraftChanged(draft,saved) {
   return draft.above!==saved.above || draft.unknown!==saved.unknown || draft.bands.length!==saved.bands.length ||
     draft.bands.some((band,i)=>band.profile!==saved.bands[i].profile || String(band.maxNits)!==String(saved.bands[i].maxNits));
 }
+function unavailableBase(circuit,profile) {
+  const advanced=profile?.advanced;
+  if(!advanced?.conversionPreset)return '';
+  const base=advanced.baseCurve;
+  if(circuit?.dynamicExpansion===false&&isDynamicExpansion(base))
+    return base===adaptativeHdr?'CB1 Adaptative HDR':'CB1 Expansion';
+  if(circuit?.st2094Base===false&&base===st2094)return 'SMPTE ST 2094-10';
+  return '';
+}
 function ruleProfileIssue(circuit,id,profiles) {
   if(!explicitRuleProfile(id))return '';
   const p=profiles.find(p=>equalId(p.id,id));
-  return !p?'Profile '+id+' unavailable':p.route!==circuit.route?p.name+' has an incompatible route':'';
+  if(!p)return 'Profile '+id+' unavailable';
+  if(p.route!==circuit.route)return p.name+' has an incompatible route';
+  return '';
 }
-function profileRulesPayload(circuit,rules,mode,profiles,display) {
+function profileRulesPayload(circuit,rules,mode,profiles) {
   if(rules.bands.length>16)throw Error('Use at most 16 thresholds.');
   let previous=0;
   const bands=rules.bands.map(b=>{
@@ -247,11 +258,6 @@ function profileRulesPayload(circuit,rules,mode,profiles,display) {
   if(mode==='peak'){
     const ids=ruleProfiles(result),issue=ids.map(id=>ruleProfileIssue(circuit,id,profiles)).find(Boolean);
     if(issue)throw Error(issue+'. Choose a compatible profile or another action.');
-    if(circuit.key.toLowerCase().includes('lldv')&&ids.some(explicitRuleProfile)){
-      const t=display?.defaultLldvTarget;
-      if(!Array.isArray(t)||t.length!==3||t.some(v=>!v||v==='0'))throw Error('LLDV target unavailable. Use the fixed profile or no profile until the target is available.');
-      result.lldvTarget=t;
-    }
   }
   return result;
 }
@@ -578,7 +584,10 @@ function startStudio() {
   function profileOptions(key){
     const c=circuit(key),id=catalogue.assignments[key]??'0';
     return option('0','None',equalId(id,'0'))+catalogue.profiles.filter(p=>p.route===c?.route)
-      .map(p=>option(p.id,p.name+' · '+num(p.targetNits)+' nits',equalId(p.id,id))).join('');
+      .map(p=>assignmentOption(p,id)).join('');
+  }
+  function assignmentOption(p,id){
+    return option(p.id,p.name+' · '+num(p.targetNits)+' nits',equalId(p.id,id));
   }
   function renderLibrary(){
     const query=$('profile-search').value.trim().toLowerCase(),visible=catalogue.profiles.filter(p=>p.name.toLowerCase().includes(query));
@@ -591,8 +600,8 @@ function startStudio() {
     const choices=catalogue.profiles.filter(p=>p.route===c.route);
     const issue=ruleProfileIssue(c,id,catalogue.profiles);
     return option('static',t('Use fixed profile'),id==='static')+option('0','No profile',id==='0')+
-      choices.map(p=>option(p.id,p.name+' · '+num(p.targetNits)+' nits',equalId(p.id,id))).join('')+
-      (issue?option(id,issue,true,true):'');
+      choices.map(p=>assignmentOption(p,id)).join('')+
+      (issue&&!choices.some(p=>equalId(id,p.id))?option(id,issue,true,true):'');
   }
   function thresholdText(value){
     const n=Number(value);
@@ -615,30 +624,26 @@ function startStudio() {
   }
   const assignmentDvTitle='Dolby Vision TV-Led metadata';
   const assignmentDvHelp='With a compatible profile, CB1 automatically adjusts the peak declared to the display. Adaptive HDR also recalculates the scene statistics (L1) and resets any L3 offsets.';
-  function assignedProfilePresent(c,id){
-    const profile=byId(id==='static'?catalogue.assignments[c.key]:id);
-    return profile?.route===c.route;
-  }
-  function assignmentProfileControl(c,control,hasProfile){
-    if(!c.dvMetadata)return control;
-    return '<div class="assignment-dv-profile">'+control+
-      '<button type="button" class="setting-info-trigger" data-assignment-dv-info'+(hasProfile?'':' hidden')+
+  function assignmentDvInfo(c){
+    if(!c.dvMetadata)return '';
+    return '<button type="button" class="setting-info-trigger" data-assignment-dv-info'+
       ' aria-label="'+esc(t(assignmentDvTitle))+'" aria-haspopup="dialog" aria-controls="setting-info-popover" aria-expanded="false">'+
-      '<span aria-hidden="true">i</span></button></div>';
+      '<span aria-hidden="true">i</span></button>';
   }
   function assignmentRow(c){
     const key=c.key,label=circuitLabel(c),saved=catalogue.profileRules?.[key],editing=ruleDrafts.get(key),busy=ruleBusy.has(key),mode=editing?'peak':saved?.mode;
-    const caption='<div><strong>'+esc(label)+'</strong><p class="muted">'+esc(routes[c.route])+'</p></div>';
+    const note=key==='dv-hdr10-calibrated'?' · '+nativeText(40864,'Turn off TV tone mapping'):'';
+    const caption='<div><div class="setting-title"><strong>'+esc(label)+'</strong>'+assignmentDvInfo(c)+'</div>'+
+      '<p class="muted">'+esc(routes[c.route]+note)+'</p></div>';
     const staticSelect='<select class="assign-select" aria-label="Profile for '+esc(label)+'" data-circuit="'+esc(key)+'"'+(busy?' disabled':'')+'>'+profileOptions(key)+'</select>';
-    const fixed=assignmentProfileControl(c,staticSelect,assignedProfilePresent(c,'static'));
-    if(!saved||catalogue.profileRulesError)return '<div class="assignment-row">'+caption+fixed+'</div>';
+    if(!saved||catalogue.profileRulesError)return '<div class="assignment-row">'+caption+staticSelect+'</div>';
     const disabled=busy?' disabled':'';
     const modeButtons='<div class="rule-modes" role="group" aria-label="'+esc(label)+' profile selection">'+
       ['static','peak'].map(m=>'<button data-rule-action="'+m+'" aria-pressed="'+(mode===m)+'"'+disabled+'>'+esc(t(m==='static'?'Fixed':'By mastering peak'))+'</button>').join('')+'</div>';
     const rules=editing||saved,issue=ruleProfiles(rules).map(id=>ruleProfileIssue(c,id,catalogue.profiles)).find(Boolean);
     const summary='<div class="rule-summary"><span>'+(rules.bands.length+1)+' ranges · unknown'+(issue&&!editing?'<small class="bad">'+esc(issue)+'</small>':'')+'</span>'+
       (editing?'<span class="good">Editing</span>':'<button data-rule-action="edit" aria-expanded="false"'+disabled+'>Edit rules</button>')+'</div>';
-    const profileControl=mode==='peak'?assignmentProfileControl(c,summary,ruleProfiles(rules).some(id=>assignedProfilePresent(c,id))):fixed;
+    const profileControl=mode==='peak'?summary:staticSelect;
     return '<div class="rule-circuit" data-rule-circuit="'+esc(key)+'"><div class="rule-row">'+caption+modeButtons+profileControl+'</div>'+
       (editing?renderRuleEditor(c,editing,busy):'')+'</div>';
   }
@@ -653,7 +658,7 @@ function startStudio() {
       (groups||'<p class="muted">No playback circuits reported by Kodi.</p>');
   }
   async function saveRules(c,rules,mode){
-    const key=c.key,args=profileRulesPayload(c,rules,mode,catalogue.profiles,state.display);
+    const key=c.key,args=profileRulesPayload(c,rules,mode,catalogue.profiles);
     ruleBusy.add(key);renderAssignments();let saved=false;
     try{
       await api('saveProfileRules',args);saved=true;ruleDrafts.delete(key);
@@ -716,12 +721,6 @@ function startStudio() {
       const key=field.dataset.ruleField;
       if(key.startsWith('band-'))editing.bands[Number(key.slice(5))].profile=field.value;
       else editing[key]=field.value;
-      const help=container.querySelector('[data-assignment-dv-info]');
-      if(help){
-        const c=circuit(container.dataset.ruleCircuit);
-        help.hidden=!ruleProfiles(editing).some(id=>assignedProfilePresent(c,id));
-        if(help.hidden&&infoTrigger===help)closeSettingInfo();
-      }
     }
   }
   $('assignment-list').addEventListener('input',rememberRuleInput);
@@ -729,11 +728,6 @@ function startStudio() {
   async function assign(select){
     const key=select.dataset.circuit,id=select.value,p=byId(id),args={circuit:key,id,profileRevision:p?.revision??'0',expectedId:catalogue.assignments[key]??'0'};
     try{
-      if(key.toLowerCase().includes('lldv')&&p){
-        const t=state.display?.defaultLldvTarget;
-        if(!Array.isArray(t)||t.some(v=>!v||v==='0'))throw Error('LLDV target unavailable. None can still be selected.');
-        args.lldvTarget=t;
-      }
       select.disabled=true;await api('assign',args);notice('Circuit profile saved.');
     }finally{select.disabled=false;await refreshCatalogue();if(page==='playback-settings')renderPlaybackSettings();}
   }
@@ -845,6 +839,7 @@ function startStudio() {
   });
   function presetFitsCircuit(profile,key){
     if(!profile.advanced?.conversionPreset)return true;
+    if(unavailableBase(circuit(key),profile))return false;
     if(profile.advanced.baseCurve===st2094)
       return circuit(key)?.st2094Base===true && circuit(key)?.route===profile.route;
     if(usesNativeBase(profile)||filtersUseSource(profile))return circuit(key)?.route===profile.route;

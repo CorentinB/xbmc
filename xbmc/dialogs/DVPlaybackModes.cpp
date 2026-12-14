@@ -448,21 +448,6 @@ void RefreshProfileSettings()
   windows.SendThreadMessage(CGUIMessage(GUI_MSG_UPDATE,window,0),window);
 }
 
-const char* DefaultAssignmentRefusal(CurveCircuit circuit,const CB1::ToneCurves::Curve& profile,
-                                     const std::array<uint64_t,3>& expected)
-{
-  using namespace CB1::ToneCurves;
-  if (profile.route != Describe(circuit)->route || !SupportsProcessing(circuit,profile))
-    return "unsupported-profile";
-  // The dynamic HDR10 target is intentionally deferred to the selected film.
-  if (circuit == CurveCircuit::DvToHdr10) return nullptr;
-  const auto target=ReadCurveTarget(circuit,DVBRIDGE::DefaultOutputSettings());
-  if (!ValidTarget(profile.route,target.peak)) return "target-unavailable";
-  if (circuit == CurveCircuit::DvToLldv && CB1::Processing::LldvTargetToken(target)!=expected)
-    return "target-changed";
-  return FitsMenuProfile(circuit,profile,target) ? nullptr : "target-mismatch";
-}
-
 void ChooseCircuitProfile(CurveCircuit circuit)
 {
   using namespace CB1::ToneCurves;
@@ -484,8 +469,14 @@ void ChooseCircuitProfile(CurveCircuit circuit)
   dialog->Reset();
   dialog->SetUseDetails(true);
   dialog->SetHeading(42633);
-  const auto rows=AddCurveRows(*dialog,profile,circuit,
-      ReadCurveTarget(circuit,DVBRIDGE::DefaultOutputSettings()),circuit==CurveCircuit::DvToHdr10);
+  std::vector<CurveReference> rows(1);
+  dialog->Add(CFileItem(CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(42626)));
+  for (const auto& curve : profile.curves)
+    if (curve.route == Describe(circuit)->route)
+    {
+      dialog->Add(CFileItem(curve.name));
+      rows.push_back({curve.id, curve.revision, false, {}});
+    }
   const auto* assigned=profile.Assigned(circuit);
   dialog->SetSelected(FindCurveRow(rows,assigned ? assigned->id : 0));
   dialog->Open();
@@ -496,29 +487,12 @@ void ChooseCircuitProfile(CurveCircuit circuit)
   if (row<0 || row>=static_cast<int>(rows.size()))
     return;
   const auto candidate=rows[row];
-  Snapshot latest;
-  if (candidate.adaptive || ProfileFile()!=path || !library.Read(latest))
-  {
-    NotifyCurveSwitchFailure();
+  if (ProfileFile()!=path)
     return;
-  }
-  const auto* saved=candidate.id ? latest.Find(candidate.id) : nullptr;
-  const auto target=ReadCurveTarget(circuit,DVBRIDGE::DefaultOutputSettings());
-  const bool boundTarget=circuit==CurveCircuit::DvToLldv || circuit==CurveCircuit::DvToHdr10Calibrated;
-  if ((candidate.id && boundTarget && candidate.target!=target) ||
-      (candidate.id && (!saved || candidate.revision!=saved->revision ||
-          !SupportsProcessing(circuit,*saved) || (circuit==CurveCircuit::DvToHdr10 ?
-          !ValidProfile(*saved) : !FitsMenuProfile(circuit,*saved,target)))))
-  {
-    NotifyCurveSwitchFailure();
-    return;
-  }
-  // The checked store operation verifies the profile revision, expected
-  // assignment and native target without changing the default selectors.
-  nlohmann::json request={{"version",1},{"op","assign"},{"circuit",Describe(circuit)->key},
+
+  // Assignment is checked against the stored profile and circuit under the library lock.
+  const nlohmann::json request={{"version",1},{"op","assign"},{"circuit",Describe(circuit)->key},
       {"id",candidate.id},{"profileRevision",candidate.revision},{"expectedId",assigned ? assigned->id : 0}};
-  if (circuit==CurveCircuit::DvToLldv && candidate.id)
-    request["lldvTarget"]=CB1::Processing::LldvTargetToken(candidate.target);
   const auto response=CDVPlaybackModes::HandleProcessingRequest(request,true);
   if (!response.value("ok",false))
     NotifyCurveSwitchFailure(ProfileFailureLabel(response.value("reason",std::string{})));
@@ -609,20 +583,12 @@ bool EditPeakThreshold(unsigned& value, unsigned minimum, unsigned maximum)
   return true;
 }
 
-bool SaveCircuitProfileRules(CurveCircuit circuit,
-                             const ProfileRules& rules,
-                             const CB1::Processing::ProfileTarget& target)
+bool SaveCircuitProfileRules(CurveCircuit circuit, const ProfileRules& rules)
 {
   auto request = CB1::ToneCurves::detail::EncodeProfileRules(rules);
   request["version"] = 1;
   request["op"] = "saveProfileRules";
   request["circuit"] = Describe(circuit)->key;
-  if (circuit == CurveCircuit::DvToLldv)
-  {
-    const auto token = CB1::Processing::LldvTargetToken(target);
-    if (token[0])
-      request["lldvTarget"] = token;
-  }
   const auto response = CDVPlaybackModes::HandleProcessingRequest(request, true);
   if (response.value("ok",false))
     return true;
@@ -643,7 +609,6 @@ void EditCircuitProfileRules(CurveCircuit circuit,
 {
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
   const auto path = CB1::ToneCurves::ProfileFile();
-  const auto target = ReadCurveTarget(circuit, DVBRIDGE::DefaultOutputSettings());
   rules.byPeak = true;
   int focus = 0;
   while (CB1::ToneCurves::ProfileFile() == path)
@@ -683,7 +648,7 @@ void EditCircuitProfileRules(CurveCircuit circuit,
     focus = selected;
     if (selected == save)
     {
-      if (SaveCircuitProfileRules(circuit, rules, target))
+      if (SaveCircuitProfileRules(circuit, rules))
         return;
     }
     else if (selected == above)
@@ -798,7 +763,7 @@ void ShowCircuitProfiles()
     else if (mode == 0 && rules.byPeak)
     {
       rules.byPeak = false;
-      SaveCircuitProfileRules(circuit, rules, {});
+      SaveCircuitProfileRules(circuit, rules);
     }
     else if (mode == 0)
       ChooseCircuitProfile(circuit);
@@ -1175,7 +1140,7 @@ nlohmann::json CDVPlaybackModes::HandleProcessingRequest(const nlohmann::json& r
       }, CurveCircuitAvailable, CircuitPresented,
       [](CurveCircuit circuit,const DVBRIDGE::OutputPreferences& prefs) {
         return ReadCurveTarget(circuit,prefs,true);
-      }, DefaultAssignmentRefusal);
+      });
 }
 
 namespace

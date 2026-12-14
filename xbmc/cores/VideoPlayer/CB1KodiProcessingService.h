@@ -614,8 +614,7 @@ private:
 
 inline Json HandleKodiProcessingRequest(const Json& request, bool trustedLocal,
                                         ActiveCircuit active, CircuitAvailable available,
-                                        CircuitPresented presented, CircuitTarget target,
-                                        AssignmentValidator assignment = {})
+                                        CircuitPresented presented, CircuitTarget target)
 {
   const ToneCurves::Library library(ToneCurves::ProfileFile());
   const KodiProcessingSession session(library, std::move(active), available,
@@ -630,7 +629,7 @@ inline Json HandleKodiProcessingRequest(const Json& request, bool trustedLocal,
   }, [&](const SessionRequest& command) { return session.Handle(command); },
   [&](ToneCurves::CurveCircuit circuit, const ToneCurves::Curve& profile) {
     return session.TargetMatches(circuit, profile);
-  }, ToneCurves::SampleAdvancedQuick, std::move(assignment));
+  }, ToneCurves::SampleAdvancedQuick);
   auto result = service.Handle(request, trustedLocal);
   if (result.value("ok", false))
   {
@@ -645,7 +644,9 @@ inline Json HandleKodiProcessingRequest(const Json& request, bool trustedLocal,
         result["reason"] = "live-edit-active";
       }
     }
-    if (op == "create" || op == "update" || op == "duplicate" || op == "delete" || op == "assign")
+    if (op == "assign")
+      ToneCurves::RunningCurves::Get().InvalidateAssignments();
+    else if (op == "create" || op == "update" || op == "duplicate" || op == "delete")
       ToneCurves::RunningCurves::Get().Invalidate();
   }
   return result;

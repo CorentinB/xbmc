@@ -162,10 +162,6 @@ main { min-width:0; padding:32px 26px 40px 24px; }
 #assignment-list .settings-group summary { padding:0; }
 .assignment-row { display:flex; align-items:center; gap:14px; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--line); }
 .assignment-row select { width:min(320px,45%); }
-.assignment-dv-profile { display:grid; grid-template-columns:minmax(0,1fr) 20px; align-items:center; gap:6px; min-width:0; }
-.assignment-row .assignment-dv-profile { width:min(320px,45%); }
-.assignment-row .assignment-dv-profile select { width:100%; min-width:0; }
-@media(max-width:900px) { .assignment-dv-profile { grid-template-columns:minmax(0,1fr) 44px; } }
 .rule-row { display:grid; grid-template-columns:minmax(180px,1fr) 266px minmax(205px,292px); gap:18px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
 .rule-row select { width:100%; }
 .rule-modes { display:flex; gap:2px; padding:3px; border:1px solid var(--line); border-radius:8px; background:var(--bar); }

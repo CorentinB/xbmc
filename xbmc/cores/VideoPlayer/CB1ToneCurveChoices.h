@@ -76,6 +76,24 @@ constexpr bool IsGeneratedDVCurveCircuit(CurveCircuit circuit)
          circuit == CurveCircuit::Hdr10PlusToDv;
 }
 
+// Exact identity is only a no-op for an already reconstructed signal.
+// In a managed display conversion equal authored knots can still change its
+// principal mapping and must not be treated as raw.
+inline bool NeutralProcessingProfile(CurveCircuit circuit, const Curve& profile)
+{
+  if (HasConversionPreset(profile) || (profile.advanced && profile.advanced->Active()) ||
+      !profile.tweaks.EffectiveNeutral() || (profile.lut && !profile.lut->Identity()))
+    return false;
+  if (!profile.curveEnabled)
+    return true;
+  const bool signal = IsNativeCurveCircuit(circuit) || IsGeneratedDVCurveCircuit(circuit) ||
+      circuit == CurveCircuit::DvToDvMaster || circuit == CurveCircuit::DvToDvReference ||
+      circuit == CurveCircuit::DvToHdr10Plus;
+  return signal && std::ranges::all_of(profile.points, [](const Point& p) {
+    return p.sourceNits == p.outputNits;
+  });
+}
+
 inline constexpr std::array PLAYBACK_CHOICES{
     PlaybackChoice{CurveSource::Sdr, 0, 0, 42656, CurveCircuit::SdrDefault},
     PlaybackChoice{CurveSource::Sdr, 2, 0, 40867, CurveCircuit::SdrExpansionDv, false, true},

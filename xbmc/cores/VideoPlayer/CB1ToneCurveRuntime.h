@@ -92,24 +92,6 @@ inline std::optional<Processing::LutPrimaries> ProcessingPrimaries(
   return std::nullopt;
 }
 
-// Exact identity is only a no-op for an already reconstructed signal.
-// In a managed display conversion equal authored knots can still change its
-// principal mapping and must not be treated as raw.
-inline bool NeutralProcessingProfile(CurveCircuit circuit, const Curve& profile)
-{
-  if (HasConversionPreset(profile) || (profile.advanced && profile.advanced->Active()) ||
-      !profile.tweaks.EffectiveNeutral() || (profile.lut && !profile.lut->Identity()))
-    return false;
-  if (!profile.curveEnabled)
-    return true;
-  const bool signal = IsNativeCurveCircuit(circuit) || IsGeneratedDVCurveCircuit(circuit) ||
-      circuit == CurveCircuit::DvToDvMaster || circuit == CurveCircuit::DvToDvReference ||
-      circuit == CurveCircuit::DvToHdr10Plus;
-  return signal && std::ranges::all_of(profile.points, [](const Point& p) {
-    return p.sourceNits == p.outputNits;
-  });
-}
-
 inline bool SupportsProcessing(CurveCircuit circuit, const Curve& profile)
 {
   const auto capabilities = ProcessingCapabilities(circuit);
@@ -117,9 +99,7 @@ inline bool SupportsProcessing(CurveCircuit circuit, const Curve& profile)
     return false;
   if (NeutralProcessingProfile(circuit, profile))
     return false;
-  if ((UsesNativeBaseMapping(profile) && !SupportsHdrBaseMapping(circuit)) ||
-      (HasSt2094Base(profile) && !SupportsSt2094Base(circuit)) ||
-      (HasDynamicExpansion(profile) && !SupportsDynamicExpansion(circuit)))
+  if (!SupportsProfileBase(circuit, profile))
     return false;
   return (!profile.advanced || capabilities.advanced) &&
       (!profile.curveEnabled || capabilities.curve) &&
@@ -298,7 +278,7 @@ public:
     static_assert(CIRCUITS.size() == DVBRIDGE::CURVE_CIRCUIT_COUNT);
     const auto path = ProfileFile();
     std::lock_guard lock(m_mutex);
-    RefreshProfile(path);
+    RefreshProfileDefaults(path);
     ProfileSelection result{m_snapshot.assignments, {}, {}};
     if constexpr (AdaptivePresetLab)
     {
@@ -319,7 +299,7 @@ public:
   {
     const auto path = ProfileFile();
     std::lock_guard lock(m_mutex);
-    RefreshProfile(path);
+    RefreshProfileDefaults(path);
     const Library library(path);
     ProfileRuleMap rules;
     if (!ProfileRuleStore(library).Read(rules))
@@ -339,13 +319,11 @@ public:
       if (rule==rules.end() || !rule->second.byPeak) continue;
       const auto requested = PeakAction(rule->second,peak).value_or(choices[signature - CIRCUITS.data()]);
       const auto id = PeakProfile(m_snapshot,*choice.circuit,rule->second,peak);
-      const auto* profile = m_snapshot.Find(id);
-      const auto selected = profile && SupportsProcessing(*choice.circuit,*profile) ? id : 0;
-      choices[signature - CIRCUITS.data()] = selected;
+      choices[signature - CIRCUITS.data()] = id;
       resolved = true;
       CLog::Log(LOGDEBUG,"CB1 Profile Rules: circuit={} mastering_peak={} requested_profile={} selected_profile={}{}",
-                signature->key,peak ? std::to_string(*peak) : "unknown",requested,selected,
-                requested && !selected ? " (missing or incompatible profile)" : "");
+                signature->key,peak ? std::to_string(*peak) : "unknown",requested,id,
+                requested && !id ? " (missing or incompatible profile)" : "");
     }
     return resolved ? std::optional<DVBRIDGE::CurveChoices>(choices) : std::nullopt;
   }
@@ -354,7 +332,7 @@ public:
   {
     const auto path = ProfileFile();
     std::lock_guard lock(m_mutex);
-    RefreshProfile(path);
+    RefreshProfileDefaults(path);
     const auto* profile = m_snapshot.Assigned(circuit);
     return profile ? profile->name : std::string{};
   }
@@ -366,6 +344,12 @@ public:
     RefreshProfile(path);
     const auto* profile = m_snapshot.Find(id);
     return profile && profile->revision == revision;
+  }
+
+  void InvalidateAssignments()
+  {
+    std::lock_guard lock(m_mutex);
+    m_assignmentsDirty = true;
   }
 
   void Invalidate()
@@ -604,12 +588,25 @@ public:
   }
 
 private:
+  void RefreshProfileDefaults(const std::string& path)
+  {
+    RefreshProfile(path);
+    if (!m_assignmentsDirty)
+      return;
+    Snapshot stored;
+    if (Library(path).Read(stored))
+    {
+      m_snapshot = std::move(stored);
+      m_assignmentsDirty = false;
+    }
+  }
+
   void RefreshProfile(const std::string& path)
   {
     if (path == m_path)
       return;
     m_snapshot = {};
-    Library(path).Read(m_snapshot);
+    m_assignmentsDirty = !Library(path).Read(m_snapshot);
     m_path = path;
     m_revision = DVBRIDGE::NextRevision();
   }
@@ -618,6 +615,7 @@ private:
   std::string m_path;
   Snapshot m_snapshot;
   uint64_t m_revision{};
+  bool m_assignmentsDirty{};
   CB1::Processing::Config m_previewCandidate{}, m_previewAccepted{};
   std::atomic<uint64_t> m_previewToken{0};
   std::optional<Curve> m_preview;

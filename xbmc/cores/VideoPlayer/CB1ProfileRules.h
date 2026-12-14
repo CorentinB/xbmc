@@ -167,8 +167,7 @@ public:
     catch (const detail::Json::exception&) { return false; }
   }
 
-  const char* Save(CurveCircuit circuit, ProfileRules rules,
-                   const std::function<const char*(const Curve&)>& validate = {}) const
+  const char* Save(CurveCircuit circuit, ProfileRules rules) const
   {
     if (!PeakRulesSupported(circuit) || !ValidPeakRules(rules)) return "invalid-rule";
     detail::ProfileLock lock(m_library.Path());
@@ -182,8 +181,7 @@ public:
     const auto check = [&](const ProfileRuleAction& action) -> const char* {
       if (!action || !*action) return nullptr;
       const auto* profile = snapshot.Find(*action);
-      if (!profile || profile->route!=signature->route) return "unsupported-profile";
-      return validate ? validate(*profile) : nullptr;
+      return !profile || profile->route!=signature->route ? "unsupported-profile" : nullptr;
     };
     if (rules.byPeak)
     {

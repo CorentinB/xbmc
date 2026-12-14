@@ -538,7 +538,8 @@ Json Catalogue(const Json& request,std::string_view op)
       }
     circuits.push_back({{"key",c.key},{"route",static_cast<int>(c.route)},{"label",label},{"labelId",labelId},{"source",source},
       {"selectable",selectable},{"staticTweaks",tweaks},{"advanced",caps.advanced},{"lut",caps.lut},
-      {"st2094Base",SupportsSt2094Base(c.circuit)},{"dvMetadata",SupportsDvMetadataAdjustment(c.circuit)}});
+      {"st2094Base",SupportsSt2094Base(c.circuit)},{"dynamicExpansion",SupportsDynamicExpansion(c.circuit)},
+      {"dvMetadata",SupportsDvMetadataAdjustment(c.circuit)}});
   }
   Json descriptors=Json::object();
   for(const auto& d:DESCRIPTORS)

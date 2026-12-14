@@ -38,8 +38,6 @@ struct SessionReceipt
 using SessionHandler = std::function<SessionReceipt(const SessionRequest&)>;
 using CapabilityProvider = std::function<std::optional<Capabilities>(ToneCurves::CurveCircuit)>;
 using TargetValidator = std::function<std::optional<bool>(ToneCurves::CurveCircuit, const ToneCurves::Curve&)>;
-using AssignmentValidator = std::function<const char*(ToneCurves::CurveCircuit, const ToneCurves::Curve&,
-    const std::array<uint64_t,3>&)>;
 
 using QuickPreview = ToneCurves::QuickPreview;
 using PreviewSampler = std::function<std::optional<QuickPreview>(
@@ -49,10 +47,9 @@ class Service
 {
 public:
   explicit Service(const ToneCurves::Library& library, CapabilityProvider capabilities = {},
-                   SessionHandler session = {}, TargetValidator target = {}, PreviewSampler preview = {},
-                   AssignmentValidator assignment = {})
+                   SessionHandler session = {}, TargetValidator target = {}, PreviewSampler preview = {})
     : m_library(library), m_capabilities(std::move(capabilities)), m_session(std::move(session)),
-      m_target(std::move(target)), m_preview(std::move(preview)), m_assignment(std::move(assignment)) {}
+      m_target(std::move(target)), m_preview(std::move(preview)) {}
 
   // Trust comes from the local caller, never from a request field.
   Json Handle(const Json& request, bool trustedLocal = false) const
@@ -195,13 +192,6 @@ private:
   std::optional<Capabilities> Capability(ToneCurves::CurveCircuit circuit) const
   {
     return m_capabilities ? m_capabilities(circuit) : std::nullopt;
-  }
-
-  static bool NeutralProfile(const ToneCurves::Curve& profile)
-  {
-    return !ToneCurves::HasConversionPreset(profile) && !profile.curveEnabled &&
-        profile.tweaks.EffectiveNeutral() &&
-        (!profile.advanced || !profile.advanced->Active()) && (!profile.lut || profile.lut->Identity());
   }
 
   const char* TargetRefusal(ToneCurves::CurveCircuit circuit, const ToneCurves::Curve& profile) const
@@ -624,34 +614,24 @@ private:
       std::array<uint64_t,3> target{};
       if (hasTarget && (circuit != CurveCircuit::DvToLldv || !ReadLldvTarget(request["lldvTarget"],target)))
         return Error("invalid-request");
-      const auto validator = [&](const Curve& profile) -> const char* {
-        if (circuit == CurveCircuit::DvToLldv && !hasTarget) return "target-unavailable";
-        return m_assignment ? m_assignment(circuit,profile,target) : nullptr;
-      };
-      if (const char* reason=ProfileRuleStore(m_library).Save(circuit,std::move(rules),validator))
+      if (const char* reason=ProfileRuleStore(m_library).Save(circuit,std::move(rules)))
         return Error(reason);
       return Okay();
     }
     if (op == "assign")
     {
       if (!request.contains("id") || !Unsigned(request["id"])) return Error("invalid-request");
-      const bool bound = circuit == CurveCircuit::DvToLldv && request["id"] != 0;
-      if (!(bound ? RequestFields(request, {"circuit","id","profileRevision","expectedId","lldvTarget"}) :
+      const bool hasTarget = request.contains("lldvTarget");
+      if (!(hasTarget ? RequestFields(request, {"circuit","id","profileRevision","expectedId","lldvTarget"}) :
                RequestFields(request, {"circuit","id","profileRevision","expectedId"})) ||
           !Unsigned(request["profileRevision"]) || !Unsigned(request["expectedId"]) ||
           (request["id"] == 0) != (request["profileRevision"] == 0))
         return Error("invalid-request");
       std::array<uint64_t,3> target{};
-      if (bound && !ReadLldvTarget(request["lldvTarget"],target)) return Error("invalid-request");
+      if (hasTarget && (circuit != CurveCircuit::DvToLldv || request["id"] == 0 ||
+                        !ReadLldvTarget(request["lldvTarget"],target)))
+        return Error("invalid-request");
       const auto id = request["id"].get<uint64_t>(), revision = request["profileRevision"].get<uint64_t>();
-      if (id && m_assignment)
-      {
-        Snapshot snapshot;
-        if (!m_library.Read(snapshot)) return Error("storage-error");
-        const auto* profile = snapshot.Find(id);
-        if (!profile || profile->revision != revision) return Error("conflict");
-        if (const char* reason = m_assignment(circuit, *profile, target)) return Error(reason);
-      }
       return StoreResult(m_library.AssignChecked(circuit, id, revision, request["expectedId"].get<uint64_t>()));
     }
     Snapshot snapshot;
@@ -665,14 +645,15 @@ private:
       const auto result = ResolveProfile(snapshot, circuit, enabled, caps.value_or(Capabilities{}));
       auto response = Okay();
       const auto* remembered = snapshot.Assigned(circuit);
-      const bool neutral = enabled && remembered && NeutralProfile(*remembered);
+      const bool neutral = enabled && remembered && NeutralProcessingProfile(circuit, *remembered);
       const bool available = !enabled || !result.rememberedId || caps.has_value();
       const char* refusal = !neutral && available && result.active ? TargetRefusal(circuit, *result.active) : nullptr;
       const bool ready = !neutral && available && result.active && !refusal;
       response["status"] = neutral ? "neutral" : !available ? "unavailable" :
           refusal ? (std::string_view(refusal) == "target-unavailable" ? "unavailable" : "unsupported") :
           Admission(result.status);
-      response["reason"] = refusal ? refusal : !available && !neutral ? "capability-unavailable" : "";
+      response["reason"] = refusal ? refusal : !available && !neutral ? "capability-unavailable" :
+          !neutral && result.status == ProfileStatus::Unsupported ? "unsupported-profile" : "";
       response["rememberedId"] = result.rememberedId;
       response["requestedId"] = enabled ? result.rememberedId : 0;
       response["candidateId"] = ready ? result.active->id : 0;
@@ -708,7 +689,7 @@ private:
       if (enabled)
       {
         const auto caps = Capability(circuit);
-        if (NeutralProfile(*profile))
+        if (NeutralProcessingProfile(circuit, *profile))
         {
           status = "neutral";
           refusal = "neutral-profile";
@@ -718,7 +699,8 @@ private:
           status = "unavailable";
           refusal = "capability-unavailable";
         }
-        else if ((profile->curveEnabled && !caps->curve) || !caps->Supports(profile->tweaks) ||
+        else if (!SupportsProfileBase(circuit, *profile) ||
+                 (profile->curveEnabled && !caps->curve) || !caps->Supports(profile->tweaks) ||
                  (profile->advanced && !caps->advanced) ||
                  (profile->lut && !profile->lut->Identity() && !caps->lut))
         {
@@ -745,6 +727,5 @@ private:
   SessionHandler m_session;
   TargetValidator m_target;
   PreviewSampler m_preview;
-  AssignmentValidator m_assignment;
 };
 }

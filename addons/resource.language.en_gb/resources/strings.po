@@ -26600,7 +26600,7 @@ msgid "Playback mode"
 msgstr ""
 
 msgctxt "#40864"
-msgid "Disable TV dynamic tone mapping"
+msgid "Turn off TV tone mapping"
 msgstr ""
 
 msgctxt "#40865"
