@@ -27,6 +27,7 @@
 
 #include <tuple>
 #include <atomic>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -88,7 +89,8 @@ public:
 #ifdef HAVE_DVBRIDGE
   bool FlipDVBridgePage(CDVBridgeState& state, bool restore, bool async = false,
                         bool retainSignal = false, struct gbm_bo* bo = nullptr,
-                        unsigned hdr10Guard = 0);
+                        unsigned hdr10Guard = 0,
+                        const std::function<bool()>& stageGuiDestination = {});
   bool CompleteDVBridgePage(int timeoutMs = 0);
   bool SupportsNativeDVOutput(bool requireCurrentMode = true) const;
   bool SupportsDVOutputMode(bool requireCurrentMode = true) const;
@@ -192,7 +194,7 @@ protected:
   bool PrepareNativeCurveHDR(const VideoSourceSideData& source, bool pixelsChanged,
                              NativeCurveHDR& candidate) const;
   void AcceptNativeCurveHDR(NativeCurveHDR& candidate);
-  bool GuiHDR10SignalSupported() const;
+  bool GuiHDR10SignalSupported(std::optional<uint64_t> restoredBpc = {}) const;
   std::optional<uint64_t> StageGuiHDR10(bool hdr, unsigned whiteNits, NativeCurveHDR& packet);
   void CompleteGuiHDR10(bool hdr, uint64_t colorspace, NativeCurveHDR& packet);
   void DetachGuiHDR10();

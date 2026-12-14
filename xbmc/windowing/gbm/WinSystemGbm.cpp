@@ -1425,7 +1425,8 @@ bool CWinSystemGbm::CompleteDVBridgePage(int timeoutMs)
 }
 
 bool CWinSystemGbm::FlipDVBridgePage(CDVBridgeState& state, bool restore, bool async,
-                                    bool retainSignal, struct gbm_bo* bo, unsigned hdr10Guard)
+                                    bool retainSignal, struct gbm_bo* bo, unsigned hdr10Guard,
+                                    const std::function<bool()>& stageGuiDestination)
 {
   if (!CompleteDVBridgePage()) return false;
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
@@ -1452,7 +1453,11 @@ bool CWinSystemGbm::FlipDVBridgePage(CDVBridgeState& state, bool restore, bool a
   const auto stage = [&]() {
     // Restore the old transport first, then apply the destination frame's guard.
     // The NVIDIA head restart discards the request and must replay both.
-    return state.Stage(*drm, restore) && StageTransportPreferences() &&
+    if (!state.Stage(*drm, restore))
+      return false;
+    if (stageGuiDestination)
+      return stageGuiDestination();
+    return StageTransportPreferences() &&
            (!restore || !retainSignal || RequeueOutputProperties()) &&
            (!hdr10Guard || !drm->GetConnector()->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ||
             drm->AddProperty(drm->GetConnector(), "DVBRIDGE_HDR10_DEEP_COLOR", hdr10Guard));
@@ -2295,7 +2300,7 @@ std::pair<uint32_t, uint64_t> CWinSystemGbm::GuiConnectorEpoch() const
   return {id, id == m_lldvEdidConnector ? m_lldvEdidGeneration : 0};
 }
 
-bool CWinSystemGbm::GuiHDR10SignalSupported() const
+bool CWinSystemGbm::GuiHDR10SignalSupported(std::optional<uint64_t> restoredBpc) const
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
   if (!connector || !m_info || !m_info->SupportsHDRStaticMetadataType1() ||
@@ -2303,7 +2308,7 @@ bool CWinSystemGbm::GuiHDR10SignalSupported() const
       !connector->SupportsProperty("HDR_OUTPUT_METADATA"))
     return false;
   const bool yuv = IsYuvRequested();
-  const auto maxBpc = GetEffectiveMaxBpc();
+  const auto maxBpc = GetEffectiveMaxBpc(restoredBpc);
   return (!maxBpc || maxBpc >= 10) &&
          (!connector->GetType().starts_with("HDMI") || m_info->SupportsHDMI10Bit(yuv)) &&
          connector->GetPropertyEnumValue("Colorspace", yuv ? "BT2020_YCC" : "BT2020_RGB") &&
@@ -2369,6 +2374,7 @@ void CWinSystemGbm::DetachGuiHDR10()
   const auto drm = std::static_pointer_cast<CDRMAtomic>(m_DRM);
   const auto* connector = drm->GetConnector();
   m_queuedHdrMetadata = 0;
+  m_queuedColorspace.reset();
   m_hdrWire.reset();
   if (connector && drm->GuiHDRBaseline(connector, "HDR_OUTPUT_METADATA"))
   {

@@ -16,6 +16,7 @@
 #include <memory>
 #ifdef HAVE_DVBRIDGE
 #include "DVWindowRetirement.h"
+#include "drm/DVBridgeState.h"
 #include "GuiOutputPicture.h"
 #include "GuiOutputState.h"
 #include "threads/Event.h"
@@ -110,7 +111,9 @@ protected:
   void PrepareGuiOutput(bool gles);
   bool PresentGuiOutput(bool rendered, bool videoLayer);
   void SuspendGuiOutput();
-  void LeaveGuiOutputForModeset();
+  bool LeaveGuiOutputForModeset();
+  bool GuiDolbyOwnsOutput() const { return m_guiDolbyState.Captured(); }
+  bool GuiDolbyLimited() const { return m_guiDolbyLimited; }
 #endif
 
   EGLint m_renderableType{0};
@@ -129,6 +132,8 @@ protected:
   CGuiOutputState m_guiOutputState;
   CEvent m_guiOutputPresented{true};
   CGuiOutputPicture m_guiOutputPicture;
+  CDVBridgeState m_guiDolbyState;
+  bool m_guiDolbyLimited{};
   GuiOutputChoice m_guiOutput;
   std::optional<GuiOutputChoice> m_guiOutputFrame;
   GuiOutputDisplay m_guiOutputDisplay, m_guiOutputFrameDisplay;

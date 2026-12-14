@@ -251,6 +251,11 @@ bool CDVBridgeState::StagePlayerLed(CDRMAtomic& drm, uint64_t format, uint64_t b
          StageTransport(drm, false, format, {}, bpc);
 }
 
+bool CDVBridgeState::Owns(CDRMAtomic& drm) const
+{
+  return Captured() && m_owner == &drm && m_changes.front().object == drm.GetConnector();
+}
+
 bool CDVBridgeState::StageTransport(CDRMAtomic& drm, bool restore, uint64_t playerLedFormat,
                                    std::optional<uint64_t> broadcastRange,
                                    uint64_t playerLedBpc,
@@ -259,7 +264,7 @@ bool CDVBridgeState::StageTransport(CDRMAtomic& drm, bool restore, uint64_t play
                                    uint64_t sdrGuard,
                                    uint64_t nativeSdrFormat)
 {
-  if (!Captured() || m_owner != &drm || m_changes.front().object != drm.GetConnector())
+  if (!Owns(drm))
     return false;
   if (!restore && sdrMaxBpc &&
       (!Before("max bpc") || (!nativeSdrFormat && !Before(SDR_BT2020_DEEP_COLOR))))

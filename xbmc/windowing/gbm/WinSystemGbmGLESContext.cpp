@@ -277,7 +277,8 @@ bool CWinSystemGbmGLESContext::SetFullScreen(bool fullScreen,
                                              bool blankOtherDisplays)
 {
 #ifdef HAVE_DVBRIDGE
-  LeaveGuiOutputForModeset();
+  if (!LeaveGuiOutputForModeset())
+    return false;
   m_nativeKodiPQ = {};
   if (m_modeHold.Holding() == CModeChangeHold::Kind::STOP && HoldCB1Mode(res))
   {
@@ -4726,7 +4727,7 @@ bool CWinSystemGbmGLESContext::RestoreFailedHDR10Setup()
 bool CWinSystemGbmGLESContext::ConnectorPreferencesAllowed() const
 {
   const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
-  return !HasPendingDVBridgeRestore() && !m_dvOutputSurface && !HasPendingDVOutputSurface() &&
+  return !GuiDolbyOwnsOutput() && !HasPendingDVBridgeRestore() && !m_dvOutputSurface && !HasPendingDVOutputSurface() &&
       !m_nativeDVProperties && !m_cb1ConnectorState.Captured() &&
       !m_dvOrdinaryFrame && !m_dvEndPending &&
       (!drm || !drm->HasPendingCB1Page());
@@ -4768,6 +4769,8 @@ bool CWinSystemGbmGLESContext::CaptureCB1ConnectorPreferences()
 
 std::optional<bool> CWinSystemGbmGLESContext::TransportLimitedColor() const
 {
+  if (GuiDolbyOwnsOutput())
+    return GuiDolbyLimited();
   if (m_cb1RestoringPreferences) return m_cb1OrdinaryLimitedRange;
   // The driver applies YCbCr limited range to full-range intermediate RGB.
   if (m_sdrConversion && SDRHDMIYcbcr(
@@ -4979,6 +4982,8 @@ bool CWinSystemGbmGLESContext::BeginDVBridge()
 
 bool CWinSystemGbmGLESContext::SetVideoOutput(const VideoPicture* picture)
 {
+  if (picture && GuiDolbyOwnsOutput() && !LeaveGuiOutputForModeset())
+    return false;
 #ifdef CB1_HAS_HDR10_AI
   m_hdr10HandoffPending = false;
   m_hdr10HandoffPicture.reset();

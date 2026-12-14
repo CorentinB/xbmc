@@ -3422,6 +3422,7 @@ function startStudio() {
     'gui-output-hdr-disabled':'HDR output is disabled in Kodi.',
     'gui-output-partial-redraw':'This output requires full-screen GUI redraws.',
     'gui-output-hdr10-unsupported':'HDR10 is unavailable on this display or video output.',
+    'gui-output-tv-led-unsupported':'Dolby Vision TV-Led is unavailable at the current display timing.',
     'gui-output-preview-busy':'The output preview is unavailable or has expired.',
     'gui-output-unavailable':'This output is unavailable.'
   };

@@ -29366,3 +29366,7 @@ msgstr ""
 msgctxt "#43917"
 msgid "Enter a value between 80 and 150 nits."
 msgstr ""
+
+msgctxt "#43918"
+msgid "Dolby Vision TV-Led is unavailable at the current display timing."
+msgstr ""
