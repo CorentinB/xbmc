@@ -19,6 +19,7 @@
 #include "drm/DVBridgeState.h"
 #include "GuiOutputPicture.h"
 #include "GuiOutputState.h"
+#include "utils/DVBridgeLldv.h"
 #include "threads/Event.h"
 #endif
 
@@ -127,6 +128,7 @@ protected:
   std::shared_ptr<void> m_nativeDVProperties;
   GuiOutputDisplay GuiDisplay() const;
   bool GuiVideoBusy() const;
+  bool RetireGuiDolbyTransport();
   void RedrawGuiOutput();
   void RejectGuiOutput(GuiOutputChoice choice, GuiOutputDisplay display);
   CGuiOutputState m_guiOutputState;
@@ -140,6 +142,8 @@ protected:
   std::optional<std::pair<GuiOutputDisplay, GuiOutputChoice>> m_guiOutputRejected;
   uint64_t m_guiOutputOpening{};
   unsigned m_guiSDRRestoreFailures{};
+  DVBRIDGE::LldvTransport m_guiLldvFrame;
+  double m_guiLldvPeak{};
 
 #endif
 

@@ -146,7 +146,7 @@ public:
   std::optional<StudioDisplayEdid> GetStudioDisplayEdid(uint32_t connector, uint64_t generation) const;
   bool FlipPlayerLedPage(CDVBridgeState& state, const DVBRIDGE::LldvTransport& packed,
                          bool async = false, gbm_bo* carrier = nullptr,
-                         std::shared_ptr<void> lease = {});
+                         std::shared_ptr<void> lease = {}, bool guiOutput = false);
 #endif
 
   // holding the returned reference defers video plane teardown until it is released

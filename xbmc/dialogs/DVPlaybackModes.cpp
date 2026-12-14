@@ -3113,6 +3113,8 @@ int GuiOutputReason(std::string_view reason)
   if (reason == "gui-output-partial-redraw") return 43912;
   if (reason == "gui-output-hdr10-unsupported") return 43913;
   if (reason == "gui-output-tv-led-unsupported") return 43918;
+  if (reason == "gui-output-lldv-timing") return 43919;
+  if (reason == "gui-output-lldv-unsupported") return 43920;
   if (reason == "gui-output-preview-busy") return 43914;
   if (reason == "gui-output-unavailable") return 43915;
   if (reason == "stop-playback-to-change-display") return 43916;
@@ -3126,7 +3128,7 @@ StudioJson ReadGuiOutput(CWinSystemGbmEGLContext& window)
   const auto active = window.GuiOutputEffective();
   const auto trial = window.GuiOutputPreview();
   StudioJson options = StudioJson::array();
-  for (int i = 0; i < 3; ++i)
+  for (int i = 0; i < 4; ++i)
   {
     const auto* reason = window.GuiOutputUnavailable(static_cast<GuiOutputFormat>(i));
     options.push_back({{"value",i},{"label",StudioStrings().Get(43902+i)},

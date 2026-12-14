@@ -504,6 +504,9 @@ dialog h2 { font-size:1.6rem; }
 .setting-row .setting-scope { font-weight:600; color:var(--muted); }
 .output-settings-heading { color:var(--muted); font-size:.82rem; padding:10px 0 2px; }
 .output-settings-heading + .setting-row { border-top:0; }
+.gui-output-note { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:8px 0; color:var(--muted); }
+.gui-output-confirm { display:flex; flex-wrap:wrap; gap:8px; }
+.gui-output-confirm button { min-height:36px; }
 .output-settings .setting-control select { background:#22282b; border-color:#3d4549; }
 #passthrough-formats { border-top:1px solid var(--line); }
 #passthrough-formats summary { position:relative; display:flex; justify-content:space-between; gap:8px;

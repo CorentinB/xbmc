@@ -29370,3 +29370,11 @@ msgstr ""
 msgctxt "#43918"
 msgid "Dolby Vision TV-Led is unavailable at the current display timing."
 msgstr ""
+
+msgctxt "#43919"
+msgid "Dolby Vision LLDV is unavailable at the current refresh rate."
+msgstr ""
+
+msgctxt "#43920"
+msgid "No native Dolby Vision LLDV format is available on this display and output."
+msgstr ""

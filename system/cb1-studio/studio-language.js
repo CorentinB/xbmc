@@ -576,3 +576,23 @@ for(const [locale,labels] of Object.entries({
     "Limit highlights": limit,
   });
 }
+
+Object.assign(studioTranslations.fr_fr, {
+  "Kodi menu output":"Sortie des menus Kodi",
+  "Menu white (nits)":"Blanc des menus (nits)",
+  "Applies while Kodi is idle. Playback uses its own output.":"S’applique aux menus Kodi hors lecture.",
+  "Can you see the Kodi menu? The previous output returns automatically if you do not confirm.":"Les menus Kodi sont-ils visibles ? Sans confirmation, la sortie précédente revient automatiquement.",
+  "Keep output":"Garder cette sortie",
+  "Restore previous output":"Rétablir la sortie précédente",
+  "Waiting for the display…":"En attente de l’écran…",
+  "Active menu output":"Sortie des menus active",
+  "The display connection or refresh rate is changing.":"Changement de connexion écran ou de fréquence.",
+  "HDR output is disabled in Kodi.":"La sortie HDR est désactivée dans Kodi.",
+  "This output requires full-screen GUI redraws.":"Cette sortie nécessite un rafraîchissement complet des menus.",
+  "HDR10 is unavailable on this display or video output.":"Le HDR10 est indisponible sur cet écran ou cette sortie.",
+  "Dolby Vision TV-Led is unavailable at the current display timing.":"Le Dolby Vision TV-Led est indisponible à cette fréquence.",
+  "Dolby Vision LLDV is unavailable at the current refresh rate.":"Le Dolby Vision LLDV est indisponible à cette fréquence.",
+  "No native Dolby Vision LLDV format is available on this display and output.":"Aucun format Dolby Vision LLDV natif disponible pour cet écran et cette sortie.",
+  "The output preview is unavailable or has expired.":"L’aperçu de la sortie est indisponible ou a expiré.",
+  "This output is unavailable.":"Cette sortie est indisponible."
+});

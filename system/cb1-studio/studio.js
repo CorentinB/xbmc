@@ -3423,6 +3423,8 @@ function startStudio() {
     'gui-output-partial-redraw':'This output requires full-screen GUI redraws.',
     'gui-output-hdr10-unsupported':'HDR10 is unavailable on this display or video output.',
     'gui-output-tv-led-unsupported':'Dolby Vision TV-Led is unavailable at the current display timing.',
+    'gui-output-lldv-timing':'Dolby Vision LLDV is unavailable at the current refresh rate.',
+    'gui-output-lldv-unsupported':'No native Dolby Vision LLDV format is available on this display and output.',
     'gui-output-preview-busy':'The output preview is unavailable or has expired.',
     'gui-output-unavailable':'This output is unavailable.'
   };
@@ -3441,23 +3443,24 @@ function startStudio() {
   }
   function renderGuiOutput(snapshot){
     if(!snapshot)return '';
-    const p=snapshot.preview;
-    const fallback=!p&&snapshot.format!==snapshot.effective;
+    const p=snapshot.preview,playing=!!state.player?.playing;
+    const fallback=!playing&&!p&&snapshot.format!==snapshot.effective;
     const options=snapshot.options.map(o=>'<option value="'+o.value+'"'+
       ((p?.format??snapshot.format)===o.value?' selected':'')+(o.enabled?'':' disabled')+'>'+
       esc(t(o.label)+(o.reason?' · '+t(o.reason):''))+'</option>').join('');
-    const locked=state.player?.playing||p;
-    const white=(p?.format??snapshot.format)!==0?'<label for="gui-white">'+esc(t(snapshot.whiteLabel))+
-      '</label><input id="gui-white" type="number" min="80" max="150" step="1" value="'+
-      (p?.white??snapshot.white)+'"'+(locked?' disabled':'')+'>':'';
+    const locked=playing||!!p;
+    const white=(p?.format??snapshot.format)!==0?'<div class="setting-row"><label for="gui-white"><strong>'+
+      esc(t(snapshot.whiteLabel))+'</strong></label><div class="setting-control"><input id="gui-white" type="number"'+
+      ' min="80" max="150" step="1" value="'+(p?.white??snapshot.white)+'"'+(locked?' disabled':'')+'></div></div>':'';
     const note=p?.presented?'<span>'+esc(t('Can you see the Kodi menu? The previous output returns automatically if you do not confirm.'))+'</span>'+
-      '<button id="gui-keep" type="button">'+esc(t('Keep output'))+'</button> '+
-      '<button id="gui-restore" type="button">'+esc(t('Restore previous output'))+'</button>':
+      '<div class="gui-output-confirm"><button id="gui-keep" type="button">'+esc(t('Keep output'))+'</button> '+
+      '<button id="gui-restore" type="button">'+esc(t('Restore previous output'))+'</button></div>':
       p?esc(t('Waiting for the display…')):fallback?esc(t('Active menu output')+' · '+
         t(snapshot.options.find(o=>o.value===snapshot.effective)?.label||'SDR')):'';
-    return '<div class="setting-row"><label for="gui-output">'+esc(t(snapshot.label))+
-      '</label><select id="gui-output"'+(locked?' disabled':'')+'>'+options+'</select>'+
-      white+(note?'<div role="status">'+note+'</div>':'')+'</div>';
+    return '<div class="setting-row"><label for="gui-output"><strong>'+esc(t(snapshot.label))+
+      '</strong><small>'+esc(t('Applies while Kodi is idle. Playback uses its own output.'))+'</small></label>'+
+      '<div class="setting-control"><select id="gui-output"'+(locked?' disabled':'')+'>'+options+'</select></div></div>'+
+      white+(note?'<div class="gui-output-note" role="status">'+note+'</div>':'');
   }
   function renderOutputSettings(){
     const row=playbackSettings?.displayTarget,button=$('display-target');

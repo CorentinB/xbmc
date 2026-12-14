@@ -469,8 +469,17 @@ const char* CWinSystemGbmEGLContext::GuiOutputUnavailable(GuiOutputFormat format
       return "gui-output-tv-led-unsupported";
     return nullptr;
   }
-  if (format != GuiOutputFormat::HDR10)
-    return "gui-output-unavailable";
+  if (format == GuiOutputFormat::PlayerLed)
+  {
+    const auto status = GetLldvConnectorStatus();
+    if (status.display.status != DVBRIDGE::LldvEdidStatus::Ready || !status.driverFormats)
+      return "gui-output-lldv-unsupported";
+    if (!status.currentTiming || !status.timingCommitted)
+      return "gui-output-lldv-timing";
+    if (m_nWidth != 3840 || m_nHeight != 2160 || !DVBRIDGE::SelectGuiLldvTransport(status).connectorId)
+      return "gui-output-lldv-unsupported";
+    return nullptr;
+  }
   if (!GuiHDR10SignalSupported(m_guiDolbyState.Before("max bpc")) || !HasLldvRgb10Scanout())
     return "gui-output-hdr10-unsupported";
   return nullptr;
@@ -545,6 +554,10 @@ void CWinSystemGbmEGLContext::RejectGuiOutput(GuiOutputChoice choice, GuiOutputD
   CLog::Log(LOGWARNING, "CB1 GUI output {} rejected; preserving the accepted scanout",
             static_cast<int>(choice.format));
   CompleteDVOutputSurface(false);
+  if (m_guiOutput.format == GuiOutputFormat::SDR)
+    m_guiOutputPicture.Reset();
+  else if (choice.format == GuiOutputFormat::PlayerLed)
+    m_guiOutputPicture.ReleasePlayerLed();
   if (choice.format == GuiOutputFormat::SDR && m_guiOutput.format != GuiOutputFormat::SDR)
     ++m_guiSDRRestoreFailures;
   else
@@ -568,7 +581,7 @@ void CWinSystemGbmEGLContext::SuspendGuiOutput()
   m_guiSDRRestoreFailures = 0;
 }
 
-bool CWinSystemGbmEGLContext::LeaveGuiOutputForModeset()
+bool CWinSystemGbmEGLContext::RetireGuiDolbyTransport()
 {
   if (m_guiDolbyState.Captured())
   {
@@ -595,6 +608,17 @@ bool CWinSystemGbmEGLContext::LeaveGuiOutputForModeset()
       DeferConnectorPreferences();
     }
   }
+  return true;
+}
+
+bool CWinSystemGbmEGLContext::LeaveGuiOutputForModeset()
+{
+  if (m_guiOutputFrame && HasPendingDVOutputSurface() && !CompleteDVOutputSurface(false))
+    return false;
+  if (!RetireGuiDolbyTransport())
+    return false;
+  if (m_guiOutput.format != GuiOutputFormat::SDR || m_guiOutputFrame)
+    m_guiOutputPicture.Reset();
   if (m_guiOutput.format != GuiOutputFormat::SDR)
   {
     const bool hdr = m_guiOutput.format == GuiOutputFormat::HDR10;
@@ -602,7 +626,7 @@ bool CWinSystemGbmEGLContext::LeaveGuiOutputForModeset()
     if (hdr)
       DetachGuiHDR10();
   }
-  else if (m_guiOutputState.Trial())
+  else if (m_guiOutputState.Trial() || m_guiOutputFrame)
     SuspendGuiOutput();
   return true;
 }
@@ -645,6 +669,30 @@ void CWinSystemGbmEGLContext::PrepareGuiOutput(bool gles)
   if (choice.format == GuiOutputFormat::SDR && m_guiSDRRestoreFailures >= 2 &&
       display == m_guiOutputDisplay)
     choice = m_guiOutput; // Keep a responsive menu in the last coherent mode.
+  if (m_guiDolbyState.Captured() &&
+      ((choice.format == GuiOutputFormat::TVLed && m_guiOutput.format == GuiOutputFormat::PlayerLed) ||
+       (choice.format == GuiOutputFormat::PlayerLed && m_guiOutput.format == GuiOutputFormat::TVLed)))
+  {
+    if (!RetireGuiDolbyTransport())
+    {
+      RejectGuiOutput(choice, display);
+      return;
+    }
+    m_guiOutputPicture.ReleasePlayerLed();
+    m_guiOutput = {};
+  }
+  m_guiLldvFrame = {};
+  if (choice.format == GuiOutputFormat::PlayerLed)
+  {
+    const auto status = GetLldvConnectorStatus();
+    m_guiLldvFrame = DVBRIDGE::SelectGuiLldvTransport(status);
+    if (!m_guiLldvFrame.connectorId)
+    {
+      RejectGuiOutput(choice, display);
+      return;
+    }
+    m_guiLldvPeak = status.display.peak;
+  }
   const bool changed = choice != m_guiOutput || display != m_guiOutputDisplay;
   if (choice.format == GuiOutputFormat::SDR && m_guiOutput.format == GuiOutputFormat::SDR)
   {
@@ -665,7 +713,8 @@ void CWinSystemGbmEGLContext::PrepareGuiOutput(bool gles)
   UseDVOutputSurfaceTransaction(true);
   // If restoring SDR at 8 bits was refused, clear the HDR packet on the
   // already-accepted surface. SDR pixels can be carried by a 10-bit buffer.
-  const int depth = choice.format == GuiOutputFormat::HDR10 ? 10 :
+  const int depth = choice.format == GuiOutputFormat::PlayerLed ? m_guiLldvFrame.rgbScanoutBits :
+      choice.format == GuiOutputFormat::HDR10 ? 10 :
       (m_guiSDRRestoreFailures == 1 && display == m_guiOutputDisplay ? GetOutputBitDepth() : 8);
   const bool prepared = (choice.format == GuiOutputFormat::SDR || m_guiOutputPicture.Prepare(gles)) &&
                         SetVideoOutputDepth(nullptr, depth) && GetOutputBitDepth() == depth;
@@ -721,18 +770,21 @@ bool CWinSystemGbmEGLContext::PresentGuiOutput(bool rendered, bool videoLayer)
   const auto drm = std::static_pointer_cast<CDRMAtomic>(m_DRM);
   const bool hdr = choice->format == GuiOutputFormat::HDR10;
   const bool tvLed = choice->format == GuiOutputFormat::TVLed;
-  const bool needsCapture = tvLed && !m_guiDolbyState.Captured();
-  const bool restoring = !tvLed && m_guiDolbyState.Captured();
+  const bool playerLed = choice->format == GuiOutputFormat::PlayerLed;
+  const bool dolby = tvLed || playerLed;
+  const bool needsCapture = dolby && !m_guiDolbyState.Captured();
+  const bool restoring = !dolby && m_guiDolbyState.Captured();
   const bool changed = *choice != m_guiOutput || display != m_guiOutputDisplay;
   const bool leavingHDR = m_guiOutput.format == GuiOutputFormat::HDR10 && !hdr;
-  const bool stageHDR = changed && (hdr || (leavingHDR && !tvLed));
+  const bool stageHDR = changed && (hdr || (leavingHDR && !dolby));
   NativeCurveHDR packet;
   const bool limited = m_guiDolbyState.Captured() ? m_guiDolbyLimited : UseLimitedColor();
   if (needsCapture)
     m_guiDolbyLimited = limited;
   const auto* info = needsCapture ? GetDisplayInfo() : nullptr;
   const bool transport = !needsCapture || (info && !GuiOutputUnavailable(choice->format) &&
-      m_guiDolbyState.Capture(*drm, 0, info->GetDolbyVisionCaps().legacy_vsif));
+      (playerLed ? m_guiDolbyState.CapturePlayerLed(*drm) :
+                   m_guiDolbyState.Capture(*drm, 0, info->GetDolbyVisionCaps().legacy_vsif)));
   std::optional<uint64_t> colorspace;
   const auto stageGuiDestination = [&] {
     if (stageHDR)
@@ -745,11 +797,16 @@ bool CWinSystemGbmEGLContext::PresentGuiOutput(bool rendered, bool videoLayer)
   };
   const bool encoded = transport &&
       (!hdr || m_guiOutputPicture.Render(m_nWidth, m_nHeight, choice->whiteNits, limited)) &&
-      (!tvLed || m_guiOutputPicture.RenderTVLed(m_nWidth, m_nHeight, choice->whiteNits, limited));
+      (!tvLed || m_guiOutputPicture.RenderTVLed(m_nWidth, m_nHeight, choice->whiteNits, limited)) &&
+      (!playerLed || m_guiOutputPicture.RenderPlayerLed(m_nWidth, m_nHeight, choice->whiteNits,
+          limited, m_guiLldvPeak, m_guiLldvFrame.rgbScanoutBits,
+          DVBRIDGE::LldvUses10Bits(m_guiLldvFrame.format) ? 10 : 12));
   auto& surface = m_GBM->GetDevice().GetSurface();
   auto* bo = encoded && m_eglContext.TrySwapBuffers() ? surface.LockTransactionalBuffer() : nullptr;
   bool accepted;
-  if (bo && (tvLed || restoring))
+  if (bo && playerLed)
+    accepted = FlipPlayerLedPage(m_guiDolbyState, m_guiLldvFrame, false, bo, {}, true);
+  else if (bo && (tvLed || restoring))
     accepted = FlipDVBridgePage(m_guiDolbyState, restoring, false, false, bo, 0, stageGuiDestination);
   else
   {
@@ -770,7 +827,10 @@ bool CWinSystemGbmEGLContext::PresentGuiOutput(bool rendered, bool videoLayer)
   else if (leavingHDR)
     DetachGuiHDR10();
   if (restoring)
+  {
+    m_guiOutputPicture.ReleasePlayerLed();
     DeferConnectorPreferences();
+  }
   m_guiOutput = *choice;
   m_guiOutputDisplay = display;
   if (!surfaceAccepted)
@@ -782,7 +842,10 @@ bool CWinSystemGbmEGLContext::PresentGuiOutput(bool rendered, bool videoLayer)
     return true;
   }
   if (choice->format == GuiOutputFormat::SDR)
+  {
+    m_guiOutputPicture.Reset();
     m_guiSDRRestoreFailures = 0;
+  }
   m_guiOutputState.Presented(*choice, CGuiOutputState::Clock::now());
   if (m_guiOutputState.Trial() && m_guiOutputState.Trial()->presented)
     m_guiOutputPresented.Set();

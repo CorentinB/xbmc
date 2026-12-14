@@ -9,6 +9,9 @@ extern "C"
 {
 #include <dvbridge_core.h>
 #include <dvbridge_gl_pack.h>
+#include <dvbridge_render.h>
+#include <libplacebo/opengl.h>
+#include <EGL/egl.h>
 #include <libavutil/dovi_meta.h>
 #include <libavutil/mem.h>
 }
@@ -36,6 +39,7 @@ uniform vec2 inputRange;
 uniform vec2 outputRange;
 uniform float white;
 uniform bool flip;
+uniform float linearScale;
 out vec4 color;
 
 float linearize(float value)
@@ -62,8 +66,9 @@ void main()
     0.627404, 0.069097, 0.016391,
     0.329283, 0.919540, 0.088013,
     0.043313, 0.011362, 0.895596);
-  color = vec4(pq(clamp(toBT2020 * linear, 0.0, 1.0) * white) *
-               outputRange.x + outputRange.y, 1.0);
+  vec3 wide = clamp(toBT2020 * linear, 0.0, 1.0);
+  color = vec4(linearScale > 0.0 ? wide * linearScale :
+               pq(wide * white) * outputRange.x + outputRange.y, 1.0);
 }
 )";
 
@@ -134,6 +139,38 @@ GLuint Compile(GLenum type, const std::string& header, const char* body)
 }
 } // namespace
 
+struct CGuiOutputPicture::PlayerLed
+{
+  pl_opengl gl{};
+  dvbridge_renderer* renderer{};
+  pl_tex carrier{};
+
+  bool Initialize()
+  {
+    pl_opengl_params params{};
+    params.get_proc_addr = eglGetProcAddress;
+    params.egl_display = eglGetCurrentDisplay();
+    params.egl_context = eglGetCurrentContext();
+    gl = pl_opengl_create(nullptr, &params);
+    if (!gl)
+      return false;
+    renderer = dvbridge_renderer_create(gl->gpu);
+    return renderer != nullptr;
+  }
+
+  ~PlayerLed()
+  {
+    if (carrier)
+      pl_tex_destroy(gl->gpu, &carrier);
+    if (renderer)
+      dvbridge_renderer_destroy(renderer);
+    if (gl)
+      pl_opengl_destroy(&gl);
+  }
+};
+
+CGuiOutputPicture::CGuiOutputPicture() = default;
+
 CGuiOutputPicture::~CGuiOutputPicture()
 {
   Reset();
@@ -168,6 +205,7 @@ bool CGuiOutputPicture::Prepare(bool gles)
     m_outputRange = glGetUniformLocation(m_program, "outputRange");
     m_white = glGetUniformLocation(m_program, "white");
     m_flip = glGetUniformLocation(m_program, "flip");
+    m_linearScale = glGetUniformLocation(m_program, "linearScale");
     glGenVertexArrays(1, &m_vao);
     glGenTextures(1, &m_input);
     if (m_vao && m_input)
@@ -178,7 +216,7 @@ bool CGuiOutputPicture::Prepare(bool gles)
 }
 
 bool CGuiOutputPicture::Render(int width, int height, unsigned whiteNits, bool limited,
-                               unsigned framebuffer, bool flip)
+                               unsigned framebuffer, bool flip, float linearScale)
 {
   if (!m_program || width <= 0 || height <= 0 || glGetError() != GL_NO_ERROR)
     return false;
@@ -227,6 +265,7 @@ bool CGuiOutputPicture::Render(int width, int height, unsigned whiteNits, bool l
                               limited && !framebuffer ? 64.0f / 1023.0f : 0.0f);
     glUniform1f(m_white, whiteNits / 10000.0f);
     glUniform1i(m_flip, flip);
+    glUniform1f(m_linearScale, linearScale);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     okay = glGetError() == GL_NO_ERROR;
   }
@@ -247,9 +286,10 @@ bool CGuiOutputPicture::Render(int width, int height, unsigned whiteNits, bool l
   return okay;
 }
 
-bool CGuiOutputPicture::PrepareIntermediate(int width, int height)
+bool CGuiOutputPicture::PrepareIntermediate(int width, int height, bool float32)
 {
-  if (m_pqFB && m_pqWidth == width && m_pqHeight == height)
+  const unsigned format = float32 ? GL_RGBA32F : GL_RGBA16F;
+  if (m_pqFB && m_pqWidth == width && m_pqHeight == height && m_pqFormat == format)
     return true;
   GLint draw{}, binding{};
   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
@@ -259,7 +299,8 @@ bool CGuiOutputPicture::PrepareIntermediate(int width, int height)
   if (!m_pqFB)
     glGenFramebuffers(1, &m_pqFB);
   glBindTexture(GL_TEXTURE_2D, m_pqTexture);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+  glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, GL_RGBA,
+               float32 ? GL_FLOAT : GL_HALF_FLOAT, nullptr);
   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_pqFB);
   glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_pqTexture, 0);
   const bool ready = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
@@ -268,6 +309,7 @@ bool CGuiOutputPicture::PrepareIntermediate(int width, int height)
   glBindTexture(GL_TEXTURE_2D, binding);
   m_pqWidth = ready ? width : 0;
   m_pqHeight = ready ? height : 0;
+  m_pqFormat = ready ? format : 0;
   return ready;
 }
 
@@ -285,6 +327,108 @@ bool CGuiOutputPicture::RenderTVLed(int width, int height, unsigned whiteNits, b
       Render(width, height, whiteNits, limited, m_pqFB, true) &&
       // The OpenGL backbuffer origin is bottom left; metadata starts at display top left.
       dvbridge_gl_pack(m_packer, m_pqTexture, 0, width, height, m_packets.data(), m_packetCount, true);
+}
+
+bool CGuiOutputPicture::RenderPlayerLed(int width, int height, unsigned whiteNits, bool limited,
+                                       double peakNits, unsigned scanoutBits, unsigned transportBits)
+{
+  if (peakNits < 50 || peakNits > 10000 || !PrepareIntermediate(width, height, true))
+    return false;
+  if (!m_playerLed)
+  {
+    auto output = std::make_unique<PlayerLed>();
+    if (!output->Initialize())
+      return false;
+    m_playerLed = std::move(output);
+  }
+  // The idle menu starts in BT.709 and stays display-referred. The common
+  // player-led packer consumes linear BT.2020 relative to the sink peak.
+  dvbridge_policy policy{};
+  policy.mode = DVBRIDGE_MODE_PLAYER_LED;
+  policy.tv = {peakNits, DVBRIDGE_PANEL_UNSET, DVBRIDGE_GAMUT_BT2020};
+  const float scale = static_cast<float>(std::min<double>(whiteNits, peakNits) / peakNits);
+  if (!Render(width, height, whiteNits, limited, m_pqFB, false, scale))
+    return false;
+
+  const auto gpu = m_playerLed->gl->gpu;
+  pl_opengl_wrap_params input{};
+  input.texture = m_pqTexture;
+  input.iformat = GL_RGBA32F;
+  input.width = width;
+  input.height = height;
+  auto source = pl_opengl_wrap(gpu, &input);
+  if (!source)
+    return false;
+
+  GLint draw{}, read{};
+  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  bool accepted = false;
+  if (scanoutBits > 8)
+  {
+    pl_opengl_wrap_params scanout{};
+    scanout.width = width;
+    scanout.height = height;
+    auto target = pl_opengl_wrap(gpu, &scanout);
+    accepted = target && dvbridge_resolve_player_led_rgb10(m_playerLed->renderer, &policy,
+                                                           source, target, false);
+    pl_tex_destroy(gpu, &target);
+  }
+  else
+  {
+    pl_tex_params params{};
+    params.w = width;
+    params.h = height;
+    params.format = pl_find_named_fmt(gpu, "rgba8");
+    params.renderable = true;
+    params.blit_src = true;
+    if (params.format && pl_tex_recreate(gpu, &m_playerLed->carrier, &params) &&
+        dvbridge_pack_player_led_422(m_playerLed->renderer, &policy, source,
+                                   m_playerLed->carrier, transportBits, false))
+    {
+      unsigned fbo{};
+      pl_opengl_unwrap(gpu, m_playerLed->carrier, nullptr, nullptr, &fbo);
+      if (fbo)
+      {
+        const bool scissor = glIsEnabled(GL_SCISSOR_TEST);
+        const bool dither = glIsEnabled(GL_DITHER);
+#if defined(HAS_GL)
+        const bool srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+        glDisable(GL_FRAMEBUFFER_SRGB);
+#endif
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_DITHER);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        accepted = glGetError() == GL_NO_ERROR;
+        if (scissor)
+          glEnable(GL_SCISSOR_TEST);
+        if (dither)
+          glEnable(GL_DITHER);
+#if defined(HAS_GL)
+        if (srgb)
+          glEnable(GL_FRAMEBUFFER_SRGB);
+#endif
+      }
+    }
+  }
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+  pl_tex_destroy(gpu, &source);
+  return accepted;
+}
+
+void CGuiOutputPicture::ReleasePlayerLed()
+{
+  m_playerLed.reset();
+  if (m_pqFormat != GL_RGBA32F)
+    return;
+  glDeleteFramebuffers(1, &m_pqFB);
+  glDeleteTextures(1, &m_pqTexture);
+  m_pqFB = m_pqTexture = m_pqFormat = 0;
+  m_pqWidth = m_pqHeight = 0;
 }
 
 bool CGuiOutputPicture::RestoreSDR(int width, int height)
@@ -330,6 +474,7 @@ bool CGuiOutputPicture::RestoreSDR(int width, int height)
 
 void CGuiOutputPicture::Reset()
 {
+  ReleasePlayerLed();
   if (m_packer)
     dvbridge_gl_packer_destroy(m_packer);
   m_packer = nullptr;

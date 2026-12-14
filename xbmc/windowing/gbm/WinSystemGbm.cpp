@@ -2519,19 +2519,29 @@ int LldvTimingIndex(const drmModeModeInfo* mode, bool cta93FractionalOnly)
 
 bool CWinSystemGbm::FlipPlayerLedPage(CDVBridgeState& state,
                                      const DVBRIDGE::LldvTransport& packed, bool async,
-                                     gbm_bo* carrier, std::shared_ptr<void> lease)
+                                     gbm_bo* carrier, std::shared_ptr<void> lease, bool guiOutput)
 {
   using namespace DVBRIDGE;
-  if (!CompleteDVBridgePage()) return false;
+  if (!CompleteDVBridgePage())
+  {
+    if (guiOutput && carrier && m_GBM)
+      m_GBM->GetDevice().GetSurface().CompleteTransactionalBuffer(false);
+    return false;
+  }
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
   if (!drm) return false;
-  const auto reject = [&]() { return drm->FlipPageTransactional(nullptr); };
+  const auto reject = [&]() {
+    if (guiOutput && carrier && m_GBM)
+      m_GBM->GetDevice().GetSurface().CompleteTransactionalBuffer(false);
+    return drm->FlipPageTransactional(nullptr);
+  };
   if (!m_GBM || drm->IsSDRRestorePending()) return reject();
 
   const auto status = GetLldvConnectorStatus();
   const int preference = packed.forced ? LLDV_FORCE_422_10 :
       packed.experimentalPacked12 ? LLDV_PACKED_422_12 : static_cast<int>(packed.format);
-  if (!packed.connectorId || !(packed == SelectLldvTransport(status, preference)))
+  const auto admitted = guiOutput ? SelectGuiLldvTransport(status) : SelectLldvTransport(status, preference);
+  if (!packed.connectorId || !(packed == admitted))
     return reject();
 
   const char* name = packed.rgbScanoutBits > 8 ? LldvNativeEnumName(packed.format) :
@@ -2545,8 +2555,8 @@ bool CWinSystemGbm::FlipPlayerLedPage(CDVBridgeState& state,
 
   // The caller has swapped the packed carrier into the existing GBM surface.
   auto& surface = m_GBM->GetDevice().GetSurface();
-  auto* bo = carrier ? surface.AdoptTransactionalBuffer(carrier, std::move(lease)) :
-                       surface.LockTransactionalBuffer();
+  auto* bo = guiOutput ? carrier : carrier ? surface.AdoptTransactionalBuffer(carrier, std::move(lease)) :
+                                        surface.LockTransactionalBuffer();
   if (!bo) return reject();
   const auto format = gbm_bo_get_format(bo);
   const bool validFormat = packed.rgbScanoutBits == 16 ? format == DRM_FORMAT_ABGR16161616 :
@@ -2556,7 +2566,8 @@ bool CWinSystemGbm::FlipPlayerLedPage(CDVBridgeState& state,
       (format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888);
   const bool ready = validFormat &&
       gbm_bo_get_width(bo) == 3840 && gbm_bo_get_height(bo) == 2160 &&
-      state.StagePlayerLed(*drm, *value, packed.rgbScanoutBits == 16 ? 12 : packed.rgbScanoutBits) && StageTransportPreferences();
+      state.StagePlayerLed(*drm, *value, packed.rgbScanoutBits == 16 ? 12 : packed.rgbScanoutBits) &&
+      (guiOutput || StageTransportPreferences());
   const bool stable = status.timingCommitted && status.active == packed.format &&
                       status.activeForced == packed.forced &&
                       status.activeRgbScanoutBits == packed.rgbScanoutBits &&
@@ -2574,7 +2585,7 @@ bool CWinSystemGbm::FlipPlayerLedPage(CDVBridgeState& state,
   bool formatRejected = false;
   const bool accepted = drm->FlipPageTransactional(ready ? bo : nullptr, false, async && stable,
       ready && !stable && timing >= 0 ? &formatRejected : nullptr);
-  if (formatRejected)
+  if (formatRejected && !guiOutput)
   {
     std::lock_guard lock(m_lldvEdidMutex);
     if (packed.connectorId == m_lldvEdidConnector && packed.edidGeneration == m_lldvEdidGeneration)
