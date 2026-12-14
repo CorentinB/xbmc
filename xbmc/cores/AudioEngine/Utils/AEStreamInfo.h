@@ -71,7 +71,11 @@ public:
    \brief Only sync on streams of the same family (AC3/E-AC3, DTS, TrueHD) as type.
    STREAM_TYPE_NULL (the default) accepts any family.
    */
-  void SetExpectedType(CAEStreamInfo::DataType type) { m_expectedType = type; }
+  void SetExpectedType(CAEStreamInfo::DataType type)
+  {
+    m_expectedType = type;
+    m_dolbyJocSeen = false;
+  }
   void SetDTSHDMA(bool value) { m_dtsHDMA = value; }
   unsigned int IsValid() const { return m_hasSync; }
   unsigned int GetSampleRate() const { return m_info.m_sampleRate; }
@@ -110,6 +114,7 @@ private:
 
   bool m_dolbyDialnorm = false;
   bool m_knownJoc = false;
+  bool m_dolbyJocSeen = false;
   bool m_trueHdDialnorm = false;
   bool m_dtsDialnorm = false;
 
@@ -119,7 +124,11 @@ private:
   bool AllowsAC3() const;
   bool AllowsDTS() const;
   bool AllowsTrueHD() const;
-  bool TrySyncAC3(uint8_t *data, unsigned int size, bool resyncing, bool wantEAC3dependent);
+  bool TrySyncAC3(uint8_t* data, unsigned int size, bool resyncing);
+  bool CollectEac3Dependents(const uint8_t* data,
+                             unsigned int size,
+                             unsigned int blocks,
+                             unsigned int sampleRate);
   unsigned int SyncAC3(uint8_t *data, unsigned int size);
   unsigned int SyncDTS(uint8_t *data, unsigned int size);
   unsigned int SyncTrueHD(uint8_t *data, unsigned int size);

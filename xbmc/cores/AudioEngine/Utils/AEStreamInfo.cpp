@@ -215,7 +215,7 @@ void CAEStreamParser::ReadBufferedDolbyFrame(uint8_t** buffer, unsigned int* buf
       m_bufferSize >= 8 && m_bufferSize >= m_needBytes)
   {
     m_needBytes = 0;
-    if (TrySyncAC3(m_buffer, m_bufferSize, false, false) && !m_needBytes && m_fsize &&
+    if (TrySyncAC3(m_buffer, m_bufferSize, false) && !m_needBytes && m_fsize &&
         m_fsize <= m_bufferSize)
     {
       GetPacket(buffer, bufferSize);
@@ -336,16 +336,19 @@ bool ReadEac3BsiWithoutExtensions(HeaderBits& bits,
                                   bool lfe,
                                   unsigned int rateCode,
                                   unsigned int blocks,
-                                  bool converted,
-                                  bool* startsBurst = nullptr)
+                                  unsigned int streamType,
+                                  bool* startsBurst = nullptr,
+                                  bool* joc = nullptr)
 {
+  if (streamType == 1)
+    bits.SkipOptional(16); // chanmape and chanmap
   if (bits.Read(1)) // mixmdate
   {
     if (mode > 2)
       bits.Skip(2 + ((mode & 1) ? 6 : 0) + ((mode & 4) ? 6 : 0));
     if (lfe)
       bits.SkipOptional(5);
-    if (!converted)
+    if (streamType == 0)
     {
       bits.SkipOptional(6); // program scale
       if (!mode)
@@ -388,13 +391,63 @@ bool ReadEac3BsiWithoutExtensions(HeaderBits& bits,
     if (rateCode != 3)
       bits.Skip(1);
   }
-  const bool converterSync = blocks == 6 || bits.Read(1); // blkid or convsync
-  if (converted && converterSync)
+  const bool converterSync = blocks == 6 || (streamType != 1 && bits.Read(1));
+  if (streamType == 2 && converterSync)
     bits.Skip(6); // frmsizecod
   const bool additionalBsi = bits.Read(1);
   if (startsBurst)
     *startsBurst = bits.Valid() && converterSync;
+  if (additionalBsi && joc)
+  {
+    const unsigned int bytes = bits.Read(6) + 1;
+    const unsigned int flags = bits.Read(8);
+    bits.Skip((bytes - 1) * 8);
+    *joc = bits.Valid() && bytes > 1 && (flags & 1);
+  }
   return bits.Valid() && !additionalBsi;
+}
+
+bool Eac3HasJoc(const uint8_t* data, unsigned int size)
+{
+  for (unsigned int offset = 0; size - offset >= 8;)
+  {
+    const uint8_t* frame = data + offset;
+    const unsigned int bsid = frame[5] >> 3;
+    if (frame[0] != 0x0b || frame[1] != 0x77 || bsid > 16)
+      return false;
+    if (bsid <= 10 && ((frame[4] >> 6) == 3 || (frame[4] & 63) > 37))
+      return false;
+    const unsigned int bytes = bsid > 10 ?
+        2 * ((((frame[2] & 7) << 8) | frame[3]) + 1) :
+        Ac3FrameSize(frame[4] >> 6, frame[4] & 63);
+    if (bytes < 8 || bytes > size - offset)
+      return false;
+    offset += bytes;
+    if (bsid <= 10)
+      continue;
+
+    const unsigned int streamType = frame[2] >> 6;
+    const unsigned int rateCode = frame[4] >> 6;
+    const unsigned int code = (frame[4] >> 4) & 3;
+    if (streamType == 3 || (rateCode == 3 && code == 3))
+      return false;
+    const unsigned int mode = (frame[4] >> 1) & 7;
+    const unsigned int blocks = rateCode == 3 ? 6 : AC3BlkCod[code];
+    HeaderBits bits(frame, (bytes - 2) * 8, 45);
+    bits.Skip(5); // dialnorm
+    bits.SkipOptional(8);
+    if (!mode)
+    {
+      bits.Skip(5);
+      bits.SkipOptional(8);
+    }
+    bool joc = false;
+    ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode, blocks,
+                                 streamType, nullptr, &joc);
+    if (joc && av_crc(av_crc_get_table(AV_CRC_16_ANSI), 0, frame + 2, bytes - 2) == 0)
+      return true;
+  }
+  return false;
 }
 
 void NeutralizeDolbyDialnorm(uint8_t* frame, unsigned int size, bool knownJoc)
@@ -457,7 +510,7 @@ void NeutralizeDolbyDialnorm(uint8_t* frame, unsigned int size, bool knownJoc)
       return;
     const unsigned int blocks = rateCode == 3 ? 6 : AC3BlkCod[code];
     if (!ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode,
-                                     blocks, streamType == 2))
+                                     blocks, streamType))
       return;
 
     // Skip fields and auxiliary data can carry protected EMDF even without JOC.
@@ -646,8 +699,7 @@ bool CAEStreamParser::Eac3StartsBurst(const uint8_t* frame, unsigned int size)
     bits.SkipOptional(8);
   }
   bool startsBurst = false;
-  ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode, blocks, streamType == 2,
-                               &startsBurst);
+  ReadEac3BsiWithoutExtensions(bits, mode, (frame[4] & 1) != 0, rateCode, blocks, streamType, &startsBurst);
   return startsBurst;
 }
 
@@ -700,10 +752,12 @@ void CAEStreamParser::GetPacket(uint8_t** buffer, unsigned int* bufferSize)
 
     // copy the data into the buffer and update the size
     memcpy(*buffer, m_buffer, size);
+    if (!m_dolbyJocSeen && m_info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3)
+      m_dolbyJocSeen = m_knownJoc || Eac3HasJoc(m_buffer, size);
     if (m_dolbyDialnorm &&
         (m_info.m_type == CAEStreamInfo::STREAM_TYPE_AC3 ||
          m_info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3))
-      NeutralizeDolbyDialnorm(*buffer, size, m_knownJoc);
+      NeutralizeDolbyDialnorm(*buffer, size, m_knownJoc || m_dolbyJocSeen);
     else if (m_trueHdDialnorm && m_info.m_type == CAEStreamInfo::STREAM_TYPE_TRUEHD)
       NeutralizeTrueHdDialnorm(*buffer, size);
     else if (m_dtsDialnorm && m_info.m_type >= CAEStreamInfo::STREAM_TYPE_DTS_512 &&
@@ -795,10 +849,54 @@ unsigned int CAEStreamParser::DetectType(uint8_t* data, unsigned int size)
   return possible ? possible : skipped;
 }
 
-bool CAEStreamParser::TrySyncAC3(uint8_t* data,
-                                 unsigned int size,
-                                 bool resyncing,
-                                 bool wantEAC3dependent)
+bool CAEStreamParser::CollectEac3Dependents(const uint8_t* data,
+                                             unsigned int size,
+                                             unsigned int blocks,
+                                             unsigned int sampleRate)
+{
+  unsigned int bytes = m_fsize;
+  for (unsigned int id = 0; id < 8; ++id)
+  {
+    if (size < bytes + 8)
+    {
+      m_needBytes = bytes + 8;
+      m_fsize = 0;
+      return false;
+    }
+
+    const uint8_t* frame = data + bytes;
+    const unsigned int bsid = frame[5] >> 3;
+    if (frame[0] != 0x0b || frame[1] != 0x77 || bsid <= 10 || bsid > 16 ||
+        frame[2] >> 3 != (8u | id))
+      break;
+    const unsigned int rateCode = frame[4] >> 6;
+    const unsigned int code = (frame[4] >> 4) & 3;
+    if (rateCode == 3 && code == 3)
+      break;
+    const unsigned int rate = rateCode == 3 ? AC3FSCod[code] >> 1 : AC3FSCod[rateCode];
+    const unsigned int dependentBlocks = rateCode == 3 ? 6 : AC3BlkCod[code];
+    if (rate != sampleRate || dependentBlocks != blocks)
+      break;
+
+    const unsigned int dependentBytes = 2 * ((((frame[2] & 7) << 8) | frame[3]) + 1);
+    if (dependentBytes < 8)
+      break;
+    bytes += dependentBytes;
+    if (size < bytes)
+    {
+      m_needBytes = bytes;
+      m_fsize = 0;
+      return false;
+    }
+    // ETSI TS 102 366 E.2.8.5 marks the final dependent with compre.
+    if (frame[6] & 0x20)
+      break;
+  }
+  m_fsize = bytes;
+  return true;
+}
+
+bool CAEStreamParser::TrySyncAC3(uint8_t* data, unsigned int size, bool resyncing)
 {
   if (size < 8)
     return false;
@@ -830,9 +928,6 @@ bool CAEStreamParser::TrySyncAC3(uint8_t* data,
   {
     // Normal AC-3
 
-    if (wantEAC3dependent)
-      return false;
-
     uint8_t fscod = data[4] >> 6;
     uint8_t frmsizecod = data[4] & 0x3F;
     if (fscod == 3 || frmsizecod > 37)
@@ -845,27 +940,27 @@ bool CAEStreamParser::TrySyncAC3(uint8_t* data,
     m_info.m_sampleRate = AC3FSCod[fscod];
 
     // dont do extensive testing if we have not lost sync
-    if (m_info.m_type == CAEStreamInfo::STREAM_TYPE_AC3 && !resyncing)
+    if (m_info.m_type == CAEStreamInfo::STREAM_TYPE_AC3 && !resyncing &&
+        m_expectedType != CAEStreamInfo::STREAM_TYPE_EAC3)
       return true;
 
-    // this may be the main stream of EAC3
-    unsigned int fsizeMain = m_fsize;
-    unsigned int reqBytes = fsizeMain + 8;
-    if (size < reqBytes)
+    // A six-block AC-3 core can carry E-AC-3 dependent substreams.
+    const unsigned int primaryBytes = m_fsize;
+    const unsigned int coreRate = m_info.m_sampleRate >> (bsid > 8 ? bsid - 8 : 0);
+    if (!CollectEac3Dependents(data, size, 6, coreRate))
+      return true;
+    if (m_fsize > primaryBytes)
     {
-      // not enough data to check for E-AC3 dependent frame, request more
-      m_needBytes = reqBytes;
-      m_fsize = 0;
-      // no need to resync => return true
+      m_hasSync = true;
+      m_syncFunc = &CAEStreamParser::SyncAC3;
+      m_info.m_type = CAEStreamInfo::STREAM_TYPE_EAC3;
+      m_info.m_sampleRate = coreRate;
+      m_info.m_channels = AC3Channels[acmod] + lfeon;
+      m_info.m_frameSize = m_fsize;
+      m_info.m_repeat = 1;
       return true;
     }
-    m_info.m_frameSize = fsizeMain;
-    if (TrySyncAC3(data + fsizeMain, size - fsizeMain, resyncing, true))
-    {
-      // concatenate the main and dependent frames
-      m_fsize += fsizeMain;
-      return true;
-    }
+    m_info.m_frameSize = 0;
 
     unsigned int crc_size;
     // if we have enough data, validate the entire packet, else try to validate crc2 (5/8 of the packet)
@@ -894,10 +989,7 @@ bool CAEStreamParser::TrySyncAC3(uint8_t* data,
   {
     // Enhanced AC-3
     uint8_t strmtyp = data[2] >> 6;
-    if (strmtyp == 3)
-      return false;
-
-    if (strmtyp != 1 && wantEAC3dependent)
+    if (strmtyp == 1 || strmtyp == 3)
       return false;
 
     unsigned int framesize = (((data[2] & 0x7) << 8) | data[3]) + 1;
@@ -924,28 +1016,10 @@ bool CAEStreamParser::TrySyncAC3(uint8_t* data,
     m_fsize = framesize << 1;
     m_info.m_repeat = MAX_EAC3_BLOCKS / blocks;
 
-    // EAC3 can have a dependent stream too
-    if (!wantEAC3dependent)
-    {
-      unsigned int fsizeMain = m_fsize;
-      unsigned int reqBytes = fsizeMain + 8;
-      if (size < reqBytes)
-      {
-        // not enough data to check for E-AC3 dependent frame, request more
-        m_needBytes = reqBytes;
-        m_fsize = 0;
-        // no need to resync => return true
-        return true;
-      }
-      m_info.m_frameSize = fsizeMain;
-      if (TrySyncAC3(data + fsizeMain, size - fsizeMain, resyncing, true))
-      {
-        // concatenate the main and dependent frames
-        m_fsize += fsizeMain;
-        return true;
-      }
-    }
+    if (!CollectEac3Dependents(data, size, blocks, m_info.m_sampleRate))
+      return true;
 
+    m_info.m_frameSize = m_fsize;
     if (m_info.m_type == CAEStreamInfo::STREAM_TYPE_EAC3 && m_hasSync && !resyncing)
       return true;
 
@@ -954,7 +1028,6 @@ bool CAEStreamParser::TrySyncAC3(uint8_t* data,
     m_info.m_channels = AC3Channels[acmod] + lfeon;
     m_syncFunc = &CAEStreamParser::SyncAC3;
     m_info.m_type = CAEStreamInfo::STREAM_TYPE_EAC3;
-    m_info.m_frameSize += m_fsize;
 
     CLog::Log(LOGINFO, "CAEStreamParser::TrySyncAC3 - E-AC3 stream detected ({} channels, {}Hz)",
               m_info.m_channels, m_info.m_sampleRate);
@@ -969,7 +1042,7 @@ unsigned int CAEStreamParser::SyncAC3(uint8_t* data, unsigned int size)
   for (; size - skip > 7; ++skip, ++data)
   {
     bool resyncing = (skip != 0);
-    if (TrySyncAC3(data, size - skip, resyncing, false))
+    if (TrySyncAC3(data, size - skip, resyncing))
       return skip;
   }
 

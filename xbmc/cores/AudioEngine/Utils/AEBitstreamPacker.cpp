@@ -159,6 +159,14 @@ void CAEBitstreamPacker::PackEAC3(CAEStreamInfo &info, uint8_t* data, int size)
     m_eac3FramesPerBurst = framesPerBurst;
   }
 
+  if (size <= 0 || static_cast<unsigned int>(size) > EAC3_MAX_BURST_PAYLOAD_SIZE - m_eac3Size)
+  {
+    m_eac3Size = 0;
+    m_eac3FramesCount = 0;
+    m_dataSize = 0;
+    return;
+  }
+
   if (m_eac3FramesPerBurst == 1)
   {
     /* simple case, just pass through */
@@ -171,17 +179,11 @@ void CAEBitstreamPacker::PackEAC3(CAEStreamInfo &info, uint8_t* data, int size)
     if (m_eac3.empty())
       m_eac3.resize(EAC3_MAX_BURST_PAYLOAD_SIZE);
 
-    unsigned int newsize = m_eac3Size + size;
-    bool overrun = newsize > EAC3_MAX_BURST_PAYLOAD_SIZE;
+    memcpy(m_eac3.data() + m_eac3Size, data, size);
+    m_eac3Size += size;
+    ++m_eac3FramesCount;
 
-    if (!overrun)
-    {
-      memcpy(m_eac3.data() + m_eac3Size, data, size);
-      m_eac3Size = newsize;
-      m_eac3FramesCount++;
-    }
-
-    if (m_eac3FramesCount >= m_eac3FramesPerBurst || overrun)
+    if (m_eac3FramesCount >= m_eac3FramesPerBurst)
     {
       m_dataSize = CAEPackIEC61937::PackEAC3(m_eac3.data(), m_eac3Size, m_packedBuffer);
       m_eac3Size = 0;
