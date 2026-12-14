@@ -192,6 +192,10 @@ protected:
   bool PrepareNativeCurveHDR(const VideoSourceSideData& source, bool pixelsChanged,
                              NativeCurveHDR& candidate) const;
   void AcceptNativeCurveHDR(NativeCurveHDR& candidate);
+  bool GuiHDR10SignalSupported() const;
+  std::optional<uint64_t> StageGuiHDR10(bool hdr, unsigned whiteNits, NativeCurveHDR& packet);
+  void CompleteGuiHDR10(bool hdr, uint64_t colorspace, NativeCurveHDR& packet);
+  void DetachGuiHDR10();
 #endif
   virtual std::optional<bool> TransportLimitedColor() const { return {}; }
   bool OrdinaryShaderLimitedColor();
@@ -223,6 +227,7 @@ protected:
   bool StageOrdinaryHDR10Recovery();
   void CompleteOrdinaryHDR10Recovery();
   const UTILS::CDisplayInfo* GetDisplayInfo() const { return m_info.get(); }
+  std::pair<uint32_t, uint64_t> GuiConnectorEpoch() const;
   void TrackTVLedEdid(CTVLedEdidRecovery::Owner owner);
   bool TVLedEdidAbsent() const { return m_publishedEdidBlob == 0; }
   CTVLedEdidRecovery::Result InspectTVLedEdid();

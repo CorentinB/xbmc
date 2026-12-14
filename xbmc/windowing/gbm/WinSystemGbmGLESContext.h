@@ -401,6 +401,13 @@ private:
   unsigned m_hdr10HandoffFailures{0};
   std::unique_ptr<VideoPicture> m_hdr10HandoffPicture;
 #endif
+#ifdef HAVE_DVBRIDGE
+  bool VideoOwnsOutput() const override
+  {
+    return HasPendingDVBridgeRestore() || m_dvEndPending || m_dvOrdinaryFrame ||
+           m_dvOutputRetiring || m_modeHold.Holding() != CModeChangeHold::Kind::NONE;
+  }
+#endif
   void PresentFrame(bool rendered, bool videoLayer);
   bool m_guiCompositing{false};
   int m_guiColorTransfer{0};

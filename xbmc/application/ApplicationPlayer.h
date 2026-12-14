@@ -138,6 +138,7 @@ public:
   bool IsPassthrough() const;
   bool IsPlaying() const;
   bool IsPlayingAudio() const;
+  bool OwnsVideoOutput() const;
   bool IsPlayingVideo() const;
   bool IsPlayingGame() const;
   bool IsPlayingRDS() const;
@@ -224,6 +225,7 @@ private:
 
   std::shared_ptr<IPlayer> m_pPlayer;
   std::atomic<uint64_t> m_curvePreviewToken{0};
+  bool m_outputAudioOnly{};
   std::atomic<uint64_t> m_playbackOpenSerial{0};
   mutable CCriticalSection m_playerLock;
   CSeekHandler m_seekHandler;

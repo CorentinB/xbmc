@@ -24,7 +24,8 @@ bool CDVBridgeState::Read(CDRMAtomic& drm, std::vector<Change>& changes,
                         CDRMObject* object, const char* name, uint64_t during,
                         bool required, bool blob, const char* enumName)
 {
-  const auto before = object->GetPropertyValue(name);
+  const auto baseline = drm.GuiHDRBaseline(object, name);
+  const auto before = baseline ? baseline : object->GetPropertyValue(name);
   if (!before)
     return required ? Reject(name) : true;
   if (enumName)

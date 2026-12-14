@@ -9,6 +9,7 @@
 #include "ApplicationPlayer.h"
 
 #include "FileItem.h"
+#include "music/MusicFileItemClassify.h"
 
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
@@ -114,6 +115,7 @@ bool CApplicationPlayer::OpenFile(const CFileItem& item, const CPlayerOptions& o
                                   const std::string &playerName, IPlayerCallback& callback)
 {
   ++m_playbackOpenSerial;
+  m_outputAudioOnly = MUSIC::IsAudio(item) && !VIDEO::IsVideo(item);
   m_seekHandler.ResetAndClearSeekStepValue();
   m_curvePreviewToken.store(0);
 
@@ -309,6 +311,13 @@ bool CApplicationPlayer::IsPausedPlayback() const
 bool CApplicationPlayer::IsPlayingAudio() const
 {
   return (IsPlaying() && !HasVideo() && HasAudio());
+}
+
+bool CApplicationPlayer::OwnsVideoOutput() const
+{
+  if (IsPlayingVideo() || IsPlayingGame())
+    return true;
+  return !m_outputAudioOnly && (m_nextItem.pItem || IsPlaying());
 }
 
 bool CApplicationPlayer::IsPlayingVideo() const

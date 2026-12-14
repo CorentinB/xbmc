@@ -257,6 +257,7 @@ bool CWinSystemGbmGLContext::SetFullScreen(bool fullScreen,
                                              bool blankOtherDisplays)
 {
 #ifdef HAVE_DVBRIDGE
+  LeaveGuiOutputForModeset();
   if (m_modeHold.Holding() == CModeChangeHold::Kind::STOP && HoldCB1Mode(res))
   {
     m_modeHold.ModeChange();
@@ -427,6 +428,7 @@ bool CWinSystemGbmGLContext::Show(bool raise)
 
 bool CWinSystemGbmGLContext::BeginRender()
 {
+  TickGuiOutput();
 #ifdef CB1_HAS_HDR10_AI
   m_hdr10HandoffPicture.reset();
 #endif
@@ -439,6 +441,7 @@ bool CWinSystemGbmGLContext::BeginRender()
     return false;
   }
   BeginDeferredOrdinaryVideo();
+  PrepareGuiOutput(false);
   if (!CRenderSystemGL::BeginRender())
     return false;
   BindNativePascalHDRFramebuffer();
@@ -906,6 +909,11 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
     m_cb1FramePending = m_cb1SourcePreparing = m_dvFrame = false;
     return;
   }
+#endif
+
+#ifdef HAVE_DVBRIDGE
+  if (PresentGuiOutput(rendered, videoLayer))
+    return;
 #endif
 
   if (rendered || videoLayer)

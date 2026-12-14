@@ -3349,9 +3349,9 @@ function startStudio() {
     }
   }
   async function loadPlaybackSettings(force=false){
-    if(!settingsPage()||settingsReading||settingsWriting||document.hidden||ownerRecovering||(!force&&(settingsRoot().contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;
+    if(!settingsPage()||settingsReading||settingsWriting||document.hidden||ownerRecovering||(!force&&((!playbackSettings?.guiOutput?.preview&&settingsRoot().contains(document.activeElement))||settingPopover.matches(':popover-open'))))return;
     settingsReading=true;
-    try{const next=await api('settingsRead');if(!settingsPage()||settingsWriting||(!force&&(settingsRoot().contains(document.activeElement)||settingPopover.matches(':popover-open'))))return;const recovered=!playbackSettings,changed=JSON.stringify(playbackSettings)!==JSON.stringify(next);playbackSettings=next;if(changed||force)renderPlaybackSettings();if(force||recovered)playbackSettingsStatus('Preferences synchronized with Kodi',true);}
+    try{const next=await api('settingsRead');if(!settingsPage()||settingsWriting||(!force&&((!playbackSettings?.guiOutput?.preview&&settingsRoot().contains(document.activeElement))||settingPopover.matches(':popover-open'))))return;const recovered=!playbackSettings,changed=JSON.stringify(playbackSettings)!==JSON.stringify(next);playbackSettings=next;if(changed||force)renderPlaybackSettings();if(force||recovered)playbackSettingsStatus('Preferences synchronized with Kodi',true);}
     catch(e){if(settingsPage()&&!ownerBusy(e)){playbackSettingsStatus(playbackSettingsError(e.message),false,true);playbackSettings=null;settingsRoot().querySelectorAll('[data-setting]').forEach(e=>e.disabled=true);}}
     finally{settingsReading=false;}
   }
@@ -3417,12 +3417,65 @@ function startStudio() {
     if(row.value)bind('clear-display-target',()=>dialog(heading,
       '<p>'+esc(t('Remove the saved display target?'))+'</p>',t('Remove'),()=>apply(null)));
   });
+  const guiOutputErrors={
+    'gui-output-display-unavailable':'The display connection or refresh rate is changing.',
+    'gui-output-hdr-disabled':'HDR output is disabled in Kodi.',
+    'gui-output-partial-redraw':'This output requires full-screen GUI redraws.',
+    'gui-output-hdr10-unsupported':'HDR10 is unavailable on this display or video output.',
+    'gui-output-preview-busy':'The output preview is unavailable or has expired.',
+    'gui-output-unavailable':'This output is unavailable.'
+  };
+  async function applyGuiOutput(id,value,expected){
+    if(settingsWriting||!playbackSettings)return;
+    try{
+      settingsWriting=true;
+      playbackSettings=await api('settingsApply',{id,value,expected,context:playbackSettings.context});
+      renderOutputSettings();
+    }catch(error){
+      playbackSettingsStatus(guiOutputErrors[error.message]||playbackSettingsError(error.message),false,true);
+    }finally{
+      settingsWriting=false;
+      await loadPlaybackSettings();
+    }
+  }
+  function renderGuiOutput(snapshot){
+    if(!snapshot)return '';
+    const p=snapshot.preview;
+    const fallback=!p&&snapshot.format!==snapshot.effective;
+    const options=snapshot.options.map(o=>'<option value="'+o.value+'"'+
+      ((p?.format??snapshot.format)===o.value?' selected':'')+(o.enabled?'':' disabled')+'>'+
+      esc(t(o.label)+(o.reason?' · '+t(o.reason):''))+'</option>').join('');
+    const locked=state.player?.playing||p;
+    const white=(p?.format??snapshot.format)!==0?'<label for="gui-white">'+esc(t(snapshot.whiteLabel))+
+      '</label><input id="gui-white" type="number" min="80" max="150" step="1" value="'+
+      (p?.white??snapshot.white)+'"'+(locked?' disabled':'')+'>':'';
+    const note=p?.presented?'<span>'+esc(t('Can you see the Kodi menu? The previous output returns automatically if you do not confirm.'))+'</span>'+
+      '<button id="gui-keep" type="button">'+esc(t('Keep output'))+'</button> '+
+      '<button id="gui-restore" type="button">'+esc(t('Restore previous output'))+'</button>':
+      p?esc(t('Waiting for the display…')):fallback?esc(t('Active menu output')+' · '+
+        t(snapshot.options.find(o=>o.value===snapshot.effective)?.label||'SDR')):'';
+    return '<div class="setting-row"><label for="gui-output">'+esc(t(snapshot.label))+
+      '</label><select id="gui-output"'+(locked?' disabled':'')+'>'+options+'</select>'+
+      white+(note?'<div role="status">'+note+'</div>':'')+'</div>';
+  }
   function renderOutputSettings(){
     const row=playbackSettings?.displayTarget,button=$('display-target');
     button.disabled=!row;
     button.title=row&&!row.enabled?t(playbackSettingsError(row.reason)):'';
     const items=(playbackSettings?.groups||[]).find(group=>group.key==='output-formats')?.items||[];
-    $('output-settings').innerHTML=items.map(localizedSetting).map(settingRow).join('');
+    const root=$('output-settings'),gui=playbackSettings?.guiOutput;
+    const standard=items.map(localizedSetting).map(settingRow).join('');
+    const rendered=renderGuiOutput(gui)+standard;
+    root.innerHTML=rendered;
+    if(!gui)return;
+    $('gui-output').onchange=e=>applyGuiOutput('gui.output',Number(e.target.value),gui.format);
+    if($('gui-white'))$('gui-white').onchange=e=>{
+      if(e.target.reportValidity())applyGuiOutput('gui.white',Number(e.target.value),gui.white);
+    };
+    if(gui.preview?.presented){
+      bind('gui-keep',()=>applyGuiOutput('gui.confirm',true,gui.preview.token));
+      bind('gui-restore',()=>applyGuiOutput('gui.confirm',false,gui.preview.token));
+    }
   }
   function renderActiveSignal(){
     const signal=state.player?.playing&&state.videoInfo?.output;

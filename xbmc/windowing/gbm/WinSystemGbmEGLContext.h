@@ -16,6 +16,9 @@
 #include <memory>
 #ifdef HAVE_DVBRIDGE
 #include "DVWindowRetirement.h"
+#include "GuiOutputPicture.h"
+#include "GuiOutputState.h"
+#include "threads/Event.h"
 #endif
 
 namespace KODI
@@ -53,6 +56,21 @@ public:
 
   std::vector<uint64_t> OutputModifiers(uint32_t format);
   bool SetVideoOutput(const VideoPicture* videoPicture) override;
+#ifdef HAVE_DVBRIDGE
+  bool SetHDR(const VideoPicture* videoPicture) override;
+  void SetColorimetry(const VideoPicture* picture, bool nativeSDRShader = false) override;
+  GuiOutputChoice GuiOutputPreference() const;
+  GuiOutputChoice GuiOutputEffective() const { return m_guiOutput; }
+  const std::optional<CGuiOutputState::Preview>& GuiOutputPreview() const
+  {
+    return m_guiOutputState.Trial();
+  }
+  const char* GuiOutputUnavailable(GuiOutputFormat format) const;
+  const char* PreviewGuiOutput(GuiOutputChoice choice);
+  bool FinishGuiOutput(uint32_t token, bool keep);
+  void TickGuiOutput();
+  CEvent& GuiOutputPresentedEvent() { return m_guiOutputPresented; }
+#endif
 
 protected:
   CWinSystemGbmEGLContext(EGLenum platform, std::string const& platformExtension);
@@ -86,6 +104,14 @@ protected:
   bool UsesNvidiaGbm() const;
   bool DestroyOutputSurface();
   bool DestroyNvidiaWindowSystem();
+  bool SetVideoOutputDepth(const VideoPicture* picture, std::optional<int> depth = std::nullopt);
+#ifdef HAVE_DVBRIDGE
+  virtual bool VideoOwnsOutput() const { return false; }
+  void PrepareGuiOutput(bool gles);
+  bool PresentGuiOutput(bool rendered, bool videoLayer);
+  void SuspendGuiOutput();
+  void LeaveGuiOutputForModeset();
+#endif
 
   EGLint m_renderableType{0};
   bool m_dvOutputSurface{}, m_dvSurfacePending{};
@@ -96,6 +122,20 @@ protected:
 #ifdef HAVE_DVBRIDGE
   std::shared_ptr<CDVBridgeGLES::Context> m_nativeDVRetirement;
   std::shared_ptr<void> m_nativeDVProperties;
+  GuiOutputDisplay GuiDisplay() const;
+  bool GuiVideoBusy() const;
+  void RedrawGuiOutput();
+  void RejectGuiOutput(GuiOutputChoice choice, GuiOutputDisplay display);
+  CGuiOutputState m_guiOutputState;
+  CEvent m_guiOutputPresented{true};
+  CGuiOutputPicture m_guiOutputPicture;
+  GuiOutputChoice m_guiOutput;
+  std::optional<GuiOutputChoice> m_guiOutputFrame;
+  GuiOutputDisplay m_guiOutputDisplay, m_guiOutputFrameDisplay;
+  std::optional<std::pair<GuiOutputDisplay, GuiOutputChoice>> m_guiOutputRejected;
+  uint64_t m_guiOutputOpening{};
+  unsigned m_guiSDRRestoreFailures{};
+
 #endif
 
   std::unique_ptr<KODI::UTILS::EGL::CEGLFence> m_eglFence;

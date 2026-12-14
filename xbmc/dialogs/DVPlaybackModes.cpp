@@ -3096,6 +3096,122 @@ std::string SettingsContext(int profile,const DVBRIDGE::LldvConnectorStatus& dis
       std::to_string(display.edidGeneration);
 }
 
+#ifdef HAVE_GBM
+using KODI::WINDOWING::GBM::CWinSystemGbmEGLContext;
+using KODI::WINDOWING::GBM::CGuiOutputState;
+using KODI::WINDOWING::GBM::GuiOutputFormat;
+
+CWinSystemGbmEGLContext* GuiOutputWindow()
+{
+  return dynamic_cast<CWinSystemGbmEGLContext*>(CServiceBroker::GetWinSystem());
+}
+
+int GuiOutputReason(std::string_view reason)
+{
+  if (reason == "gui-output-display-unavailable") return 43910;
+  if (reason == "gui-output-hdr-disabled") return 43911;
+  if (reason == "gui-output-partial-redraw") return 43912;
+  if (reason == "gui-output-hdr10-unsupported") return 43913;
+  if (reason == "gui-output-preview-busy") return 43914;
+  if (reason == "gui-output-unavailable") return 43915;
+  if (reason == "stop-playback-to-change-display") return 43916;
+  return 43914;
+}
+
+StudioJson ReadGuiOutput(CWinSystemGbmEGLContext& window)
+{
+  window.TickGuiOutput();
+  const auto pref = window.GuiOutputPreference();
+  const auto active = window.GuiOutputEffective();
+  const auto trial = window.GuiOutputPreview();
+  StudioJson options = StudioJson::array();
+  for (int i = 0; i < 2; ++i)
+  {
+    const auto* reason = window.GuiOutputUnavailable(static_cast<GuiOutputFormat>(i));
+    options.push_back({{"value",i},{"label",StudioStrings().Get(43902+i)},
+                       {"enabled",!reason},{"reason",reason ? StudioStrings().Get(GuiOutputReason(reason)) : ""}});
+  }
+  StudioJson preview;
+  if (trial)
+    preview = {{"token",trial->token},{"format",static_cast<int>(trial->choice.format)},
+               {"white",trial->choice.whiteNits},{"presented",trial->presented}};
+  return {{"label",StudioStrings().Get(43900)},{"whiteLabel",StudioStrings().Get(43901)},
+          {"format",static_cast<int>(pref.format)},{"white",pref.whiteNits},
+          {"effective",static_cast<int>(active.format)},{"options",std::move(options)},
+          {"preview",std::move(preview)}};
+}
+
+void ConfirmNativeGuiOutput(CWinSystemGbmEGLContext& window, uint32_t token)
+{
+  if (!CGUIDialogBusy::WaitOnEvent(window.GuiOutputPresentedEvent(), 0))
+  {
+    window.FinishGuiOutput(token, false);
+    return;
+  }
+  window.TickGuiOutput();
+  const auto trial = window.GuiOutputPreview();
+  if (!trial || trial->token != token || !trial->presented)
+    return;
+  const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+      trial->deadline - CGuiOutputState::Clock::now());
+  if (remaining.count() <= 0)
+    return;
+  bool cancelled = false;
+  const bool keep = CGUIDialogYesNo::ShowAndGetInput(CVariant{43900}, CVariant{43906},
+      cancelled, CVariant{43908}, CVariant{43907}, static_cast<unsigned>(remaining.count()));
+  window.FinishGuiOutput(token, keep && !cancelled);
+}
+
+void ShowNativeGuiOutput(CGUIDialogSelect& dialog, bool white)
+{
+  auto* window = GuiOutputWindow();
+  if (!window)
+    return;
+  auto choice = window->GuiOutputPreference();
+  if (white)
+  {
+    std::string input = std::to_string(choice.whiteNits);
+    if (!CGUIDialogNumeric::ShowAndGetNumber(input, StudioStrings().Get(43901)))
+      return;
+    unsigned nits{};
+    const auto parsed = std::from_chars(input.data(), input.data() + input.size(), nits);
+    if (parsed.ec != std::errc{} || parsed.ptr != input.data() + input.size() || nits < 80 || nits > 150)
+    {
+      CGUIDialogOK::ShowAndGetInput(CVariant{43901}, CVariant{43917});
+      return;
+    }
+    choice.whiteNits = nits;
+  }
+  else
+  {
+    const auto options = ReadGuiOutput(*window)["options"];
+    dialog.Reset();
+    dialog.SetHeading(StudioStrings().Get(43900));
+    dialog.SetUseDetails(true);
+    for (const auto& option : options)
+    {
+      CFileItem item(option["label"].get<std::string>());
+      item.SetLabel2(option["reason"].get<std::string>());
+      item.SetProperty("disabled", !option["enabled"].get<bool>());
+      dialog.Add(item);
+    }
+    dialog.SetSelected(static_cast<int>(choice.format));
+    dialog.Open();
+    const auto selected = dialog.GetSelectedItem();
+    if (!dialog.IsConfirmed() || selected < 0 || static_cast<size_t>(selected) >= options.size() ||
+        !options[selected]["enabled"].get<bool>())
+      return;
+    choice.format = static_cast<GuiOutputFormat>(selected);
+  }
+  if (choice == window->GuiOutputPreference())
+    return;
+  if (const auto* reason = window->PreviewGuiOutput(choice))
+    CGUIDialogOK::ShowAndGetInput(CVariant{43900}, CVariant{GuiOutputReason(reason)});
+  else
+    ConfirmNativeGuiOutput(*window, window->GuiOutputPreview()->token);
+}
+#endif
+
 StudioJson SettingsRead(const CSettings& settings,const std::string& context,
                         const DVBRIDGE::LldvConnectorStatus& display)
 {
@@ -3201,8 +3317,13 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
       {"previousHdr10", !target.Valid() && tuning.ExpertProfileValid() ?
           values(tuning.expertPeak, tuning.expertBlack, tuning.expertGamut) : StudioJson{}},
   };
-  return {{"version",1},{"ok",true},{"context",context},{"groups",std::move(groups)},
-          {"displayTarget",targetRow}};
+  StudioJson snapshot{{"version",1},{"ok",true},{"context",context},{"groups",std::move(groups)},
+                      {"displayTarget",targetRow}};
+#ifdef HAVE_GBM
+  if (auto* window = GuiOutputWindow())
+    snapshot["guiOutput"] = ReadGuiOutput(*window);
+#endif
+  return snapshot;
 }
 }
 
@@ -3242,6 +3363,38 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
     return StudioSettingError("invalid-request");
   const auto id=bypass ? std::string("dvbridge.processingtweaks") : request["id"].get<std::string>();
   auto value=bypass ? request["enabled"] : request["value"];
+#ifdef HAVE_GBM
+  if (id == "gui.output" || id == "gui.white" || id == "gui.confirm")
+  {
+    auto* window = GuiOutputWindow();
+    if (!window)
+      return StudioSettingError("gui-output-unavailable");
+    if (id == "gui.confirm")
+    {
+      if (!request["expected"].is_number_unsigned() || !value.is_boolean() ||
+          request["expected"].get<uint64_t>() > UINT32_MAX ||
+          !window->FinishGuiOutput(request["expected"].get<uint32_t>(), value.get<bool>()))
+        return StudioSettingError("gui-output-preview-busy");
+      return SettingsRead(*settings, context, display);
+    }
+    auto choice = window->GuiOutputPreference();
+    const bool white = id == "gui.white";
+    if (request["expected"] != (white ? choice.whiteNits : static_cast<unsigned>(choice.format)) ||
+        !value.is_number_unsigned() || value.get<uint64_t>() > (white ? 150u : 3u))
+      return StudioSettingError("invalid-setting-value");
+    if (white)
+    {
+      if (choice.format == GuiOutputFormat::SDR || value.get<unsigned>() < 80)
+        return StudioSettingError("invalid-setting-value");
+      choice.whiteNits = value.get<unsigned>();
+    }
+    else
+      choice.format = static_cast<GuiOutputFormat>(value.get<unsigned>());
+    if (const auto* reason = window->PreviewGuiOutput(choice))
+      return StudioSettingError(reason);
+    return SettingsRead(*settings, context, display);
+  }
+#endif
   const auto snapshot=SettingsRead(*settings,context,display);
   const bool displayTarget = id == "display-target";
   StudioJson item = displayTarget ? snapshot["displayTarget"] : StudioJson{};
@@ -3554,6 +3707,24 @@ void ShowOutputFormats()
         item.SetProperty("disabled",true);
       dialog->Add(item);
     }
+#ifdef HAVE_GBM
+    const auto guiOutput = snapshot.value("guiOutput", StudioJson{});
+    const bool hasGui = !guiOutput.is_null();
+    const bool guiWhite = hasGui && guiOutput["format"] != 0;
+    if (hasGui)
+    {
+      const auto addGui = [&](const char* key, const std::string& text) {
+        CFileItem item(guiOutput[key].get<std::string>());
+        item.SetLabel2(text);
+        if (estuary)
+          item.SetProperty("CB1.LldvNote", text);
+        dialog->Add(item);
+      };
+      addGui("label", StudioStrings().Get(43902 + guiOutput["format"].get<int>()));
+      if (guiWhite)
+        addGui("whiteLabel", StringUtils::Format("{} nits", guiOutput["white"].get<unsigned>()));
+    }
+#endif
     CFileItem targetItem(StudioStrings().Get(43877));
     const auto& target = snapshot["displayTarget"]["value"];
     const auto summary = target.is_null() ? StudioStrings().Get(43883) :
@@ -3572,7 +3743,19 @@ void ShowOutputFormats()
     if (!dialog->IsConfirmed() || focused < 0)
       return;
 
-    const auto selected = static_cast<size_t>(focused);
+    auto selected = static_cast<size_t>(focused);
+#ifdef HAVE_GBM
+    if (hasGui && selected >= items.size())
+    {
+      const auto extra = selected - items.size();
+      if (extra == 0 || (extra == 1 && guiWhite))
+      {
+        ShowNativeGuiOutput(*dialog, extra == 1);
+        continue;
+      }
+      selected -= guiWhite ? 2 : 1;
+    }
+#endif
     if (selected == items.size())
     {
       ShowDisplayTarget(*dialog, snapshot);

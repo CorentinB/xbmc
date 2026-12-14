@@ -34,6 +34,8 @@ public:
   ~CDRMAtomic() override;
   void FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async) override;
   bool StageFrameHDRMetadata(uint32_t blob);
+  void RecordGuiHDR(uint32_t blob, uint64_t ordinaryColorspace);
+  std::optional<uint64_t> GuiHDRBaseline(const CDRMObject* object, std::string_view property) const;
   void SetColorRangeTransition() { m_colorRangeTransition = true; }
   bool LastPageAccepted() const { return m_lastPageAccepted; }
   bool IsSDRRestorePending() const { return m_sdrRestorePending; }
@@ -127,6 +129,8 @@ public:
 
 private:
   bool PrepareSDRRestore(int& flags);
+  uint32_t m_guiHDRBlob{};
+  uint64_t m_guiHDROrdinaryColorspace{};
   bool m_sdrRestorePending{}, m_sdrRestoreFailed{};
   std::optional<uint64_t> m_sdrRestoreColorspace;
   bool PrepareHDR10Plus(int& flags, bool& frameMetadata);

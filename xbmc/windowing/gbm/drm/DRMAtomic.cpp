@@ -592,6 +592,9 @@ void CDRMAtomic::FinishRequest(bool accepted)
     // after Disable()). Without this, stale cached values cause
     // incorrect plane cleanup on subsequent video playback.
     m_req->CacheProperties();
+    if (m_guiHDRBlob && (!m_connector ||
+        m_connector->GetPropertyValue("HDR_OUTPUT_METADATA") != m_guiHDRBlob))
+      RecordGuiHDR(0, 0);
     if (m_req->sdrRestore)
     {
       if (m_sdrRestoreFailed)
@@ -817,6 +820,25 @@ bool CDRMAtomic::FlipPageWithHDR10Metadata(struct gbm_bo* bo, uint32_t blob)
     return false;
   m_lastPageAccepted = DrmAtomicCommit(fb->fb_id, 0, true, false);
   return m_lastPageAccepted;
+}
+
+void CDRMAtomic::RecordGuiHDR(uint32_t blob, uint64_t ordinaryColorspace)
+{
+  m_guiHDRBlob = blob;
+  m_guiHDROrdinaryColorspace = ordinaryColorspace;
+}
+
+std::optional<uint64_t> CDRMAtomic::GuiHDRBaseline(const CDRMObject* object,
+                                                 std::string_view property) const
+{
+  if (!m_guiHDRBlob || object != m_connector ||
+      m_connector->GetPropertyValue("HDR_OUTPUT_METADATA") != m_guiHDRBlob)
+    return {};
+  if (property == "HDR_OUTPUT_METADATA")
+    return 0;
+  if (property == "Colorspace")
+    return m_guiHDROrdinaryColorspace;
+  return {};
 }
 
 bool CDRMAtomic::StageFrameHDRMetadata(uint32_t blob)

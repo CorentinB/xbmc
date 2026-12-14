@@ -165,6 +165,9 @@
 #endif
 #include "windowing/GraphicContext.h"
 #include "windowing/WinSystem.h"
+#if defined(HAVE_GBM) && defined(HAVE_DVBRIDGE)
+#include "windowing/gbm/WinSystemGbmEGLContext.h"
+#endif
 #include "windowing/WindowSystemFactory.h"
 #if defined(TARGET_ANDROID)
 #include "platform/android/activity/XBMCApp.h"
@@ -1767,6 +1770,11 @@ void CApplication::FrameMove(bool processEvents, bool processGUI)
   }
 
   appPlayer->FrameMove();
+#if defined(HAVE_GBM) && defined(HAVE_DVBRIDGE)
+  if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmEGLContext*>(
+          CServiceBroker::GetWinSystem()))
+    window->TickGuiOutput();
+#endif
 
   // this will go away when render systems gets its own thread
   CServiceBroker::GetWinSystem()->DriveRenderLoop();

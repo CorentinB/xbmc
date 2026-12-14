@@ -29298,3 +29298,71 @@ msgstr ""
 msgctxt "#43885"
 msgid "Stop playback before editing the display target."
 msgstr ""
+
+msgctxt "#43900"
+msgid "Kodi menu output"
+msgstr ""
+
+msgctxt "#43901"
+msgid "Menu white (nits)"
+msgstr ""
+
+msgctxt "#43902"
+msgid "SDR"
+msgstr ""
+
+msgctxt "#43903"
+msgid "HDR10"
+msgstr ""
+
+msgctxt "#43904"
+msgid "Dolby Vision TV-Led"
+msgstr ""
+
+msgctxt "#43905"
+msgid "Dolby Vision LLDV"
+msgstr ""
+
+msgctxt "#43906"
+msgid "Can you see the Kodi menu? The previous output returns automatically if you do not confirm."
+msgstr ""
+
+msgctxt "#43907"
+msgid "Keep output"
+msgstr ""
+
+msgctxt "#43908"
+msgid "Restore previous output"
+msgstr ""
+
+msgctxt "#43910"
+msgid "The display connection or refresh rate is changing."
+msgstr ""
+
+msgctxt "#43911"
+msgid "HDR output is disabled in Kodi."
+msgstr ""
+
+msgctxt "#43912"
+msgid "This output requires full-screen GUI redraws."
+msgstr ""
+
+msgctxt "#43913"
+msgid "HDR10 is unavailable on this display or video output."
+msgstr ""
+
+msgctxt "#43914"
+msgid "The output preview is unavailable or has expired."
+msgstr ""
+
+msgctxt "#43915"
+msgid "This output is unavailable."
+msgstr ""
+
+msgctxt "#43916"
+msgid "Stop playback to change the menu output."
+msgstr ""
+
+msgctxt "#43917"
+msgid "Enter a value between 80 and 150 nits."
+msgstr ""

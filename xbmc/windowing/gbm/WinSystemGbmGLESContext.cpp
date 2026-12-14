@@ -277,6 +277,7 @@ bool CWinSystemGbmGLESContext::SetFullScreen(bool fullScreen,
                                              bool blankOtherDisplays)
 {
 #ifdef HAVE_DVBRIDGE
+  LeaveGuiOutputForModeset();
   m_nativeKodiPQ = {};
   if (m_modeHold.Holding() == CModeChangeHold::Kind::STOP && HoldCB1Mode(res))
   {
@@ -448,6 +449,7 @@ bool CWinSystemGbmGLESContext::Show(bool raise)
 
 bool CWinSystemGbmGLESContext::BeginRender()
 {
+  TickGuiOutput();
   m_nativeStudioPeak.reset();
   m_nativeCurveDraw.reset();
   m_nativeSourceStaged = false;
@@ -464,6 +466,7 @@ bool CWinSystemGbmGLESContext::BeginRender()
     return false;
   }
   BeginDeferredOrdinaryVideo();
+  PrepareGuiOutput(true);
   if (!CRenderSystemGLES::BeginRender())
     return false;
   BindNativePascalHDRFramebuffer();
@@ -1617,6 +1620,11 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     m_cb1FramePending = m_cb1SourcePreparing = m_dvFrame = false;
     return;
   }
+#endif
+
+#ifdef HAVE_DVBRIDGE
+  if (PresentGuiOutput(rendered, videoLayer))
+    return;
 #endif
 
   if (rendered || videoLayer)

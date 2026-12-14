@@ -610,6 +610,16 @@
           </options></constraints>
           <control type="list" format="string"><usedetails>true</usedetails></control>
         </setting>
+        <setting id="dvbridge.guioutput" type="integer">
+          <level>4</level>
+          <default>0</default>
+          <constraints><minimum>0</minimum><maximum>3</maximum><step>1</step></constraints>
+        </setting>
+        <setting id="dvbridge.guiwhite" type="integer">
+          <level>4</level>
+          <default>100</default>
+          <constraints><minimum>80</minimum><maximum>150</maximum><step>1</step></constraints>
+        </setting>
         <setting id="dvbridge.hdr10reference42212" type="integer" label="43899" help="43850">
           <requirement>HAVE_DVBRIDGE</requirement>
           <level>3</level><visible>false</visible>
