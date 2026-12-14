@@ -411,8 +411,8 @@ private:
         response["gainScale"] = preview->gainScale;
         response["rolloffStartNits"] = preview->rollOffStart;
         response["bases"] = Json::array();
-        const auto addBase = [&](const char* key, const char* label, bool dv = false) {
-          response["bases"].push_back({{"key", key}, {"label", label}, {"enabled", true}, {"dvMetadata", dv}});
+        const auto addBase = [&](const char* key, const char* label) {
+          response["bases"].push_back({{"key", key}, {"label", label}, {"enabled", true}});
         };
         if (draft.route == ToneCurves::Route::HdrToSdr)
         {
@@ -431,35 +431,31 @@ private:
           addBase("sdr-to-hdr", "CB1 Custom Expansion");
           addBase("conversion-identity", "None");
         }
-        const bool dvMetadata = draft.route == ToneCurves::Route::HdrToHdr10 &&
-            (!circuit || ToneCurves::SupportsDvMetadataAdjustment(*circuit));
         if (draft.route == ToneCurves::Route::HdrToHdr10 || draft.route == ToneCurves::Route::SdrToSdr)
         {
           const bool supported = !circuit || ToneCurves::SupportsHdrBaseMapping(*circuit);
           const char* reason = supported ? "" : "Requires a compatible playback circuit.";
           response["bases"].push_back({{"key", "hdr-peak-expansion"}, {"label", "CB1 Custom Expansion"},
-              {"enabled", supported}, {"reason", reason}, {"dvMetadata", dvMetadata}});
+              {"enabled", supported}, {"reason", reason}});
           response["bases"].push_back({{"key", "hdr-compressor"}, {"label", "CB1 Custom Compression"},
-              {"enabled", supported}, {"reason", reason}, {"dvMetadata", dvMetadata}});
+              {"enabled", supported}, {"reason", reason}});
         }
         if (draft.route != ToneCurves::Route::SdrToHdr10)
         {
           const bool supported = !circuit || ToneCurves::SupportsSt2094Base(*circuit);
           response["bases"].push_back({{"key", "st2094-10"}, {"label", "SMPTE ST 2094-10"},
-              {"enabled", supported}, {"reason", supported ? "" : "Requires a compatible playback circuit."},
-              {"dvMetadata", dvMetadata}});
-          addBase("libplacebo-compression", "Libplacebo Compression", dvMetadata);
-          addBase("dynamic-compression", "CB1 Compression", dvMetadata);
+              {"enabled", supported}, {"reason", supported ? "" : "Requires a compatible playback circuit."}});
+          addBase("libplacebo-compression", "Libplacebo Compression");
+          addBase("dynamic-compression", "CB1 Compression");
         }
         if (draft.route == ToneCurves::Route::HdrToHdr10)
         {
           const bool expansion = !circuit || ToneCurves::SupportsDynamicExpansion(*circuit);
           constexpr auto unavailable = "Requires a compatible playback circuit.";
           response["bases"].push_back({{"key", "cb1-adaptative-hdr"}, {"label", "CB1 Adaptative HDR"},
-              {"enabled", expansion}, {"reason", expansion ? "" : unavailable},
-              {"dvMetadata", dvMetadata}});
+              {"enabled", expansion}, {"reason", expansion ? "" : unavailable}});
           response["bases"].push_back({{"key", "cb1-dynamic-expansion"}, {"label", "CB1 Expansion"},
-              {"enabled", expansion}, {"reason", expansion ? "" : unavailable}, {"dvMetadata", dvMetadata}});
+              {"enabled", expansion}, {"reason", expansion ? "" : unavailable}});
         }
         if (!preview->sourcePoints.empty())
         {

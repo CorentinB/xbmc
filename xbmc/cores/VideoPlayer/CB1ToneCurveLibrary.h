@@ -342,7 +342,6 @@ struct Curve
   std::shared_ptr<const Processing::Lut1D> lut;
   std::optional<AdvancedSettings> advanced;
   bool lookAhead{true};
-  bool adjustDvMetadata{true};
 };
 
 inline bool HasConversionPreset(const Curve& curve)
@@ -1273,9 +1272,9 @@ inline bool Decode(const Json& doc, Snapshot& state)
     if (row.contains("lookAhead") && !row.at("lookAhead").is_boolean())
       return false;
     curve.lookAhead = row.value("lookAhead", true);
+    // Older profiles may carry an opt-out. TV-Led metadata handling is automatic now.
     if (row.contains("adjustDvMetadata") && !row.at("adjustDvMetadata").is_boolean())
       return false;
-    curve.adjustDvMetadata = row.value("adjustDvMetadata", true);
     if ((version < 3 && row.contains("lut")) ||
         (version < 4 && (row.contains("advanced") || row.contains("clf"))) ||
         (row.contains("lut") && row.contains("clf")))
@@ -1399,8 +1398,6 @@ inline Json Encode(const Snapshot& state)
                       {"gamma", curve.gamma}, {"gamut", curve.gamut}, {"points", std::move(points)}};
     if (!curve.lookAhead)
       row["lookAhead"] = false;
-    if (!curve.adjustDvMetadata)
-      row["adjustDvMetadata"] = false;
     if (!curve.curveEnabled || !curve.tweaks.Neutral())
     {
       version=std::max(version,3u);

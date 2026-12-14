@@ -209,7 +209,7 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
   if (curve.tweaks.Get(Processing::Tweak::Mapping) != 0 &&
       config.output_hdr10 && config.target_nits == 10000)
     config.processing_target_nits = curve.targetNits;
-  config.adjust_dv_metadata = curve.adjustDvMetadata && SupportsDvMetadataAdjustment(*selected);
+  config.adjust_dv_metadata = SupportsDvMetadataAdjustment(*selected);
   config.profile_id = curve.id;
   config.profile_revision = curve.revision;
   config.num_points = curve.curveEnabled ? curve.points.size() : 0;

@@ -563,7 +563,7 @@ function startStudio() {
   function canRefreshCatalogue(){
     if(document.hidden)return false;
     if(page==='assignments')
-      return !ruleDrafts.size&&!ruleBusy.size&&!$('assignment-list').contains(document.activeElement);
+      return !ruleDrafts.size&&!ruleBusy.size&&!$('assignment-list').contains(document.activeElement)&&!settingPopover.matches(':popover-open');
     return settingsPage()&&!settingsWriting&&!settingsReading&&
       !settingsRoot().contains(document.activeElement)&&!settingPopover.matches(':popover-open');
   }
@@ -613,22 +613,38 @@ function startStudio() {
       (rules.error?'<p class="bad rule-error" role="alert">'+esc(t(rules.error))+'</p>':'')+
       '<div class="rule-actions"><button data-rule-action="add"'+(busy||rules.bands.length>=16?' disabled':'')+'>＋ Add threshold</button><div class="actions"><button data-rule-action="cancel"'+disabled+'>Cancel</button><button class="primary" data-rule-action="save"'+disabled+'>Save rules</button></div></div></div></div>';
   }
+  const assignmentDvTitle='Dolby Vision TV-Led metadata';
+  const assignmentDvHelp='With a compatible profile, CB1 automatically adjusts the peak declared to the display. Adaptive HDR also recalculates the scene statistics (L1) and resets any L3 offsets.';
+  function assignedProfilePresent(c,id){
+    const profile=byId(id==='static'?catalogue.assignments[c.key]:id);
+    return profile?.route===c.route;
+  }
+  function assignmentProfileControl(c,control,hasProfile){
+    if(!c.dvMetadata)return control;
+    return '<div class="assignment-dv-profile">'+control+
+      '<button type="button" class="setting-info-trigger" data-assignment-dv-info'+(hasProfile?'':' hidden')+
+      ' aria-label="'+esc(t(assignmentDvTitle))+'" aria-haspopup="dialog" aria-controls="setting-info-popover" aria-expanded="false">'+
+      '<span aria-hidden="true">i</span></button></div>';
+  }
   function assignmentRow(c){
     const key=c.key,label=circuitLabel(c),saved=catalogue.profileRules?.[key],editing=ruleDrafts.get(key),busy=ruleBusy.has(key),mode=editing?'peak':saved?.mode;
     const caption='<div><strong>'+esc(label)+'</strong><p class="muted">'+esc(routes[c.route])+'</p></div>';
     const staticSelect='<select class="assign-select" aria-label="Profile for '+esc(label)+'" data-circuit="'+esc(key)+'"'+(busy?' disabled':'')+'>'+profileOptions(key)+'</select>';
-    if(!saved||catalogue.profileRulesError)return '<div class="assignment-row">'+caption+staticSelect+'</div>';
+    const fixed=assignmentProfileControl(c,staticSelect,assignedProfilePresent(c,'static'));
+    if(!saved||catalogue.profileRulesError)return '<div class="assignment-row">'+caption+fixed+'</div>';
     const disabled=busy?' disabled':'';
     const modeButtons='<div class="rule-modes" role="group" aria-label="'+esc(label)+' profile selection">'+
       ['static','peak'].map(m=>'<button data-rule-action="'+m+'" aria-pressed="'+(mode===m)+'"'+disabled+'>'+esc(t(m==='static'?'Fixed':'By mastering peak'))+'</button>').join('')+'</div>';
     const rules=editing||saved,issue=ruleProfiles(rules).map(id=>ruleProfileIssue(c,id,catalogue.profiles)).find(Boolean);
     const summary='<div class="rule-summary"><span>'+(rules.bands.length+1)+' ranges · unknown'+(issue&&!editing?'<small class="bad">'+esc(issue)+'</small>':'')+'</span>'+
       (editing?'<span class="good">Editing</span>':'<button data-rule-action="edit" aria-expanded="false"'+disabled+'>Edit rules</button>')+'</div>';
-    return '<div class="rule-circuit" data-rule-circuit="'+esc(key)+'"><div class="rule-row">'+caption+modeButtons+(mode==='peak'?summary:staticSelect)+'</div>'+
+    const profileControl=mode==='peak'?assignmentProfileControl(c,summary,ruleProfiles(rules).some(id=>assignedProfilePresent(c,id))):fixed;
+    return '<div class="rule-circuit" data-rule-circuit="'+esc(key)+'"><div class="rule-row">'+caption+modeButtons+profileControl+'</div>'+
       (editing?renderRuleEditor(c,editing,busy):'')+'</div>';
   }
   function renderAssignments(){
     const root=$('assignment-list'),open=new Set([...root.querySelectorAll('details[open]')].map(d=>d.dataset.source)),first=!root.children.length||!root.querySelector('details');
+    if(root.contains(infoTrigger))closeSettingInfo();
     const circuits=catalogue.circuits.filter(c=>c.selectable!==false);
     const sources=[...new Set(['Dolby Vision','HDR10','HDR10+','HLG','SDR',...circuits.map(c=>c.source||'Other')])].filter(source=>circuits.some(c=>(c.source||'Other')===source));
     const groups=sources.map((source,i)=>'<details class="panel settings-group" data-source="'+esc(source)+'"'+((first?i===0:open.has(source))?' open':'')+'><summary>'+esc(source)+'</summary>'+
@@ -656,6 +672,8 @@ function startStudio() {
     }finally{ruleBusy.delete(key);renderAssignments();}
   }
   $('assignment-list').addEventListener('click',handle(async e=>{
+    const help=e.target.closest('[data-assignment-dv-info]');
+    if(help){showSettingInfo(help,t(assignmentDvTitle),[t(assignmentDvHelp)]);return;}
     const button=e.target.closest('button[data-rule-action]');
     if(!button)return;
     const key=button.closest('[data-rule-circuit]').dataset.ruleCircuit,c=circuit(key),saved=catalogue.profileRules?.[key];
@@ -698,6 +716,12 @@ function startStudio() {
       const key=field.dataset.ruleField;
       if(key.startsWith('band-'))editing.bands[Number(key.slice(5))].profile=field.value;
       else editing[key]=field.value;
+      const help=container.querySelector('[data-assignment-dv-info]');
+      if(help){
+        const c=circuit(container.dataset.ruleCircuit);
+        help.hidden=!ruleProfiles(editing).some(id=>assignedProfilePresent(c,id));
+        if(help.hidden&&infoTrigger===help)closeSettingInfo();
+      }
     }
   }
   $('assignment-list').addEventListener('input',rememberRuleInput);
@@ -1012,23 +1036,7 @@ function startStudio() {
   const filterIcon=path=>'<svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
   const filterChevron='<svg class="filter-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>';
   const basePicker=$('base-curve'),baseOptionsMenu=$('base-curve-options');
-  const dvMetadataOptions=$('dv-metadata-options'),dvMetadataHelp=$('dv-metadata-help'),
-    dvMetadataCheckbox=$('adjust-dv-metadata');
   basePicker.insertAdjacentHTML('beforeend',filterChevron);
-  bind('dv-metadata-options',()=>{
-    if(dvMetadataHelp.matches(':popover-open'))dvMetadataHelp.hidePopover();
-    else openCurvePopover(dvMetadataOptions,dvMetadataHelp);
-  });
-  dvMetadataHelp.addEventListener('toggle',()=>
-    dvMetadataOptions.setAttribute('aria-expanded',String(dvMetadataHelp.matches(':popover-open'))));
-  bind('adjust-dv-metadata',e=>{
-    if(dvMetadataCheckbox.disabled)return;
-    const enabled=e.target.checked;
-    return changeTone(candidate=>{
-      if(enabled)delete candidate.adjustDvMetadata;
-      else candidate.adjustDvMetadata=false;
-    });
-  },'change');
   let sliderLayoutFrame=0;
   function queueSliderLayout(){
     if(sliderLayoutFrame)return;
@@ -1146,16 +1154,6 @@ function startStudio() {
     icon.hidden=!hasTonal();
     $('output-controls').classList.toggle('dynamic-base',isDynamicBase(key));
     $('dynamic-base-label').hidden=!isDynamicBase(key);
-    dvMetadataOptions.hidden=!baseOptions.some(b=>b?.key===key&&b.dvMetadata);
-    const dvExplanation=$('dv-metadata-explanation');
-    const unlimited=key===dynamicExpansion&&!expansionSettings?.limitHighlights;
-    const dvHelp=t(unlimited?'Unrestricted highlights use standard Dolby Vision metadata.':key===adaptativeHdr?
-      'Use Adaptive HDR scene metadata on Dolby Vision TV-Led when no other adjustments are active.':
-      'Declare the profile peak in Dolby Vision TV-Led when every output pixel fits. Additional adjustments use standard metadata.');
-    if(dvExplanation.textContent!==dvHelp)dvExplanation.textContent=dvHelp;
-    dvMetadataCheckbox.disabled=dvMetadataOptions.hidden||unlimited||toneLocked();
-    dvMetadataCheckbox.checked=draft.adjustDvMetadata!==false;
-    if(dvMetadataOptions.hidden&&dvMetadataHelp.matches(':popover-open'))dvMetadataHelp.hidePopover();
     for(const [field,,,min,limit] of compressorFields){
       const input=$('compressor-'+field),slider=$('compressor-range-'+field);
       const max=sameDestination(draft.route)&&field==='thresholdNits'?Math.floor(nextNits(peak,-1)*100)/100:limit;
@@ -3246,11 +3244,13 @@ function startStudio() {
   function openSettingInfo(trigger){
     const stored=settingItem(trigger.dataset.settingInfo);if(!stored)return;
     const item=localizedSetting(stored);
+    const notes=[...new Set([settingHelp(item),item.applicability,item.reason&&playbackSettingsError(item.reason)].filter(Boolean).map(t))];
+    showSettingInfo(trigger,t(playbackSettingLabel(item)),notes,settingUnavailable(item));
+  }
+  function showSettingInfo(trigger,title,notes,unavailable=[]){
     if(settingPopover.matches(':popover-open')){const same=infoTrigger===trigger;closeSettingInfo();if(same)return;}
     infoTrigger=trigger;
-    const notes=[...new Set([settingHelp(item),item.applicability,item.reason&&playbackSettingsError(item.reason)].filter(Boolean).map(t))];
-    const unavailable=settingUnavailable(item);
-    $('setting-info-title').textContent=t(playbackSettingLabel(item));
+    $('setting-info-title').textContent=title;
     $('setting-info-body').innerHTML=notes.map(n=>'<p>'+esc(n)+'</p>').join('')+(unavailable.length?'<ul>'+unavailable.map(o=>'<li><strong>'+esc(o.label)+'</strong> — '+esc(playbackSettingsError(o.reason))+'</li>').join('')+'</ul>':'');
     const anchor=trigger.getBoundingClientRect(),zoom=studioZoom();
     settingPopover.style.left='12px';settingPopover.style.top='12px';settingPopover.showPopover();
