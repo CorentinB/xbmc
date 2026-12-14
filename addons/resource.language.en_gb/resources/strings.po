@@ -29335,6 +29335,10 @@ msgctxt "#43908"
 msgid "Restore previous output"
 msgstr ""
 
+msgctxt "#43909"
+msgid "Choose the output for Kodi menus. Video playback uses its own output."
+msgstr ""
+
 msgctxt "#43910"
 msgid "The display connection or refresh rate is changing."
 msgstr ""

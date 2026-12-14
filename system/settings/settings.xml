@@ -415,6 +415,11 @@
     <category id="cb1playback" label="43800" help="0">
       <group id="1">
         <requirement>HAVE_DVBRIDGE</requirement>
+        <setting id="dvbridge.playbackoutputformats" type="action" label="43852" help="43853">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <control type="button" format="action" />
+        </setting>
         <setting id="dvbridge.outputtransport" type="integer" label="43840" help="43841">
           <requirement>HAVE_DVBRIDGE</requirement><level>3</level><visible>false</visible><default>0</default>
           <constraints><options>
@@ -3544,6 +3549,11 @@
             <dependency type="update" setting="videoscreen.resolution" />
           </dependencies>
           <control type="list" format="string" />
+        </setting>
+        <setting id="dvbridge.guioutputmenu" type="action" label="43900" help="43909">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>0</level>
+          <control type="button" format="action" />
         </setting>
         <setting id="videoscreen.fakefullscreen" type="boolean" parent="videoscreen.screen" label="14083" help="36354">
           <level>1</level>

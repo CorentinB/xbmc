@@ -977,6 +977,7 @@ void CSettings::InitializeISettingCallbacks()
       {"dvbridge.processingtweaks","dvbridge.configureprofile","dvbridge.expertblack","dvbridge.expertblackcustom",
        "dvbridge.legacycircuits", "dvbridge.outputmode", "dvbridge.hdr10source",
        "dvbridge.playback", "dvbridge.lldvformat", "dvbridge.sdrgamut", "dvbridge.outputformats",
+       "dvbridge.playbackoutputformats", "dvbridge.guioutputmenu",
        "dvbridge.circuitprofiles", "dvbridge.resetsettings"});
 #endif
   // register any ISettingCallback implementations

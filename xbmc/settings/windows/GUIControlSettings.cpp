@@ -1183,6 +1183,12 @@ void CGUIControlButtonSetting::Update(bool fromControl, bool updateDisplayOnly)
 #ifdef HAVE_DVBRIDGE
           if (m_pSetting->GetId()=="dvbridge.playback")
             strText=CDVPlaybackModes::DefaultPlaybackLabel();
+          else if (m_pSetting->GetId() == "dvbridge.guioutputmenu")
+          {
+            const int format = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+                "dvbridge.guioutput");
+            strText = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(43902 + format);
+          }
           else if (m_pSetting->GetId()=="dvbridge.lldvformat")
             strText=CDVPlaybackModes::LldvPreferenceLabel();
           else if (m_pSetting->GetId()=="dvbridge.sdrgamut")

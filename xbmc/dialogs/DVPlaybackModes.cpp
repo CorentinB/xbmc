@@ -2698,10 +2698,10 @@ constexpr auto SDR_HDMI_DEPTH_SETTING = "dvbridge.sdrhdmidepth";
 
 constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"output-formats","dvbridge.outputtransport","next"},
+    {"output-formats","dvbridge.masteroutput","live"},
     {"output-formats","dvbridge.hdr10reference42212","transport"},
     {"output-formats",SDR_HDMI_FORMAT_SETTING,"transport"},
     {"output-formats",SDR_HDMI_DEPTH_SETTING,"transport"},
-    {"output-formats","dvbridge.masteroutput","live"},
     {"dolby","dvbridge.disablel2","live"}, {"dolby","dvbridge.cmv40","live"},
     {"dolby","dvbridge.cmv40trigger","live"}, {"dolby","dvbridge.cmv40headroom","live"},
     {"dolby","dvbridge.felupscaling","live"},
@@ -3244,6 +3244,10 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
     for (const auto& entry:STUDIO_SETTINGS)
       if (std::string_view(entry.group)==key)
       {
+        const std::string_view settingId = entry.id;
+        if (settingId == "dvbridge.masteroutput" &&
+            defaults.transport != DVBRIDGE::OutputTransport::TVLed)
+          continue;
         const bool displaySetting = std::string_view(entry.scope)=="display" ||
             std::string_view(entry.id)=="dvbridge.hdr10reference42212" || IsSDRHDMISetting(entry.id);
         auto row=NativeItem(settings,entry,playing && displaySetting ? "stop-playback-to-change-display" : blocked);
@@ -3260,12 +3264,17 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
           }
         }
         add(std::move(row));
+        if (settingId == "dvbridge.outputtransport" &&
+            defaults.transport == DVBRIDGE::OutputTransport::LLDV)
+          add(LldvFormatItem(settings, blocked, activeLldv, display));
       }
     if (std::string_view(key)=="output-formats")
     {
       for (auto& row : items)
       {
         const auto id=row["id"].get<std::string>();
+        if (id == "lldv.format")
+          continue;
         if (IsSDRHDMISetting(id))
         {
           for (auto& option : row["options"])
@@ -3303,7 +3312,6 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
         }
       }
       add(SDRGamutItem(settings,blocked));
-      add(LldvFormatItem(settings,blocked,activeLldv,display));
     }
     groups.push_back({{"key",key},{"label",label},{"items",std::move(items)}});
   }
@@ -3815,7 +3823,17 @@ void CDVPlaybackModes::OnSettingAction(const std::shared_ptr<const CSetting>& se
 {
   if (setting && setting->GetId()=="dvbridge.configureprofile") ConfigureProfile();
   else if (setting && setting->GetId()=="dvbridge.playback") ShowMenu(true);
-  else if (setting && setting->GetId()=="dvbridge.outputformats") ShowOutputFormats();
+  else if (setting && (setting->GetId() == "dvbridge.outputformats" ||
+                       setting->GetId() == "dvbridge.playbackoutputformats"))
+    ShowOutputFormats();
+#ifdef HAVE_GBM
+  else if (setting && setting->GetId() == "dvbridge.guioutputmenu")
+  {
+    if (auto* dialog = CServiceBroker::GetGUI()->GetWindowManager().GetWindow<CGUIDialogSelect>(
+            WINDOW_DIALOG_SELECT))
+      ShowNativeGuiOutput(*dialog, false);
+  }
+#endif
   else if (setting && setting->GetId()=="dvbridge.lldvformat") ChangeLldvDefault();
   else if (setting && setting->GetId()=="dvbridge.sdrgamut") ShowSDRGamutMenu();
   else if (setting && setting->GetId()=="dvbridge.circuitprofiles") ShowCircuitProfiles();
