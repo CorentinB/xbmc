@@ -1243,6 +1243,8 @@ void CVideoPlayer::CloseDemuxer()
   if (!IsBlurayInput())
     m_subtitleOffsetSequence = -1;
 
+  m_CurrentAudio.subtitleFileOffset.reset();
+  m_CurrentVideo.subtitleFileOffset.reset();
   m_pDemuxer.reset();
   m_SelectionStreams.Clear(StreamType::NONE, STREAM_SOURCE_DEMUX);
 
@@ -1284,6 +1286,31 @@ bool CVideoPlayer::KeepBluraySubtitleFile() const
 #else
   return false;
 #endif
+}
+
+void CVideoPlayer::ProcessSubtitleFile()
+{
+  double offset = m_State.time_offset;
+  if (m_bluraySubtitlePlaylist && STREAM_SOURCE_MASK(m_CurrentSubtitle.source) == STREAM_SOURCE_TEXT)
+  {
+    if (!KeepBluraySubtitleFile())
+      return;
+
+#if defined(HAVE_LIBBLURAY)
+    const auto& bluray = static_cast<const CDVDInputStreamBluray&>(*m_pInputStream);
+    // Keep the existing MVC subtitle clock.
+    if (!bluray.IsStereoscopic())
+    {
+      const auto& anchor = m_CurrentVideo.subtitleFileOffset ? m_CurrentVideo.subtitleFileOffset
+                                                            : m_CurrentAudio.subtitleFileOffset;
+      if (!anchor)
+        return;
+      offset = *anchor;
+    }
+#endif
+  }
+  m_VideoPlayerSubtitle->Process(m_clock.GetClock() + offset - m_VideoPlayerVideo->GetSubtitleDelay(),
+                                 offset);
 }
 
 void CVideoPlayer::OpenDefaultStreams(bool reset)
@@ -2098,8 +2125,7 @@ void CVideoPlayer::Process()
     }
 #endif
 
-    // make sure we run subtitle process here
-    m_VideoPlayerSubtitle->Process(m_clock.GetClock() + m_State.time_offset - m_VideoPlayerVideo->GetSubtitleDelay(), m_State.time_offset);
+    ProcessSubtitleFile();
 
     // tell demuxer if we want to fill buffers
     if (m_demuxerSpeed != DVD_PLAYSPEED_PAUSE)
@@ -3143,6 +3169,8 @@ void CVideoPlayer::UpdateTimestamps(CCurrentStream& current, DemuxPacket* pPacke
   current.dts = dts;
 
   current.dispTime = pPacket->dispTime;
+  if (pPacket->bluraySubtitleTime != DVD_NOPTS_VALUE && pPacket->dts != DVD_NOPTS_VALUE)
+    current.subtitleFileOffset = pPacket->bluraySubtitleTime - pPacket->dts;
 }
 
 static void UpdateLimits(double& minimum, double& maximum, double dts)
@@ -3209,6 +3237,8 @@ bool CVideoPlayer::CheckContinuity(CCurrentStream& current, DemuxPacket* pPacket
        fabs(this_dts - that_dts) < DVD_MSEC_TO_TIME(1000))
     {
       m_offset_pts += correction;
+      m_CurrentAudio.subtitleFileOffset.reset();
+      m_CurrentVideo.subtitleFileOffset.reset();
       UpdateCorrection(pPacket, correction);
       lastdts = pPacket->dts;
       CLog::Log(LOGDEBUG, "CVideoPlayer::CheckContinuity - update correction: {:f}", correction);
@@ -5816,11 +5846,13 @@ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
   }
 
   m_CurrentAudio.dts         = DVD_NOPTS_VALUE;
+  m_CurrentAudio.subtitleFileOffset.reset();
   m_CurrentAudio.replaying = false;
   m_CurrentAudio.startpts    = startpts;
   m_CurrentAudio.packets = 0;
 
   m_CurrentVideo.dts         = DVD_NOPTS_VALUE;
+  m_CurrentVideo.subtitleFileOffset.reset();
   m_CurrentVideo.replaying = false;
   m_CurrentVideo.startpts    = startpts;
   m_CurrentVideo.packets = 0;

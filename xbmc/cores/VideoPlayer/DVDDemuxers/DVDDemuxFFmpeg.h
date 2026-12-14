@@ -179,6 +179,9 @@ protected:
   std::map<int, int64_t> m_blurayPacketPositions;
   int64_t m_blurayBytes{0};
   std::optional<int64_t> m_blurayNavigationIn;
+  int m_bluraySubtitleDisplayTime{-1};
+  double m_bluraySubtitleDts{DVD_NOPTS_VALUE};
+  void StampBluraySubtitleTime(DemuxPacket& packet, int displayTime);
 #endif
   bool IsProgramChange();
   unsigned int HLSSelectProgram();

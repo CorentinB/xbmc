@@ -296,6 +296,8 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
   m_blurayPacketPositions.clear();
   m_blurayBytes = 0;
   m_blurayNavigationIn.reset();
+  m_bluraySubtitleDisplayTime = -1;
+  m_bluraySubtitleDts = DVD_NOPTS_VALUE;
 #endif
 #ifdef HAVE_DVBRIDGE
   m_blurayVideoWindow = {};
@@ -849,6 +851,10 @@ void CDVDDemuxFFmpeg::Flush()
 
   m_displayTime = 0;
   m_dtsAtDisplayTime = DVD_NOPTS_VALUE;
+#ifdef HAVE_LIBBLURAY
+  m_bluraySubtitleDisplayTime = -1;
+  m_bluraySubtitleDts = DVD_NOPTS_VALUE;
+#endif
   m_seekToKeyFrame = false;
   m_seekPreroll = false;
 
@@ -1155,6 +1161,22 @@ double CDVDDemuxFFmpeg::ConvertTimestamp(int64_t pts, int den, int num)
 }
 
 #ifdef HAVE_LIBBLURAY
+void CDVDDemuxFFmpeg::StampBluraySubtitleTime(DemuxPacket& packet, int displayTime)
+{
+  // Match a new display time to a timestamp from that time, even if the first packet has no DTS.
+  if (m_bluraySubtitleDisplayTime != displayTime)
+  {
+    m_bluraySubtitleDisplayTime = displayTime;
+    m_bluraySubtitleDts = DVD_NOPTS_VALUE;
+  }
+  if (displayTime < 0 || packet.dts == DVD_NOPTS_VALUE)
+    return;
+
+  if (m_bluraySubtitleDts == DVD_NOPTS_VALUE)
+    m_bluraySubtitleDts = packet.dts;
+  packet.bluraySubtitleTime = DVD_MSEC_TO_TIME(displayTime) + packet.dts - m_bluraySubtitleDts;
+}
+
 void CDVDDemuxFFmpeg::CaptureBlurayClip(int bytes)
 {
   const auto& bluray = static_cast<const CDVDInputStreamBluray&>(*m_pInput);
@@ -1429,6 +1451,13 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
           if (inputStream)
           {
             int dispTime = inputStream->GetTime();
+#ifdef HAVE_LIBBLURAY
+            if ((stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO ||
+                 stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) &&
+                m_pInput->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
+                static_cast<const CDVDInputStreamBluray&>(*m_pInput).IsNavigationPlayback())
+              StampBluraySubtitleTime(*pPacket, dispTime);
+#endif
             if (m_displayTime != dispTime)
             {
               m_displayTime = dispTime;

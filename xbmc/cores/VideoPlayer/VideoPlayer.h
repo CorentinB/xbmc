@@ -144,6 +144,7 @@ public:
   double cachetotal;
   const StreamType type;
   const int player;
+  std::optional<double> subtitleFileOffset;
   // stuff to handle starting after seek
   double startpts;
   double lastdts;
@@ -170,6 +171,7 @@ public:
     source = STREAM_SOURCE_NONE;
     dts = DVD_NOPTS_VALUE;
     dur = DVD_NOPTS_VALUE;
+    subtitleFileOffset.reset();
     hint.Clear();
     stream = NULL;
     changes = 0;
@@ -555,6 +557,7 @@ protected:
   void ProcessBdjPresentation();
   void ResetBdjPresentation();
   bool KeepBluraySubtitleFile() const;
+  void ProcessSubtitleFile();
   void OpenDefaultStreams(bool reset = true);
   void OpenDefaultSubtitleStream();
   void UpdateHasVideoAudio();
