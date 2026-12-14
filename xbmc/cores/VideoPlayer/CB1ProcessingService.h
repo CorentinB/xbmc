@@ -431,6 +431,8 @@ private:
           addBase("sdr-to-hdr", "CB1 Custom Expansion");
           addBase("conversion-identity", "None");
         }
+        const bool dvMetadata = draft.route == ToneCurves::Route::HdrToHdr10 &&
+            (!circuit || ToneCurves::SupportsDvMetadataAdjustment(*circuit));
         if (draft.route == ToneCurves::Route::HdrToHdr10 || draft.route == ToneCurves::Route::SdrToSdr)
         {
           const bool supported = !circuit || ToneCurves::SupportsHdrBaseMapping(*circuit);
@@ -438,20 +440,20 @@ private:
           response["bases"].push_back({{"key", "hdr-peak-expansion"}, {"label", "CB1 Custom Expansion"},
               {"enabled", supported}, {"reason", reason}});
           response["bases"].push_back({{"key", "hdr-compressor"}, {"label", "CB1 Custom Compression"},
-              {"enabled", supported}, {"reason", reason}});
+              {"enabled", supported}, {"reason", reason}, {"dvMetadata", dvMetadata}});
         }
         if (draft.route != ToneCurves::Route::SdrToHdr10)
         {
           const bool supported = !circuit || ToneCurves::SupportsSt2094Base(*circuit);
           response["bases"].push_back({{"key", "st2094-10"}, {"label", "SMPTE ST 2094-10"},
-              {"enabled", supported}, {"reason", supported ? "" : "Requires a compatible playback circuit."}});
+              {"enabled", supported}, {"reason", supported ? "" : "Requires a compatible playback circuit."},
+              {"dvMetadata", dvMetadata}});
           addBase("libplacebo-compression", "Libplacebo Compression");
           addBase("dynamic-compression", "CB1 Compression");
         }
         if (draft.route == ToneCurves::Route::HdrToHdr10)
         {
           const bool expansion = !circuit || ToneCurves::SupportsDynamicExpansion(*circuit);
-          const bool dvMetadata = !circuit || ToneCurves::SupportsAdaptiveDvMetadata(*circuit);
           const bool adaptive = expansion || dvMetadata;
           constexpr auto unavailable = "Requires a compatible playback circuit.";
           response["bases"].push_back({{"key", "cb1-adaptative-hdr"}, {"label", "CB1 Adaptative HDR"},

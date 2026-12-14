@@ -423,7 +423,7 @@ inline bool SupportsDynamicExpansion(CurveCircuit circuit)
   return circuit == CurveCircuit::Hdr10Native;
 }
 
-inline bool SupportsAdaptiveDvMetadata(CurveCircuit circuit)
+inline bool SupportsDvMetadataAdjustment(CurveCircuit circuit)
 {
   return circuit == CurveCircuit::DvToDvReference || circuit == CurveCircuit::DvToDvMaster;
 }
@@ -431,7 +431,7 @@ inline bool SupportsAdaptiveDvMetadata(CurveCircuit circuit)
 inline bool SupportsDynamicExpansion(CurveCircuit circuit, const Curve& curve)
 {
   return SupportsDynamicExpansion(circuit) ||
-      (curve.advanced->baseCurve == BaseCurve::AdaptativeHdr && SupportsAdaptiveDvMetadata(circuit));
+      (curve.advanced->baseCurve == BaseCurve::AdaptativeHdr && SupportsDvMetadataAdjustment(circuit));
 }
 
 inline bool HasDynamicBase(const Curve& curve)
@@ -449,7 +449,7 @@ inline bool HasSt2094Base(const Curve& curve)
 inline bool SupportsSt2094Base(CurveCircuit circuit)
 {
   return circuit == CurveCircuit::Hdr10Native || circuit == CurveCircuit::DvToHdr10 ||
-      circuit == CurveCircuit::DvToHdr10Calibrated || circuit == CurveCircuit::DvToLldv ||
+      SupportsDvMetadataAdjustment(circuit) || circuit == CurveCircuit::DvToHdr10Calibrated || circuit == CurveCircuit::DvToLldv ||
       circuit == CurveCircuit::Hdr10ToSdr || circuit == CurveCircuit::Hdr10PlusToSdr ||
       circuit == CurveCircuit::DvToSdr || circuit == CurveCircuit::HlgToSdr ||
       circuit == CurveCircuit::SdrRendering || circuit == CurveCircuit::SdrDefault;

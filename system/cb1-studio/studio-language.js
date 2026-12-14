@@ -32,9 +32,27 @@ for (const [locale, [name, label, help]] of Object.entries({
   'Adjust Dolby Vision metadata': label,
   'Use Adaptive HDR scene metadata on Dolby Vision TV-Led when no other adjustments are active.': help,
 });
+for (const [locale, text] of Object.entries({
+  de_de: "Meldet den Profilspitzenwert, solange alle Ausgabepixel darunter liegen. Weitere Anpassungen verwenden Standardmetadaten.",
+  es_es: "Declara el pico del perfil si todos los píxeles de salida lo respetan. Los demás ajustes usan los metadatos estándar.",
+  it_it: "Dichiara il picco del profilo se tutti i pixel in uscita lo rispettano. Le altre regolazioni usano i metadati standard.",
+  ja_jp: "すべての出力ピクセルが上限内に収まる場合にプロファイルのピークを通知します。追加調整時は標準メタデータを使用します。",
+  ko_kr: "모든 출력 픽셀이 한도 이내일 때 프로필 피크를 알립니다. 추가 조정 시 표준 메타데이터를 사용합니다.",
+  nl_nl: "Declareert de profielpiek zolang alle uitvoerpixels erbinnen vallen. Extra aanpassingen gebruiken standaardmetadata.",
+  pl_pl: "Zgłasza szczyt profilu, jeśli wszystkie piksele wyjściowe mieszczą się w limicie. Dodatkowe korekty używają standardowych metadanych.",
+  pt_br: "Declara o pico do perfil se todos os pixels de saída respeitarem o limite. Ajustes adicionais usam os metadados padrão.",
+  pt_pt: "Declara o pico do perfil se todos os píxeis de saída respeitarem o limite. Ajustes adicionais utilizam os metadados padrão.",
+  ru_ru: "Указывает пик профиля, если все выходные пиксели укладываются в предел. При дополнительных настройках используются стандартные метаданные.",
+  tr_tr: "Tüm çıkış pikselleri sınırı aşmıyorsa profil tepe değerini bildirir. Ek ayarlar standart meta verileri kullanır.",
+  zh_cn: "当所有输出像素均未超出上限时，声明配置文件的峰值。额外调整使用标准元数据。",
+  zh_tw: "當所有輸出像素均未超出上限時，宣告設定檔的峰值。額外調整使用標準中繼資料。",
+  hu_hu: "A profil csúcsértékét jelzi, ha minden kimeneti képpont a határon belül marad. További korrekcióknál szabványos metaadatokat használ.",
+})) studioTranslations[locale]["Declare the profile peak in Dolby Vision TV-Led when every output pixel fits. Additional adjustments use standard metadata."]=text;
 const studioFrenchAdjustments = {
   'Dolby Vision metadata':'Métadonnées Dolby Vision',
   'Adjust Dolby Vision metadata':'Ajuster les métadonnées Dolby Vision',
+  'Declare the profile peak in Dolby Vision TV-Led when every output pixel fits. Additional adjustments use standard metadata.':
+    'Déclare le pic du profil en Dolby Vision TV-Led tant que les pixels le respectent. Avec d’autres ajustements, les métadonnées standard s’appliquent.',
   'Use Adaptive HDR scene metadata on Dolby Vision TV-Led when no other adjustments are active.':
     'Utilise les métadonnées de scène Adaptive HDR en Dolby Vision TV-Led si aucun autre ajustement n’est actif.',
   'Input peak':'Pic d’entrée', 'Input peak mode':'Mode du pic d’entrée',

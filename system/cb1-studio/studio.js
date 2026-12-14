@@ -1146,7 +1146,12 @@ function startStudio() {
     icon.hidden=!hasTonal();
     $('output-controls').classList.toggle('dynamic-base',isDynamicBase(key));
     $('dynamic-base-label').hidden=!isDynamicBase(key);
-    dvMetadataOptions.hidden=key!==adaptativeHdr||!baseOptions.some(b=>b?.key===key&&b.dvMetadata);
+    dvMetadataOptions.hidden=!baseOptions.some(b=>b?.key===key&&b.dvMetadata);
+    const dvExplanation=$('dv-metadata-explanation');
+    const dvHelp=t(key===adaptativeHdr?
+      'Use Adaptive HDR scene metadata on Dolby Vision TV-Led when no other adjustments are active.':
+      'Declare the profile peak in Dolby Vision TV-Led when every output pixel fits. Additional adjustments use standard metadata.');
+    if(dvExplanation.textContent!==dvHelp)dvExplanation.textContent=dvHelp;
     dvMetadataCheckbox.disabled=dvMetadataOptions.hidden||toneLocked();
     dvMetadataCheckbox.checked=draft.adjustDvMetadata!==false;
     if(dvMetadataOptions.hidden&&dvMetadataHelp.matches(':popover-open'))dvMetadataHelp.hidePopover();
