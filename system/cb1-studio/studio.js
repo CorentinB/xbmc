@@ -1187,7 +1187,7 @@ function startStudio() {
       return heading+'<button type="button" role="option" tabindex="-1"'+dynamicClass+' data-base="'+esc(id)+'" aria-selected="'+
         (selected===id)+'"'+(blocked?' disabled title="'+esc(supported?.reason||t('Unavailable'))+'"':'')+'>'+
         filterIcon(baseGlyph(id))+'<span>'+esc(t(label))+'</span>'+
-        (id===libplaceboCompression?'<small>'+esc(t('Default'))+'</small>':'')+'</button>';
+        (id===libplaceboCompression&&draft.route!==3?'<small>'+esc(t('Default'))+'</small>':'')+'</button>';
     };
     const savedOption=!legacy&&base?'':'<button type="button" role="option" tabindex="-1"'+
       (isDynamicBase(key)?' class="dynamic-base-option"':'')+' aria-selected="true" disabled>'+

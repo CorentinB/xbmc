@@ -596,3 +596,28 @@ Object.assign(studioTranslations.fr_fr, {
   "The output preview is unavailable or has expired.":"L’aperçu de la sortie est indisponible ou a expiré.",
   "This output is unavailable.":"Cette sortie est indisponible."
 });
+
+{
+  const labels=['None','Dynamic','Base mapping','Strength','Output peak','Default'];
+  const translations={
+    de_de:['Keine','Dynamisch','Basiskurve','Stärke','Ausgangsspitze','Standard'],
+    es_es:['Ninguna','Dinámica','Curva base','Intensidad','Pico de salida','Por defecto'],
+    fr_fr:['Aucun','Dynamique','Courbe de base','Intensité','Pic de sortie','Par défaut'],
+    hu_hu:['Nincs','Dinamikus','Alapgörbe','Erősség','Kimeneti csúcs','Alapértelmezett'],
+    it_it:['Nessuna','Dinamica','Curva base','Intensità','Picco in uscita','Predefinito'],
+    ja_jp:['なし','動的','基本カーブ','強度','出力ピーク','既定値'],
+    ko_kr:['없음','동적','기본 곡선','강도','출력 피크','기본값'],
+    nl_nl:['Geen','Dynamisch','Basiscurve','Sterkte','Uitvoerpiek','Standaard'],
+    pl_pl:['Brak','Dynamiczna','Krzywa bazowa','Siła','Szczyt wyjściowy','Domyślnie'],
+    pt_br:['Nenhuma','Dinâmica','Curva base','Intensidade','Pico de saída','Padrão'],
+    pt_pt:['Nenhuma','Dinâmica','Curva base','Intensidade','Pico de saída','Predefinição'],
+    ru_ru:['Нет','Динамическое','Базовая кривая','Сила','Пик на выходе','По умолчанию'],
+    tr_tr:['Yok','Dinamik','Temel eğri','Güç','Çıkış zirvesi','Varsayılan'],
+    uk_ua:['Немає','Динамічне','Базова крива','Сила','Вихідний пік','Типово'],
+    zh_cn:['无','动态','基础曲线','强度','输出峰值','默认'],
+    zh_tw:['無','動態','基礎曲線','強度','輸出峰值','預設'],
+  };
+  for(const [locale,values] of Object.entries(translations))
+    labels.forEach((label,index)=>{studioTranslations[locale][label]??=values[index]});
+}
+
