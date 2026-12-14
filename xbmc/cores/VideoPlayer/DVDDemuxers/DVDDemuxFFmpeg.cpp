@@ -2284,7 +2284,18 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
         // Matroska's SAR describes the visible image after PixelCrop.
         if (!st->containerCrop.IsEmpty())
         {
-          if (st->fAspect <= 0.0)
+          // Some HDR remuxes retain the full raster as DisplayWidth/Height.
+          // Only ignore a container SAR that exactly cancels the vertical crop.
+          const auto& codec = *pStream->codecpar;
+          const auto sar = pStream->sample_aspect_ratio;
+          const bool staleDisplaySize =
+              codec.codec_id == AV_CODEC_ID_HEVC && codec.color_trc == AVCOL_TRC_SMPTE2084 &&
+              codec.sample_aspect_ratio.num > 0 &&
+              codec.sample_aspect_ratio.num == codec.sample_aspect_ratio.den &&
+              st->containerCrop.Width() == codec.width && sar.num > 0 && sar.den > 0 &&
+              int64_t{sar.num} * codec.height == int64_t{sar.den} * st->containerCrop.Height() &&
+              !av_dict_get(pStream->metadata, "stereo_mode", nullptr, 0);
+          if (st->fAspect <= 0.0 || staleDisplaySize)
             st->fAspect = 1.0;
           st->fAspect *= static_cast<double>(st->containerCrop.Width()) / st->containerCrop.Height();
           st->bForcedAspect = true;

@@ -955,7 +955,15 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
 
     // use forced aspect if any
     m_picture.containerCrop = m_hints.containerCrop;
-    if (m_fForcedAspectRatio != 0.0f)
+    const auto& crop = m_picture.containerCrop;
+    if (!crop.IsEmpty() &&
+        m_fForcedAspectRatio == static_cast<float>(crop.Width()) / crop.Height())
+    {
+      // Preserve exact square-pixel dimensions instead of truncating a float round-trip.
+      m_picture.iDisplayWidth = crop.Width();
+      m_picture.iDisplayHeight = crop.Height();
+    }
+    else if (m_fForcedAspectRatio != 0.0f)
     {
       m_picture.iDisplayWidth = (int) (m_picture.iDisplayHeight * m_fForcedAspectRatio);
       if (m_picture.iDisplayWidth > m_picture.iWidth)
