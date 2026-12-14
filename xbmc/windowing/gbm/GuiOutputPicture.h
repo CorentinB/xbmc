@@ -18,7 +18,8 @@ public:
   CGuiOutputPicture& operator=(const CGuiOutputPicture&) = delete;
 
   bool Prepare(bool gles);
-  bool Render(int width, int height, unsigned whiteNits, bool limited, unsigned framebuffer = 0, bool flip = false, float linearScale = 0);
+  bool Render(int width, int height, unsigned whiteNits, bool limited, bool floating = false,
+              unsigned framebuffer = 0, bool flip = false, float linearScale = 0);
   bool RenderTVLed(int width, int height, unsigned whiteNits, bool limited);
   bool RenderPlayerLed(int width, int height, unsigned whiteNits, bool limited,
                        double peakNits, unsigned scanoutBits, unsigned transportBits);
@@ -37,6 +38,7 @@ private:
   int m_pqWidth{}, m_pqHeight{};
   unsigned m_pqFormat{};
   int m_width{}, m_height{};
+  bool m_floatInput{};
   int m_inputRange{-1}, m_outputRange{-1}, m_white{-1}, m_flip{-1}, m_linearScale{-1};
 };
 } // namespace KODI::WINDOWING::GBM

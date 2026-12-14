@@ -72,6 +72,9 @@ bool CWinSystemGbmEGLContext::InitWindowSystemEGL(EGLint renderableType, EGLint 
   m_lldvRgb16Visual = dvBridgeApi &&
       m_eglContext.ChooseConfig(renderableType, DRM_FORMAT_ABGR16161616, false, 16, false, true);
 
+  m_guiFloatVisual = UsesNvidiaGbm() && renderableType == EGL_OPENGL_ES3_BIT &&
+      m_eglContext.ChooseConfig(renderableType, DRM_FORMAT_ABGR16161616F, false, 16, true, true);
+
   if (!ChooseEGLConfig(renderableType))
   {
     m_eglContext.Destroy();
@@ -440,6 +443,15 @@ GuiOutputChoice CWinSystemGbmEGLContext::GuiOutputPreference() const
   return CGuiOutputState::Valid(choice) ? choice : GuiOutputChoice{};
 }
 
+bool CWinSystemGbmEGLContext::GuiHDRFloatUsable() const
+{
+  // NVIDIA GBM may expose FP16 as its only deep EGL window surface.
+  if (!m_guiFloatVisual || !FloatOutputUsable())
+    return false;
+  const auto* plane = m_DRM->GetGuiPlane();
+  return plane && plane->SupportsFormat(DRM_FORMAT_ABGR16161616F);
+}
+
 const char* CWinSystemGbmEGLContext::GuiOutputUnavailable(GuiOutputFormat format) const
 {
   if (format == GuiOutputFormat::SDR)
@@ -480,7 +492,8 @@ const char* CWinSystemGbmEGLContext::GuiOutputUnavailable(GuiOutputFormat format
       return "gui-output-lldv-unsupported";
     return nullptr;
   }
-  if (!GuiHDR10SignalSupported(m_guiDolbyState.Before("max bpc")) || !HasLldvRgb10Scanout())
+  if (!GuiHDR10SignalSupported(m_guiDolbyState.Before("max bpc")) ||
+      (!HasLldvRgb10Scanout() && !GuiHDRFloatUsable()))
     return "gui-output-hdr10-unsupported";
   return nullptr;
 }
@@ -717,7 +730,10 @@ void CWinSystemGbmEGLContext::PrepareGuiOutput(bool gles)
       choice.format == GuiOutputFormat::HDR10 ? 10 :
       (m_guiSDRRestoreFailures == 1 && display == m_guiOutputDisplay ? GetOutputBitDepth() : 8);
   const bool prepared = (choice.format == GuiOutputFormat::SDR || m_guiOutputPicture.Prepare(gles)) &&
-                        SetVideoOutputDepth(nullptr, depth) && GetOutputBitDepth() == depth;
+                        SetVideoOutputDepth(nullptr, depth) &&
+                        (GetOutputBitDepth() == depth ||
+                         (choice.format == GuiOutputFormat::HDR10 && HasFloatOutput() &&
+                          GuiHDRFloatUsable()));
   UseDVOutputSurfaceTransaction(false);
   if (!prepared)
   {
@@ -796,7 +812,8 @@ bool CWinSystemGbmEGLContext::PresentGuiOutput(bool rendered, bool videoLayer)
     return !stageHDR || colorspace.has_value();
   };
   const bool encoded = transport &&
-      (!hdr || m_guiOutputPicture.Render(m_nWidth, m_nHeight, choice->whiteNits, limited)) &&
+      (!hdr || m_guiOutputPicture.Render(m_nWidth, m_nHeight, choice->whiteNits, limited,
+                                          HasFloatOutput())) &&
       (!tvLed || m_guiOutputPicture.RenderTVLed(m_nWidth, m_nHeight, choice->whiteNits, limited)) &&
       (!playerLed || m_guiOutputPicture.RenderPlayerLed(m_nWidth, m_nHeight, choice->whiteNits,
           limited, m_guiLldvPeak, m_guiLldvFrame.rgbScanoutBits,

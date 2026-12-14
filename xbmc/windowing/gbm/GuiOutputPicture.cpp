@@ -216,7 +216,7 @@ bool CGuiOutputPicture::Prepare(bool gles)
 }
 
 bool CGuiOutputPicture::Render(int width, int height, unsigned whiteNits, bool limited,
-                               unsigned framebuffer, bool flip, float linearScale)
+                               bool floating, unsigned framebuffer, bool flip, float linearScale)
 {
   if (!m_program || width <= 0 || height <= 0 || glGetError() != GL_NO_ERROR)
     return false;
@@ -235,11 +235,14 @@ bool CGuiOutputPicture::Render(int width, int height, unsigned whiteNits, bool l
   glBindSampler(0, 0);
   glBindTexture(GL_TEXTURE_2D, m_input);
   glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
-  if (m_width != width || m_height != height)
+  if (m_width != width || m_height != height || m_floatInput != floating)
   {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    // GLES requires matching component types for copies from a floating-point window.
+    glTexImage2D(GL_TEXTURE_2D, 0, floating ? GL_RGBA16F : GL_RGBA8, width, height, 0,
+                 GL_RGBA, floating ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE, nullptr);
+    m_floatInput = floating;
     m_width = width;
     m_height = height;
   }
@@ -324,7 +327,7 @@ bool CGuiOutputPicture::RenderTVLed(int width, int height, unsigned whiteNits, b
   if (!m_packer)
     m_packer = dvbridge_gl_packer_create(DVBRIDGE_VERTEX, DVBRIDGE_FRAGMENT);
   return m_packer && PrepareIntermediate(width, height) &&
-      Render(width, height, whiteNits, limited, m_pqFB, true) &&
+      Render(width, height, whiteNits, limited, false, m_pqFB, true) &&
       // The OpenGL backbuffer origin is bottom left; metadata starts at display top left.
       dvbridge_gl_pack(m_packer, m_pqTexture, 0, width, height, m_packets.data(), m_packetCount, true);
 }
@@ -347,7 +350,7 @@ bool CGuiOutputPicture::RenderPlayerLed(int width, int height, unsigned whiteNit
   policy.mode = DVBRIDGE_MODE_PLAYER_LED;
   policy.tv = {peakNits, DVBRIDGE_PANEL_UNSET, DVBRIDGE_GAMUT_BT2020};
   const float scale = static_cast<float>(std::min<double>(whiteNits, peakNits) / peakNits);
-  if (!Render(width, height, whiteNits, limited, m_pqFB, false, scale))
+  if (!Render(width, height, whiteNits, limited, false, m_pqFB, false, scale))
     return false;
 
   const auto gpu = m_playerLed->gl->gpu;

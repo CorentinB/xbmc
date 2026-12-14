@@ -84,6 +84,7 @@ protected:
   bool InitWindowSystemEGL(EGLint renderableType, EGLint apiType);
   bool ChooseEGLConfig(EGLint renderableType, int bitDepth = 8);
   bool FloatOutputUsable() const;
+  bool GuiHDRFloatUsable() const;
   unsigned HDR10Reference42212Depth() const;
   bool RejectHDR10Reference42212(bool requested);
   std::optional<std::pair<uint64_t, std::string>> m_hdr10Reference42212Rejected;
@@ -92,6 +93,7 @@ protected:
   void CheckFloatOutput(bool accepted);
   bool m_floatOutputBlocked{}, m_nativeSDRDeepSurfaceBlocked{};
   bool m_lldvRgb16Visual{};
+  bool m_guiFloatVisual{};
   std::vector<uint32_t> m_lldvRgb10Visuals;
   std::unique_ptr<VideoPicture> m_floatOutputPicture;
   virtual bool CreateContext() = 0;
