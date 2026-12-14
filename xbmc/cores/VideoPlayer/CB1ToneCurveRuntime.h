@@ -79,8 +79,9 @@ inline Processing::Capabilities ProcessingCapabilities(CurveCircuit circuit)
 inline std::optional<Processing::LutPrimaries> ProcessingPrimaries(
     dvbridge_gamut gamut, bool hdr, std::optional<CurveCircuit> circuit = std::nullopt)
 {
-  if (circuit == CurveCircuit::DvToLldv)
-    return Processing::LutPrimaries::CustomD65;
+  if (circuit && IsPlayerLedProfile(*circuit))
+    return *circuit == CurveCircuit::DvToLldv ?
+        Processing::LutPrimaries::CustomD65 : Processing::LutPrimaries::Bt2020;
   // Expert processing uses selected display primaries before BT.2020 encoding.
   // Other managed HDR paths operate in the BT.2020 carrier.
   if ((hdr && circuit != CurveCircuit::DvToHdr10Calibrated) || gamut == DVBRIDGE_GAMUT_BT2020)
@@ -140,9 +141,10 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
   const auto route = RenderRoute(config.source_hdr, config.output_hdr10);
   const auto selected = circuit ? circuit : ManagedCircuit(route);
   const float sourcePeak = UsesHlgReference(selected) ? 1000.0f : fixedSourcePeak;
-  const float peak = ConversionOutputPeak(curve, config.target_nits);
-  if (!selected || !SupportsProcessing(*selected, curve) ||
-      !FitsProfileTarget(curve, route, peak,
+  const float peak = ConversionOutputPeak(curve, config.target_nits, selected);
+  const float profileDomain = selected == CurveCircuit::SdrToLldv ? config.target_nits : peak;
+  if (!selected || !peak || !SupportsProcessing(*selected, curve) ||
+      !FitsProfileTarget(curve, route, profileDomain,
                         ProcessingPrimaries(config.gamut, config.output_hdr10, selected),
                         config.lldvPrimaries))
     return false;
@@ -158,7 +160,8 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
   else if (HasConversionPreset(curve) && adjusted)
   {
     config.conversion_preset = true;
-    config.target_nits = peak;
+    if (*selected != CurveCircuit::SdrToLldv)
+      config.target_nits = peak;
     if (FixedBasePeak(curve.advanced->baseCurve) && curve.route == Route::HdrToSdr)
     {
       config.black_nits = 0;
@@ -169,7 +172,8 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
     config.sdr_white_nits = std::min(config.sdr_white_nits, peak);
     if (HasConversionIdentity(curve))
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_IDENTITY};
-    else if (HasSdrExpansionBase(curve) && (*selected == CurveCircuit::SdrToHdr10))
+    else if (HasSdrExpansionBase(curve) &&
+             (*selected == CurveCircuit::SdrToHdr10 || *selected == CurveCircuit::SdrToLldv))
       config.hdr_mapping = {0, peak, 0, {}, PL_CB1_BASE_SDR_EXPANSION};
     else if (curve.route == Route::HdrToSdr)
       config.hdr_mapping = HdrBase(curve, peak, HasDynamicBase(curve) ? 0 : sourcePeak);

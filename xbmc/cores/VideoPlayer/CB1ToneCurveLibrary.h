@@ -63,12 +63,23 @@ enum class CurveCircuit
   DvToHdr10Plus,
   SdrExpansionHdr10, // Reserved index for profiles saved before SDR to HDR10 was consolidated.
   SdrExpansionDv,
+  SdrToLldv,
+  Hdr10ToLldv,
+  Hdr10PlusToLldv,
+  HlgToLldv,
 };
+
+inline constexpr bool IsPlayerLedProfile(CurveCircuit circuit)
+{
+  return circuit == CurveCircuit::DvToLldv || circuit == CurveCircuit::SdrToLldv ||
+      circuit == CurveCircuit::Hdr10ToLldv || circuit == CurveCircuit::Hdr10PlusToLldv ||
+      circuit == CurveCircuit::HlgToLldv;
+}
 
 inline constexpr bool UsesHlgReference(std::optional<CurveCircuit> circuit)
 {
   return circuit == CurveCircuit::HlgNative || circuit == CurveCircuit::HlgToSdr ||
-         circuit == CurveCircuit::HlgToDv;
+         circuit == CurveCircuit::HlgToDv || circuit == CurveCircuit::HlgToLldv;
 }
 
 struct CircuitSignature
@@ -103,6 +114,10 @@ inline constexpr std::array CIRCUITS{
     CircuitSignature{CurveCircuit::DvToHdr10Plus, "dv-hdr10plus", Route::HdrToHdr10},
     CircuitSignature{CurveCircuit::SdrExpansionHdr10, "sdr-expanded-hdr10", Route::SdrToHdr10},
     CircuitSignature{CurveCircuit::SdrExpansionDv, "sdr-expanded-dv", Route::SdrToHdr10},
+    CircuitSignature{CurveCircuit::SdrToLldv, "sdr-lldv-rendering", Route::SdrToHdr10},
+    CircuitSignature{CurveCircuit::Hdr10ToLldv, "hdr10-lldv-rendering", Route::HdrToHdr10},
+    CircuitSignature{CurveCircuit::Hdr10PlusToLldv, "hdr10plus-lldv-rendering", Route::HdrToHdr10},
+    CircuitSignature{CurveCircuit::HlgToLldv, "hlg-lldv-rendering", Route::HdrToHdr10},
 };
 
 inline constexpr bool RetiredPlaybackCircuit(CurveCircuit circuit)
@@ -426,7 +441,10 @@ inline bool SupportsDynamicExpansion(CurveCircuit circuit)
   // These renderers associate the scene measurements with their input picture.
   return circuit == CurveCircuit::Hdr10Native || circuit == CurveCircuit::HlgNative ||
       circuit == CurveCircuit::DvToHdr10 || circuit == CurveCircuit::DvToHdr10Calibrated ||
-      circuit == CurveCircuit::DvToLldv || SupportsDvMetadataAdjustment(circuit);
+      circuit == CurveCircuit::DvToLldv || circuit == CurveCircuit::Hdr10ToLldv ||
+      circuit == CurveCircuit::Hdr10PlusToLldv || circuit == CurveCircuit::HlgToLldv ||
+      circuit == CurveCircuit::Hdr10ToDv || circuit == CurveCircuit::Hdr10PlusToDv ||
+      circuit == CurveCircuit::HlgToDv || SupportsDvMetadataAdjustment(circuit);
 }
 
 inline bool HasDynamicBase(const Curve& curve)
@@ -444,7 +462,8 @@ inline bool HasSt2094Base(const Curve& curve)
 inline bool SupportsSt2094Base(CurveCircuit circuit)
 {
   return circuit == CurveCircuit::Hdr10Native || circuit == CurveCircuit::DvToHdr10 ||
-      SupportsDvMetadataAdjustment(circuit) || circuit == CurveCircuit::DvToHdr10Calibrated || circuit == CurveCircuit::DvToLldv ||
+      SupportsDvMetadataAdjustment(circuit) || circuit == CurveCircuit::DvToHdr10Calibrated ||
+      (IsPlayerLedProfile(circuit) && circuit != CurveCircuit::SdrToLldv) ||
       circuit == CurveCircuit::Hdr10ToSdr || circuit == CurveCircuit::Hdr10PlusToSdr ||
       circuit == CurveCircuit::DvToSdr || circuit == CurveCircuit::HlgToSdr ||
       circuit == CurveCircuit::SdrRendering || circuit == CurveCircuit::SdrDefault;
@@ -541,14 +560,22 @@ inline float HdrProfileOutputDomain(const Curve& curve, std::optional<CurveCircu
   return pl_cb1_mapping_limits_output(base) ? curve.targetNits : std::max(curve.targetNits, target);
 }
 
-inline float ConversionOutputPeak(const Curve& curve, float circuitPeak)
+inline float ConversionOutputPeak(const Curve& curve, float circuitPeak,
+                                  std::optional<CurveCircuit> circuit = {})
 {
   if (!HasConversionPreset(curve) || UsesNativeBaseMapping(curve))
     return circuitPeak;
-  if (curve.route == Route::SdrToHdr10)
-    if (const float fixed = FixedBasePeak(curve.advanced->baseCurve))
-      return fixed;
-  return curve.advanced->autoPeak ? circuitPeak : curve.targetNits;
+  const auto base = curve.advanced->baseCurve;
+  const float fixed = curve.route == Route::SdrToHdr10 ? FixedBasePeak(base) : 0;
+  if (circuit == CurveCircuit::SdrToLldv)
+  {
+    if (pl_cb1_standard_sdr_expansion(StandardConversionBase(curve).mode))
+      return fixed <= circuitPeak ? fixed : 0;
+    const float requested = fixed ? fixed :
+        curve.advanced->autoPeak ? circuitPeak : curve.targetNits;
+    return std::min(requested, circuitPeak);
+  }
+  return fixed ? fixed : curve.advanced->autoPeak ? circuitPeak : curve.targetNits;
 }
 
 inline bool ValidRoute(Route route)
@@ -789,7 +816,8 @@ inline bool FitsProfileTarget(const Curve& profile, Route route, float peak,
   return ValidProfile(profile) && profile.route == route && ValidTarget(route, peak) &&
          (!profile.curveEnabled || profile.points.back().outputNits <= peak) &&
          (!profile.lut || profile.lut->Identity() ||
-          (primaries && profile.lut->Matches({route, *primaries, Processing::LutTransfer::Linear, peak, xy})));
+          (primaries && profile.lut->Matches({route, *primaries, Processing::LutTransfer::Linear, peak,
+              *primaries == Processing::LutPrimaries::CustomD65 ? xy : Processing::LutXY{}})));
 }
 
 // Called after acceptance in the editor. The original curve remains in the snapshot.

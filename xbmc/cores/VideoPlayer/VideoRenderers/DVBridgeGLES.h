@@ -119,7 +119,8 @@ public:
     bool GeneratedCurveUnpresented(uint64_t generation, uint64_t selection) const;
     void GeneratedCurvePresented(uint64_t stream, uint64_t selection);
     bool HDR10AICurveSourceMatches(const Layer& base) const;
-    const pl_frame* CorrectHDR10AI(const Layer& base, const pl_frame& source);
+    const pl_frame* CorrectHDR10AI(const Layer& base, const pl_frame& source, bool analyse);
+    std::array<float, 3> HDR10AIPresentedScene(DVBRIDGE::SourceBinding binding) const;
     bool StopHDR10AI();
     void ClearNextHDR10AI();
     void AdvanceNextHDR10AI(DVBRIDGE::SourceBinding accepted,

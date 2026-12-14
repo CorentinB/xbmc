@@ -5958,7 +5958,14 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   constexpr auto masterCurve = *PlaybackCurve(CurveSource::Dv, 4);
   constexpr auto basicCurve = *PlaybackCurve(CurveSource::Dv, 1, 0);
   constexpr auto calibratedCurve = *PlaybackCurve(CurveSource::Dv, 1, 1);
-  constexpr auto lldvCurve = *PlaybackCurve(CurveSource::Dv, 7);
+  const auto lldvCurve = authoredDV ? CurveCircuit::DvToLldv :
+      layer.sdrInput ? CurveCircuit::SdrToLldv : layer.hlg ? CurveCircuit::HlgToLldv :
+      layer.hdr10PlusSource ? CurveCircuit::Hdr10PlusToLldv : CurveCircuit::Hdr10ToLldv;
+  const bool playerLedCurveRequested = m_dvSelection.route == DVBRIDGE::OutputRoute::PlayerLed &&
+      policy.mode == DVBRIDGE_MODE_PLAYER_LED && (authoredDV || !layer.sourceInfo.profile) &&
+      policy.lldv_edid_version && policy.lldv_edid_generation &&
+      policy.lldv_edid_generation == m_dvSelection.lldvEdidGeneration &&
+      HasCurveChoice(lldvCurve, preferences);
   auto sdrCircuit = CB1::ToneCurves::SourceSdrCurve(authoredDV, layer.sourceInfo.profile != 0,
                                                   layer.hlg, layer.hdr10PlusSource);
   const bool plainHdrPreset = !sdrCircuit && !layer.sdrInput && !layer.sourceInfo.profile &&
@@ -5972,7 +5979,7 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
   const bool nativeCurveRequested = authoredDV && m_dvSelection.route == DVBRIDGE::OutputRoute::NativeDV &&
       ((policy.mode == DVBRIDGE_MODE_REFERENCE_COMPACT && CB1::ToneCurves::HasCurveChoice(referenceCurve, preferences)) ||
        (policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE && CB1::ToneCurves::HasCurveChoice(masterCurve, preferences)));
-  if ((authoredDV || (sdrCircuit && m_sdrConversion)) &&
+  if ((authoredDV || (sdrCircuit && m_sdrConversion) || playerLedCurveRequested) &&
       (m_toneCurveGPU.load() || basicCurveRequested || nativeCurveRequested))
   {
     using namespace CB1::ToneCurves;
@@ -6032,14 +6039,11 @@ bool CWinSystemGbmGLESContext::RenderDVBridge(const CDVBridgeGLES::Layer& layer,
         config.gamut = policy.tv.gamut;
       }
     }
-    else if (authoredDV && m_dvSelection.route == DVBRIDGE::OutputRoute::PlayerLed &&
-        policy.mode == DVBRIDGE_MODE_PLAYER_LED && policy.lldv_edid_version &&
-        policy.lldv_edid_generation &&
-        policy.lldv_edid_generation == m_dvSelection.lldvEdidGeneration &&
-        HasCurveChoice(lldvCurve, preferences))
+    else if (playerLedCurveRequested)
     {
       // HDR luminance domain; the player-led circuit still owns Dolby packing.
       circuit = lldvCurve;
+      config.source_hdr = !layer.sdrInput;
       config.output_hdr10 = true;
       config.lldvPrimaries = CB1::Processing::LutCoordinates(std::span(policy.lldv_primaries));
       config.target_nits = static_cast<float>(policy.tv.peak_nits);

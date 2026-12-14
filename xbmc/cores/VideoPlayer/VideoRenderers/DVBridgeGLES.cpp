@@ -871,7 +871,17 @@ struct CDVBridgeGLES::Context::State
   std::optional<CB1::Processing::Config> aiCurve;
   std::string aiCurveName;
   cb1_hdr10_ai_curve* aiCurveScratch{};
+  struct AICurveSnapshot
+  {
+    DVBRIDGE::SourceBinding binding;
+    uint64_t generation, sourceSerial;
+    double pts;
+    cb1_hdr10_ai_scene scene{};
+  };
+  std::deque<AICurveSnapshot> aiCurveSnapshots;
+  std::optional<AICurveSnapshot> aiPresentedScene;
   uint64_t aiCurveGeneration{};
+  uint64_t aiSceneEpoch{};
   std::optional<CB1::ToneCurves::CurveCircuit> aiCurveCircuit;
   std::shared_ptr<void> aiCurveLease;
 #endif
@@ -1202,6 +1212,9 @@ bool CDVBridgeGLES::Context::StopHDR10AI()
   m_state->ai.reset();m_state->aiStopping=false;
   m_state->aiCurveLease.reset();
   m_state->aiCurve.reset();
+  m_state->aiCurveSnapshots.clear();
+  m_state->aiPresentedScene.reset();
+  cb1_hdr10_ai_curve_destroy(&m_state->aiCurveScratch);
   m_state->aiAdmission = {};
   m_state->aiCurveGeneration=0;
   m_state->aiCurveCircuit.reset();
@@ -1461,14 +1474,55 @@ bool CDVBridgeGLES::Context::HDR10AICurveSourceMatches(const Layer& base) const
           ==m_state->aiCurveCircuit;
 }
 const pl_frame* CDVBridgeGLES::Context::CorrectHDR10AI(const Layer& base,
-    const pl_frame& source)
+    const pl_frame& source, bool analyse)
 {
   const auto* curve=ActiveHDR10AICurve();
   if (!curve) return &source;
   if (!HDR10AICurveSourceMatches(base))
     return nullptr;
-  return cb1_hdr10_ai_curve_render(&m_state->aiCurveScratch,m_state->gl->gpu,&source,
-      SourceChroma(base.chromaLocation,base.sourceInfo.profile),curve);
+  const auto chroma = SourceChroma(base.chromaLocation,base.sourceInfo.profile);
+  if (!pl_cb1_dynamic_mapping(curve->hdr_mapping.mode))
+    return cb1_hdr10_ai_curve_render(&m_state->aiCurveScratch,m_state->gl->gpu,&source,chroma,curve);
+
+  auto& snapshots=m_state->aiCurveSnapshots;
+  const auto matches=[&](const State::AICurveSnapshot& entry) {
+    return entry.binding==base.binding && entry.generation==base.sourceInfo.informationGeneration &&
+        entry.sourceSerial==base.sourceSerial && entry.pts==base.pts;
+  };
+  const auto found=std::ranges::find_if(snapshots,matches);
+  if (found==snapshots.end() && !analyse &&
+      (!m_state->aiPresentedScene || !matches(*m_state->aiPresentedScene)))
+    return nullptr;
+
+  const bool needsSample=found==snapshots.end() && analyse;
+  auto snapshot = found!=snapshots.end() ? *found : needsSample ?
+      State::AICurveSnapshot{base.binding,base.sourceInfo.informationGeneration,base.sourceSerial,base.pts} :
+      *m_state->aiPresentedScene;
+  const auto* corrected=cb1_hdr10_ai_curve_render_frame(&m_state->aiCurveScratch,
+      m_state->gl->gpu,&source,chroma,curve,&snapshot.scene,m_state->aiSceneEpoch,needsSample);
+  if (!corrected)
+    return nullptr;
+  if (needsSample)
+  {
+    if (snapshots.size()>=256)
+      snapshots.pop_front();
+    snapshots.push_back(snapshot);
+  }
+  if (!analyse)
+  {
+    m_state->aiPresentedScene=snapshot;
+    while (!snapshots.empty() && snapshots.front().binding.picture < base.binding.picture)
+      snapshots.pop_front();
+  }
+  return corrected;
+}
+
+std::array<float, 3> CDVBridgeGLES::Context::HDR10AIPresentedScene(DVBRIDGE::SourceBinding binding) const
+{
+  const auto& scene=m_state->aiPresentedScene;
+  if (!scene || !(scene->binding==binding))
+    return {};
+  return {scene->scene.peak,scene->scene.mastering_peak,scene->scene.average};
 }
 
 cb1_ai_status CDVBridgeGLES::Context::AnalyseHDR10AI(const Layer& base)
@@ -1520,7 +1574,7 @@ cb1_ai_status CDVBridgeGLES::Context::AnalyseHDR10AI(const Layer& base)
   const bool measureJob = admission.cadence && admission.phase == CB1::GeneratedCurveAdmission::Phase::Prime;
   const auto jobStart = measureJob ? AdmissionNow() : 0;
   const auto submissions = measureJob ? HDR10AI().Metrics().gpu_submissions : 0;
-  const auto* frame=CorrectHDR10AI(base,imported.frame);
+  const auto* frame=CorrectHDR10AI(base,imported.frame,true);
   const auto status=frame ? HDR10AI().Submit(frame,base.binding,base.pts,base.lease,metadata,base.sourceSerial) :
       HDR10AI().RecordStatus("curve-analysis-input",CB1_AI_INCOMPATIBLE);
   if (measureJob && (HDR10AI().Metrics().gpu_submissions != submissions ||
@@ -1691,6 +1745,9 @@ HDR10AISource::Decision CDVBridgeGLES::Context::PrepareHDR10AIQueue(
     if (status == CB1_AI_PENDING) { FenceLastUse(); return Decision::Wait; }
     if (status == CB1_AI_INVALID) { StopHDR10AI(); return Decision::Wait; }
     if (status == CB1_AI_INCOMPATIBLE) { FenceLastUse(); return Decision::Native; }
+    m_state->aiCurveSnapshots.clear();
+    m_state->aiPresentedScene.reset();
+    ++m_state->aiSceneEpoch;
     m_state->aiCurveGeneration=curve ? head.sourceInfo.informationGeneration : 0;
     m_state->aiCurve=curve;
     m_state->aiCurveCircuit=curve ? circuit : std::nullopt;
@@ -2024,7 +2081,7 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareHDR10AIFrame(const Layer& base,
   m_context->SetSpatialMethod(m_spatialMethod.first, m_spatialMethod.second,
       dvbridge_mode_native_reference(policy.mode), base.binding.stream);
   m_context->Retain(base.lease);
-  const auto* frame=m_context->CorrectHDR10AI(base,imported.frame);
+  const auto* frame=m_context->CorrectHDR10AI(base,imported.frame,false);
   if (!frame)
   {
     m_context->FenceLastUse();
@@ -3993,6 +4050,11 @@ float CDVBridgeGLES::StudioSourcePeak() const
 std::array<float, 3> CDVBridgeGLES::StudioDynamicPeak() const
 {
   std::array<float, 3> result{};
+#ifdef CB1_HAS_HDR10_AI
+  if (m_context && m_aiFrame && m_pendingCurveRevision)
+    result=m_context->HDR10AIPresentedScene(m_pendingBinding);
+  else
+#endif
   if (m_pendingCurveRevision)
     dvbridge_renderer_studio_dynamic_peak(m_renderer,&result[0],&result[1],&result[2]);
   return m_studioPresentedDynamicPeak.Resolve(StudioScreenshotIdentity(), result);
@@ -4682,7 +4744,8 @@ bool CDVBridgeGLES::PreparePlayerLed(const pl_frame& source, const CDVMetadataBu
       m_playerLedPlan.status = DVBRIDGE_CREATIVE_NEUTRAL;
       m_playerLedPlan.policy = policy;
       const auto* gui = fullRaster && m_nativeOverlayEnabled ? &m_nativeOverlay : nullptr;
-      if (dvbridge_render_player_led_source(m_renderer, &policy, &source, m_playerLedSource, gui))
+      if (dvbridge_render_player_led_source_curve(m_renderer, &policy, &source,
+            m_playerLedSource, gui, curve, m_pendingIdentity.stream, pts))
       {
         m_guiComposed = gui != nullptr;
         m_playerLedPicture = dvbridge_fit_player_led(m_renderer,m_playerLedSource,&m_playerLedFitted,geometry);

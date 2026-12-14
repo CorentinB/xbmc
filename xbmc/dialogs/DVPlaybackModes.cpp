@@ -194,7 +194,7 @@ double CurveTarget(CurveCircuit circuit, const DVBRIDGE::OutputPreferences& pref
     return 10000; // Absolute PQ regrade, not the television display peak.
   if (circuit == CurveCircuit::DvToHdr10Calibrated)
     return preferences.expertPeak;
-  if (circuit == CurveCircuit::DvToLldv)
+  if (IsPlayerLedProfile(circuit))
     return ReadLldvProfileTarget(preferences,false).peak;
   if (circuit == CurveCircuit::DvToHdr10)
   {
@@ -284,7 +284,19 @@ bool CircuitPresented(CurveCircuit circuit, const VideoProcessingInfo& video)
       return video.profile && !video.output.lldv && video.output.effective == DVBRIDGE_MODE_MASTER_REFERENCE &&
           video.outputType == VideoOutputType::DolbyVision;
     case CurveCircuit::DvToLldv:
-      return video.output.lldv && video.outputType == VideoOutputType::DolbyVision;
+      return video.output.lldv && !video.output.renderingCircuit &&
+          video.outputType == VideoOutputType::DolbyVision;
+    case CurveCircuit::SdrToLldv:
+    case CurveCircuit::Hdr10ToLldv:
+    case CurveCircuit::Hdr10PlusToLldv:
+    case CurveCircuit::HlgToLldv:
+    {
+      const auto& choices = CB1::ToneCurves::PLAYBACK_CHOICES;
+      const auto choice = std::ranges::find_if(choices,
+          [circuit](const auto& entry) { return entry.circuit == circuit; });
+      return choice != choices.end() && video.output.lldv &&
+          video.output.renderingCircuit == choice->label && video.outputType == VideoOutputType::DolbyVision;
+    }
     case CurveCircuit::SdrToHdr10:
       return video.output.renderingCircuit == 42629 && video.outputType == VideoOutputType::HDR10;
     default:
@@ -342,8 +354,13 @@ CB1::Processing::ProfileTarget ReadCurveTarget(CurveCircuit circuit,
     const DVBRIDGE::OutputPreferences& preferences, bool current = false)
 {
   using namespace CB1::ToneCurves;
-  if (circuit == CurveCircuit::DvToLldv)
-    return ReadLldvProfileTarget(preferences,current);
+  if (IsPlayerLedProfile(circuit))
+  {
+    auto target = ReadLldvProfileTarget(preferences,current);
+    if (circuit != CurveCircuit::DvToLldv)
+      target.primaries = CB1::Processing::LutPrimaries::Bt2020;
+    return target;
+  }
   const auto route = Describe(circuit)->route;
   const bool sdr = route == Route::HdrToSdr || route == Route::SdrToSdr;
   const bool expert = circuit == CurveCircuit::DvToHdr10Calibrated;
@@ -366,9 +383,10 @@ bool FitsMenuProfile(CurveCircuit circuit, const CB1::ToneCurves::Curve& profile
                      const CB1::Processing::ProfileTarget& target)
 {
   using namespace CB1::ToneCurves;
-  const float peak = ConversionOutputPeak(profile, target.peak);
-  return FitsProfileTarget(profile, Describe(circuit)->route, peak, target.primaries, target.xy) &&
-      AdvancedTargetUsable(profile, AdvancedTargetStatus(profile, peak, target.black,
+  const float peak = ConversionOutputPeak(profile, target.peak, circuit);
+  const float domain = circuit == CurveCircuit::SdrToLldv ? target.peak : peak;
+  return peak && FitsProfileTarget(profile, Describe(circuit)->route, domain, target.primaries, target.xy) &&
+      AdvancedTargetUsable(profile, AdvancedTargetStatus(profile, domain, target.black,
           std::min(203.0f, peak), nullptr, circuit));
 }
 
@@ -399,11 +417,12 @@ std::vector<CurveReference> AddCurveRows(
     if (curve.route != route)
       continue;
     const bool supported = SupportsProcessing(circuit, curve);
-    const float peak = ConversionOutputPeak(curve, target.peak);
+    const float peak = ConversionOutputPeak(curve, target.peak, circuit);
+    const float domain = circuit == CurveCircuit::SdrToLldv ? target.peak : peak;
     const auto advancedStatus = deferred ? AdvancedResolution::Ready :
-        AdvancedTargetStatus(curve, peak, target.black, std::min(203.0f, peak), nullptr, circuit);
+        AdvancedTargetStatus(curve, domain, target.black, std::min(203.0f, peak), nullptr, circuit);
     const bool fits = deferred ? ValidProfile(curve) :
-        FitsProfileTarget(curve, route, peak, target.primaries, target.xy);
+        peak && FitsProfileTarget(curve, route, domain, target.primaries, target.xy);
     const bool disabled = !customAvailable || !supported || !fits ||
         !AdvancedTargetUsable(curve,advancedStatus);
     CFileItem row(curve.name);
@@ -610,7 +629,7 @@ void EditCircuitProfileRules(CurveCircuit circuit,
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
   const auto path = CB1::ToneCurves::ProfileFile();
   if (!rules.byPeak && rules.bands.empty())
-    rules.bands.push_back({1000, std::nullopt});
+    rules.bands.push_back({1000, rules.above});
   rules.byPeak = true;
   int focus = 0;
   while (CB1::ToneCurves::ProfileFile() == path)
@@ -788,7 +807,7 @@ CB1::ToneCurves::QuickSwitchPage ShowCurveChoices(CGUIDialogSelect& dialog, Curv
     Library(ProfileFile()).Read(profile);
     const auto preferences = DVBRIDGE::FrameOutputSettings();
     const auto chosen = DVBRIDGE::RememberedCurveChoice(static_cast<size_t>(circuit));
-    const bool currentLldv = circuit == CurveCircuit::DvToLldv &&
+    const bool currentLldv = IsPlayerLedProfile(circuit) &&
         CircuitPresented(circuit,cache.GetVideoProcessingInfo());
     const auto target = ReadCurveTarget(circuit,preferences,currentLldv);
     if (!ValidTarget(route, target.peak))
@@ -817,12 +836,12 @@ CB1::ToneCurves::QuickSwitchPage ShowCurveChoices(CGUIDialogSelect& dialog, Curv
       if (!CurveMenuCurrent(generation, video.informationGeneration) ||
           !CircuitPresented(circuit, video))
         return -1;
-      if (circuit == CurveCircuit::DvToLldv || circuit == CurveCircuit::DvToHdr10Calibrated)
+      if (IsPlayerLedProfile(circuit) || circuit == CurveCircuit::DvToHdr10Calibrated)
       {
         // The displayed target and accepted receipt are immutable here. Do
         // not issue DRM ioctls per GUI frame; the click revalidates readback.
         if (video.output.selectionRevision != selectionRevision ||
-            (circuit == CurveCircuit::DvToLldv ?
+            (IsPlayerLedProfile(circuit) ?
               !CB1::Processing::LldvTargetPresented(target,video.output) :
               !CB1::Processing::CalibratedTargetPresented(target,video.output)))
           return -1;
@@ -852,9 +871,9 @@ CB1::ToneCurves::QuickSwitchPage ShowCurveChoices(CGUIDialogSelect& dialog, Curv
     const int row = dialog.GetSelectedItem();
     if (row < 0 || row >= static_cast<int>(rows.size()))
       return QuickSwitchPage::None;
-    if (circuit == CurveCircuit::DvToLldv || circuit == CurveCircuit::DvToHdr10Calibrated)
+    if (IsPlayerLedProfile(circuit) || circuit == CurveCircuit::DvToHdr10Calibrated)
     {
-      const bool current = circuit == CurveCircuit::DvToLldv &&
+      const bool current = IsPlayerLedProfile(circuit) &&
           CircuitPresented(circuit,cache.GetVideoProcessingInfo());
       const auto fresh = ReadCurveTarget(circuit,DVBRIDGE::FrameOutputSettings(),current);
       if (fresh != rows[row].target)
@@ -965,7 +984,7 @@ bool CurveCircuitAvailable(CurveCircuit circuit)
   }
   if (circuit == CurveCircuit::SdrExpansionHdr10 || circuit == CurveCircuit::SdrExpansionDv)
     return CircuitPresented(circuit, CServiceBroker::GetDataCacheCore().GetVideoProcessingInfo());
-  if (circuit == CurveCircuit::DvToLldv)
+  if (IsPlayerLedProfile(circuit))
   {
     const auto prefs = DVBRIDGE::InspectOutputSettings();
     return CurveTarget(circuit, prefs ? *prefs : DVBRIDGE::DefaultOutputSettings()) > 0;
@@ -1363,7 +1382,7 @@ bool ApplyLivePlaybackChoice(StreamHdrType nativeSource, uint64_t generation, ui
                                  lldvFormat ? lldvFormat->connector : selectedTarget.transport.connectorId,
                                  lldvFormat ? lldvFormat->edid : selectedTarget.transport.edidGeneration,
                                  !curve && !adaptive && (*circuit == CurveCircuit::DvToHdr10 ||
-                                     *circuit == CurveCircuit::DvToLldv ||
+                                     IsPlayerLedProfile(*circuit) ||
                                      *circuit == CurveCircuit::DvToHdr10Calibrated ||
                                      *circuit == CurveCircuit::DvToDvMaster ||
                                      *circuit == CurveCircuit::DvToDvReference ||
@@ -1790,14 +1809,14 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
       }
       CB1::Processing::ProfileTarget selectedTarget;
       const bool boundTarget = circuit &&
-          (*circuit == CurveCircuit::DvToLldv || *circuit == CurveCircuit::DvToHdr10Calibrated);
+          (IsPlayerLedProfile(*circuit) || *circuit == CurveCircuit::DvToHdr10Calibrated);
       if (circuit && ((curve && (curve->id || boundTarget)) ||
-          (!settingsMenu && *circuit == CurveCircuit::DvToLldv && !lldvFormat)))
+          (!settingsMenu && IsPlayerLedProfile(*circuit) && !lldvFormat)))
       {
         auto preferences = DVBRIDGE::FrameOutputSettings();
         if (lldvFormat)
           preferences.lldvFormat = lldvFormat->preference;
-        const bool currentLldv = *circuit == CurveCircuit::DvToLldv && !lldvFormat &&
+        const bool currentLldv = IsPlayerLedProfile(*circuit) && !lldvFormat &&
             CircuitPresented(*circuit,cache.GetVideoProcessingInfo());
         selectedTarget = ReadCurveTarget(*circuit,preferences,currentLldv);
         if (curve && boundTarget && curve->target != selectedTarget)
@@ -1805,7 +1824,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
           failureLabel=42705;
           return false;
         }
-        if (*circuit == CurveCircuit::DvToLldv &&
+        if (IsPlayerLedProfile(*circuit) &&
             (!selectedTarget.transport.connectorId ||
              (lldvFormat && (lldvFormat->connector != selectedTarget.transport.connectorId ||
                              lldvFormat->edid != selectedTarget.transport.edidGeneration ||
@@ -1853,7 +1872,7 @@ bool CDVPlaybackModes::ShowMenu(bool settingsMenu)
             {"circuit", CB1::ToneCurves::Describe(*circuit)->key},
             {"enabled", true}, {"id", curve->id}, {"profileRevision", curve->revision},
             {"generation", generation}, {"revision", prefs.revision}};
-        if (*circuit == CurveCircuit::DvToLldv)
+        if (IsPlayerLedProfile(*circuit))
           request["lldvTarget"] = CB1::Processing::LldvTargetToken(curve->target);
         const auto response = CDVPlaybackModes::HandleProcessingRequest(request,true);
         const auto state = response.value("state", std::string{});
@@ -2626,7 +2645,7 @@ nlohmann::json CDVPlaybackModes::StudioTargetState()
   const auto target = ReadCurveTarget(*circuit,*prefs,true);
   const auto route = Describe(*circuit)->route;
   if (!ValidTarget(route,target.peak) ||
-      (*circuit == CurveCircuit::DvToLldv && !CB1::Processing::LldvTargetPresented(target,video.output)) ||
+      (IsPlayerLedProfile(*circuit) && !CB1::Processing::LldvTargetPresented(target,video.output)) ||
       (*circuit == CurveCircuit::DvToHdr10Calibrated && !CB1::Processing::CalibratedTargetPresented(target,video.output)))
     return unavailable("target-unavailable");
   const auto fresh = DVBRIDGE::InspectOutputSettings();

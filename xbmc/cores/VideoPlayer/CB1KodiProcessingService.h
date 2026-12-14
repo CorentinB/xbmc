@@ -397,7 +397,7 @@ private:
     if (!ValidTarget(route, target.peak)) return {};
     const bool targetHdr = route == Route::HdrToHdr10 || route == Route::SdrToHdr10;
     const bool expert = circuit == CurveCircuit::DvToHdr10Calibrated;
-    const bool lldv = circuit == CurveCircuit::DvToLldv;
+    const bool lldv = IsPlayerLedProfile(circuit);
     if (video && ((lldv && !LldvTargetPresented(target, video->output)) ||
         (expert && !CalibratedTargetPresented(target, video->output))))
       return {};
@@ -408,9 +408,10 @@ private:
         ((!HasConversionPreset(profile) && video->output.target != target.peak) ||
          ((!targetHdr || expert) && (!video->output.gamut || video->output.gamut != target.gamut))))
       return {};
-    const float peak = ConversionOutputPeak(profile, target.peak);
-    return FitsProfileTarget(profile, route, peak, target.primaries, target.xy) &&
-        AdvancedTargetUsable(profile, AdvancedTargetStatus(profile, peak, target.black,
+    const float peak = ConversionOutputPeak(profile, target.peak, circuit);
+    const float domain = circuit == CurveCircuit::SdrToLldv ? target.peak : peak;
+    return peak && FitsProfileTarget(profile, route, domain, target.primaries, target.xy) &&
+        AdvancedTargetUsable(profile, AdvancedTargetStatus(profile, domain, target.black,
             std::min(203.0f, peak), nullptr, circuit));
   }
 
@@ -435,7 +436,7 @@ private:
         video.output.stream && video.output.revision && video.output.selectionRevision &&
         m_presented(*circuit, video);
     std::array<uint64_t,3> lldvTarget{};
-    if (currentFrame && *circuit == ToneCurves::CurveCircuit::DvToLldv)
+    if (currentFrame && ToneCurves::IsPlayerLedProfile(*circuit))
     {
       const auto target = m_target(*circuit,prefs);
       currentFrame = LldvTargetPresented(target,video.output);
@@ -546,7 +547,7 @@ private:
       return refuse("switch-pending");
     if ((before.state != SessionState::Presented && before.state != SessionState::Refused) || !m_available(request.circuit))
       return refuse("circuit-unavailable");
-    const bool lldv = request.circuit == ToneCurves::CurveCircuit::DvToLldv;
+    const bool lldv = ToneCurves::IsPlayerLedProfile(request.circuit);
     if (lldv && before.lldvTarget != request.lldvTarget)
       return refuse("target-changed");
     if (!supersedesStudio && before.state == SessionState::Presented && before.rememberedId == request.id &&

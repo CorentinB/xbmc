@@ -118,10 +118,10 @@ inline constexpr std::array PLAYBACK_CHOICES{
     PlaybackChoice{CurveSource::Dv, 1, 2, 40922, CurveCircuit::DvToHdr10Plus},
     PlaybackChoice{CurveSource::Dv, 6, 0, 41130, CurveCircuit::DvToSdr},
     PlaybackChoice{CurveSource::Dv, 7, 0, 41221, CurveCircuit::DvToLldv},
-    PlaybackChoice{CurveSource::Sdr, DVBRIDGE::SDR_LLDV, 0, 43845},
-    PlaybackChoice{CurveSource::Hdr10, DVBRIDGE::HDR10_LLDV, 0, 43846},
-    PlaybackChoice{CurveSource::Hdr10Plus, DVBRIDGE::HDR10PLUS_LLDV, 0, 43847},
-    PlaybackChoice{CurveSource::Hlg, DVBRIDGE::HLG_LLDV, 0, 43848},
+    PlaybackChoice{CurveSource::Sdr, DVBRIDGE::SDR_LLDV, 0, 43845, CurveCircuit::SdrToLldv},
+    PlaybackChoice{CurveSource::Hdr10, DVBRIDGE::HDR10_LLDV, 0, 43846, CurveCircuit::Hdr10ToLldv},
+    PlaybackChoice{CurveSource::Hdr10Plus, DVBRIDGE::HDR10PLUS_LLDV, 0, 43847, CurveCircuit::Hdr10PlusToLldv},
+    PlaybackChoice{CurveSource::Hlg, DVBRIDGE::HLG_LLDV, 0, 43848, CurveCircuit::HlgToLldv},
 };
 
 constexpr const PlaybackChoice* FindPlaybackChoice(CurveSource source, int output, int method = 0)

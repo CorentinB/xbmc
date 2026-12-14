@@ -347,11 +347,6 @@ private:
       if (!draft.advanced) return Error("invalid-profile");
       const auto black = request["blackNits"].get<float>();
       const auto white = request["inheritedWhiteNits"].get<float>();
-      const auto domain = ToneCurves::ConversionOutputPeak(
-          draft, request.value("domainNits", draft.targetNits));
-      if (!std::isfinite(domain) || domain <= 0 || domain > 10000 ||
-          (domain < draft.targetNits && !draft.advanced->autoPeak && !UsesNativeBaseMapping(draft)))
-        return Error("invalid-target");
       std::optional<ToneCurves::CurveCircuit> circuit;
       if (request.contains("circuit"))
       {
@@ -360,6 +355,13 @@ private:
           return Error("target-mismatch");
         circuit = signature->circuit;
       }
+      const float displayDomain = request.value("domainNits", draft.targetNits);
+      const auto peak = ToneCurves::ConversionOutputPeak(draft, displayDomain, circuit);
+      const bool lldv = circuit == ToneCurves::CurveCircuit::SdrToLldv;
+      const auto domain = lldv ? displayDomain : peak;
+      if (!std::isfinite(domain) || domain <= 0 || domain > 10000 || !peak ||
+          (!lldv && domain < draft.targetNits && !draft.advanced->autoPeak && !UsesNativeBaseMapping(draft)))
+        return Error("invalid-target");
       if (request.contains("dynamicPeakNits"))
       {
         const auto& peaks = request["dynamicPeakNits"];
@@ -612,7 +614,7 @@ private:
           {"bands",request["bands"]},{"above",request["above"]},{"unknown",request["unknown"]}},rules))
         return Error("invalid-rule");
       std::array<uint64_t,3> target{};
-      if (hasTarget && (circuit != CurveCircuit::DvToLldv || !ReadLldvTarget(request["lldvTarget"],target)))
+      if (hasTarget && (!IsPlayerLedProfile(circuit) || !ReadLldvTarget(request["lldvTarget"],target)))
         return Error("invalid-request");
       if (const char* reason=ProfileRuleStore(m_library).Save(circuit,std::move(rules)))
         return Error(reason);
@@ -628,7 +630,7 @@ private:
           (request["id"] == 0) != (request["profileRevision"] == 0))
         return Error("invalid-request");
       std::array<uint64_t,3> target{};
-      if (hasTarget && (circuit != CurveCircuit::DvToLldv || request["id"] == 0 ||
+      if (hasTarget && (!IsPlayerLedProfile(circuit) || request["id"] == 0 ||
                         !ReadLldvTarget(request["lldvTarget"],target)))
         return Error("invalid-request");
       const auto id = request["id"].get<uint64_t>(), revision = request["profileRevision"].get<uint64_t>();
@@ -660,7 +662,7 @@ private:
       return response;
     }
     const bool apply = op == "apply";
-    const bool lldvApply = apply && circuit == CurveCircuit::DvToLldv;
+    const bool lldvApply = apply && IsPlayerLedProfile(circuit);
     const bool fields = lldvApply ?
         RequestFields(request, {"circuit","enabled","id","profileRevision","generation","revision","lldvTarget"}) :
         RequestFields(request, apply ?

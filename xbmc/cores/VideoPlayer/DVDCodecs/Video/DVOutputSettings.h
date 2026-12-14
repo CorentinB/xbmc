@@ -63,7 +63,7 @@ inline int PolicyCode(const dvbridge_policy& policy)
 #endif
 
 // Slots mirror the stable circuit IDs in CB1ToneCurveLibrary.h.
-inline constexpr size_t CURVE_CIRCUIT_COUNT = 24;
+inline constexpr size_t CURVE_CIRCUIT_COUNT = 28;
 using CurveChoices = std::array<uint64_t, CURVE_CIRCUIT_COUNT>;
 
 struct FixedTonePeak

@@ -226,7 +226,7 @@ const explicitRuleProfile=id=>id!=='static'&&id!=='0';
 const ruleProfiles=rules=>[...rules.bands.map(b=>b.profile),rules.above,rules.unknown];
 function initialRuleDraft(saved) {
   const draft={...saved,bands:saved.bands.map(band=>({...band})),mode:'peak'};
-  if(saved.mode==='static'&&!draft.bands.length)draft.bands.push({maxNits:1000,profile:'static'});
+  if(saved.mode==='static'&&!draft.bands.length)draft.bands.push({maxNits:1000,profile:saved.above});
   return draft;
 }
 function ruleDraftChanged(draft,saved) {
@@ -851,7 +851,7 @@ function startStudio() {
     if(profile.advanced.baseCurve===st2094)
       return circuit(key)?.st2094Base===true && circuit(key)?.route===profile.route;
     if(usesNativeBase(profile)||filtersUseSource(profile))return circuit(key)?.route===profile.route;
-    return profile.route===1?['sdr-hdr10','sdr-expanded-dv'].includes(key):
+    return profile.route===1?['sdr-hdr10','sdr-expanded-dv','sdr-lldv-rendering'].includes(key):
       ['hdr10-sdr','hdr10plus-sdr','hlg-sdr','dv-sdr'].includes(key);
   }
   function inputPeakFor(profile){
@@ -881,12 +881,17 @@ function startStudio() {
     const inheritedPeak=a?.autoPeak&&native&&(native.peak<10000||a.conversionPreset&&!usesNativeBase(profile))?native.peak:null;
     const base=usesNativeBase(profile);
     const fixedST=a?.baseCurve===st2094;
-    const displayTarget=base&&(native?.circuit==='dv-lldv'||
+    const displayTarget=base&&(native?.circuit==='dv-lldv'&&!isDynamicExpansion(a?.baseCurve)||
       fixedST&&native?.circuit==='dv-hdr10-calibrated')?native.peak:null;
     const managesPeak=base&&['dv-hdr10'].includes(native?.circuit);
-    const peak=displayTarget??(base&&native&&!managesPeak?Math.min(profile.targetNits,native.peak):inheritedPeak??profile.targetNits);
+    const lldvSdr=native?.circuit==='sdr-lldv-rendering';
+    const peak=displayTarget??(lldvSdr?inheritedPeak??Math.min(profile.targetNits,native.peak):
+      base&&native&&!managesPeak?Math.min(profile.targetNits,native.peak):inheritedPeak??profile.targetNits);
     const baseDomain=profile.route===0?profile.targetNits:10000;
-    const domain=base?(managesPeak?peak:native?.peak??baseDomain):a?.conversionPreset?peak:native?.peak??profile.targetNits;
+    const openExpansion=isDynamicExpansion(a?.baseCurve)&&!a.dynamicExpansion?.limitHighlights;
+    const domain=lldvSdr?native.peak:
+      base?(managesPeak?(openExpansion?Math.max(peak,native.peak):peak):native?.peak??baseDomain):
+      a?.conversionPreset?peak:native?.peak??profile.targetNits;
     const black=profile.blackNits>=0?profile.blackNits:native?.black??0;
     const white=profile.advanced?.referenceWhiteNits||
       Math.min(native?.white??([1,3].includes(profile.route)?203:100),peak);
@@ -1089,7 +1094,7 @@ function startStudio() {
     const fixed=Boolean(a?.conversionPreset&&base?.[2]),clf=Boolean(draft.clf||draft.lut);
     const expansion=hasHighlightExpansion(draft);
     const ref=currentRef(),peak=resolvedTonePeak(ref),hdr=draft.route===1||draft.route===3;
-    if(number!==document.activeElement)number.value=ref.displayTarget??(inherited?peak:draft.targetNits);
+    if(number!==document.activeElement)number.value=ref.displayTarget??(inherited||fixed&&ref.circuit==='sdr-lldv-rendering'?peak:draft.targetNits);
     number.min=hdr?50:20;number.max=hdr?10000:500;
     number.disabled=Boolean(!a||toneLocked()||clf||fixed&&draft.route===1||ref.displayTarget!==null);
     syncBaseSteps(number);

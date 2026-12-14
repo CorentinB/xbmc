@@ -341,10 +341,14 @@ inline AdvancedResolution AdvancedTargetStatus(const Curve& profile, float targe
     if (resolved) *resolved = quick;
     return status;
   }
-  const auto status = UsesNativeBaseMapping(profile) ?
-      ResolveTonalRanges(*profile.advanced, baseTarget,
-                         black, white, target, quick) :
-      ResolveAdvancedQuick(*profile.advanced, profile.targetNits, black, white, quick, target);
+  const bool sdrLldv = circuit == CurveCircuit::SdrToLldv;
+  const float peak = sdrLldv ? ConversionOutputPeak(profile, target, circuit) : profile.targetNits;
+  if (!peak)
+    return AdvancedResolution::Invalid;
+  const auto status = UsesNativeBaseMapping(profile) || (sdrLldv && profile.advanced->tonalRanges) ?
+      ResolveTonalRanges(*profile.advanced, sdrLldv ? peak : baseTarget,
+                         black, sdrLldv ? std::min(white, peak) : white, target, quick) :
+      ResolveAdvancedQuick(*profile.advanced, peak, black, sdrLldv ? std::min(white, peak) : white, quick, target);
   if (status == AdvancedResolution::Invalid || !pl_cb1_quick_tone_valid(&quick))
     return AdvancedResolution::Invalid;
   if (resolved) *resolved = quick;
@@ -391,12 +395,17 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
       return {};
     const bool hdrExpansion = HasPeakExpansion(draft);
     const bool nativeBase = UsesNativeBaseMapping(draft);
-    domain = nativeBase && !circuit ?
-        (HasDynamicBase(draft) && draft.route == Route::SdrToSdr ? 100.0f : 10000.0f) :
-        ConversionOutputPeak(draft, domain);
+    const bool sdrLldv = circuit == CurveCircuit::SdrToLldv;
+    const float lldvPeak = sdrLldv ? ConversionOutputPeak(draft, domain, circuit) : 0;
+    if (sdrLldv && !lldvPeak)
+      return {};
+    if (!sdrLldv)
+      domain = nativeBase && !circuit ?
+          (HasDynamicBase(draft) && draft.route == Route::SdrToSdr ? 100.0f : 10000.0f) :
+          ConversionOutputPeak(draft, domain);
     domain = HdrProfileOutputDomain(draft, circuit, domain);
     QuickPreview preview;
-    preview.resolvedPeak = nativeBase ? HdrBaseTarget(draft, circuit, domain) :
+    preview.resolvedPeak = sdrLldv ? lldvPeak : nativeBase ? HdrBaseTarget(draft, circuit, domain) :
         TonalRangePeak(*draft.advanced, draft.targetNits, domain);
     const bool identity = HasConversionIdentity(draft);
     const float filterDomain = identity ? SourceFilterDomain(draft, domain) : domain;
@@ -404,7 +413,8 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
       black = 0;
     pl_cb1_quick_tone tone{};
     if (ResolveTonalRanges(*draft.advanced, identity ? filterDomain : preview.resolvedPeak,
-                          identity ? 0 : black, std::min(white, filterDomain), filterDomain,
+                          identity ? 0 : black,
+                          std::min(white, sdrLldv && !identity ? lldvPeak : filterDomain), filterDomain,
                           tone, &preview.gainScale) != AdvancedResolution::Ready)
       return {};
     const auto& advanced = *draft.advanced;
@@ -432,8 +442,10 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
         (standard || fixedST ? 100 : sdrReferencePeak);
     const float sourceDomain = hdrSource ? SourcePeak(draft.route) :
         dynamic ? std::max(PL_CB1_SDR_SUPERWHITE_NITS, scenePeak) : sdrReferencePeak;
-    const auto hdrMapping = standard ? standardBase : HdrBase(draft, preview.resolvedPeak,
+    auto hdrMapping = standard ? standardBase : HdrBase(draft, preview.resolvedPeak,
         dynamic ? scenePeak : sourcePeak);
+    if (sdrLldv && HasSdrExpansionBase(draft))
+      hdrMapping = {0, lldvPeak, 0, {}, PL_CB1_BASE_SDR_EXPANSION};
     if (!pl_cb1_hdr_mapping_valid(hdrMapping))
       return {};
     const bool mapped = pl_cb1_hdr_mapping_active(hdrMapping);
@@ -482,7 +494,7 @@ inline std::optional<QuickPreview> SampleAdvancedQuick(const Curve& draft, float
       const float displayInput = u * filterDomain;
       if (identity)
       {
-        const auto limit = [&](float nits) { return std::clamp(nits, black, domain); };
+        const auto limit = [&](float nits) { return std::clamp(nits, black, sdrLldv ? lldvPeak : domain); };
         preview.basePoints.push_back({x, limit(x)});
         preview.sourcePoints.push_back({x, limit(pl_cb1_source_tone_nits(&tone, x))});
         preview.outputPoints.push_back({displayInput, pl_cb1_source_tone_nits(&tone, displayInput)});
