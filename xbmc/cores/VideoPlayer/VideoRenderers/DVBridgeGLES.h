@@ -467,7 +467,8 @@ private:
   std::weak_ptr<KODI::RENDERING::CAPTURE::CaptureRequest> m_studioPeakRequest;
   void BeginStudioPeak(double pts, bool source = false);
   void CollectStudioAnalyzer();
-  void FinishStudioAnalyzer(bool accepted, float target = 0, bool pagePending = false);
+  void FinishStudioAnalyzer(bool accepted, float target = 0, bool pagePending = false,
+                            std::optional<std::array<float, 3>> preparedDynamicPeak = std::nullopt);
   struct AnalyzerReceipt
   {
     dvbridge_identity identity;

@@ -1012,7 +1012,23 @@ function startStudio() {
   const filterIcon=path=>'<svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
   const filterChevron='<svg class="filter-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg>';
   const basePicker=$('base-curve'),baseOptionsMenu=$('base-curve-options');
+  const dvMetadataOptions=$('dv-metadata-options'),dvMetadataHelp=$('dv-metadata-help'),
+    dvMetadataCheckbox=$('adjust-dv-metadata');
   basePicker.insertAdjacentHTML('beforeend',filterChevron);
+  bind('dv-metadata-options',()=>{
+    if(dvMetadataHelp.matches(':popover-open'))dvMetadataHelp.hidePopover();
+    else openCurvePopover(dvMetadataOptions,dvMetadataHelp);
+  });
+  dvMetadataHelp.addEventListener('toggle',()=>
+    dvMetadataOptions.setAttribute('aria-expanded',String(dvMetadataHelp.matches(':popover-open'))));
+  bind('adjust-dv-metadata',e=>{
+    if(dvMetadataCheckbox.disabled)return;
+    const enabled=e.target.checked;
+    return changeTone(candidate=>{
+      if(enabled)delete candidate.adjustDvMetadata;
+      else candidate.adjustDvMetadata=false;
+    });
+  },'change');
   let sliderLayoutFrame=0;
   function queueSliderLayout(){
     if(sliderLayoutFrame)return;
@@ -1130,6 +1146,10 @@ function startStudio() {
     icon.hidden=!hasTonal();
     $('output-controls').classList.toggle('dynamic-base',isDynamicBase(key));
     $('dynamic-base-label').hidden=!isDynamicBase(key);
+    dvMetadataOptions.hidden=key!==adaptativeHdr||!baseOptions.some(b=>b?.key===key&&b.dvMetadata);
+    dvMetadataCheckbox.disabled=dvMetadataOptions.hidden||toneLocked();
+    dvMetadataCheckbox.checked=draft.adjustDvMetadata!==false;
+    if(dvMetadataOptions.hidden&&dvMetadataHelp.matches(':popover-open'))dvMetadataHelp.hidePopover();
     for(const [field,,,min,limit] of compressorFields){
       const input=$('compressor-'+field),slider=$('compressor-range-'+field);
       const max=sameDestination(draft.route)&&field==='thresholdNits'?Math.floor(nextNits(peak,-1)*100)/100:limit;

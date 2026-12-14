@@ -134,7 +134,17 @@
               <div class="recipe-line">
                 <div class="base-mapping-group" id="base-curve-control" hidden>
                   <span id="base-compressor-icon" aria-hidden="true"></span>
-                  <h2 id="base-mapping-heading"><span>Base mapping</span><span id="dynamic-base-label" hidden>Dynamic</span></h2>
+                  <h2 id="base-mapping-heading"><span>Base mapping</span><span id="dynamic-base-label" hidden>Dynamic</span>
+                     <button id="dv-metadata-options" type="button" class="setting-info-trigger" hidden
+                             aria-label="Dolby Vision metadata" aria-controls="dv-metadata-help" aria-expanded="false">DV</button>
+                   </h2>
+                   <div id="dv-metadata-help" class="filter-options" popover="auto" aria-labelledby="dv-metadata-label">
+                     <label id="dv-metadata-label" for="adjust-dv-metadata" class="lookahead-label">
+                       <span>Adjust Dolby Vision metadata</span>
+                       <input type="checkbox" id="adjust-dv-metadata" checked>
+                     </label>
+                     <p>Use Adaptive HDR scene metadata on Dolby Vision TV-Led when no other adjustments are active.</p>
+                   </div>
                   <div class="base-picker">
                     <button id="base-curve" type="button" class="filter-toggle" data-filter-toggle aria-haspopup="listbox" aria-expanded="false" aria-controls="base-curve-options" aria-describedby="base-curve-status"><span></span></button>
                     <div id="base-curve-options" popover="auto" class="filter-options" role="listbox" aria-label="Base mapping"></div>

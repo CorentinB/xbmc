@@ -171,7 +171,7 @@ public:
   static const char* ReadDraft(Json row, ToneCurves::Curve& profile)
   {
     if (!Fields(row, {"name", "route", "targetNits", "curveEnabled", "points", "tweaks"},
-                {"whiteNits", "blackNits", "gamma", "gamut", "lut", "advanced", "clf", "lookAhead"}) ||
+                {"whiteNits", "blackNits", "gamma", "gamut", "lut", "advanced", "clf", "lookAhead", "adjustDvMetadata"}) ||
         !ValidName(row["name"]) || !Unsigned(row["route"]) || row["route"] > 3 ||
         !row["targetNits"].is_number() || !row["curveEnabled"].is_boolean() ||
         !row["points"].is_array() || !row["tweaks"].is_object())
@@ -450,12 +450,15 @@ private:
         }
         if (draft.route == ToneCurves::Route::HdrToHdr10)
         {
-          const bool supported = !circuit || ToneCurves::SupportsDynamicExpansion(*circuit);
-          const char* reason = supported ? "" : "Requires a compatible playback circuit.";
+          const bool expansion = !circuit || ToneCurves::SupportsDynamicExpansion(*circuit);
+          const bool dvMetadata = !circuit || ToneCurves::SupportsAdaptiveDvMetadata(*circuit);
+          const bool adaptive = expansion || dvMetadata;
+          constexpr auto unavailable = "Requires a compatible playback circuit.";
           response["bases"].push_back({{"key", "cb1-adaptative-hdr"}, {"label", "CB1 Adaptative HDR"},
-              {"enabled", supported}, {"reason", reason}});
+              {"enabled", adaptive}, {"reason", adaptive ? "" : unavailable},
+              {"dvMetadata", dvMetadata}});
           response["bases"].push_back({{"key", "cb1-dynamic-expansion"}, {"label", "CB1 Expansion"},
-              {"enabled", supported}, {"reason", reason}});
+              {"enabled", expansion}, {"reason", expansion ? "" : unavailable}});
         }
         if (!preview->sourcePoints.empty())
         {

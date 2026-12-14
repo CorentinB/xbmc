@@ -12,7 +12,31 @@ Object.assign(studioTranslations.de_de,{
   'Simulation':'Simulation', 'SDR reference':'SDR-Referenz', 'HLG reference':'HLG-Referenz',
   'BT.2446 A (Adapted)':'BT.2446 A (adaptiert)',
 });
+for (const [locale, [name, label, help]] of Object.entries({
+  de_de: ["Dolby-Vision-Metadaten", "Dolby-Vision-Metadaten anpassen", "Verwendet bei Dolby Vision TV-Led die Adaptive-HDR-Szenenmetadaten, wenn keine weiteren Anpassungen aktiv sind."],
+  es_es: ["Metadatos Dolby Vision", "Ajustar metadatos Dolby Vision", "Usa los metadatos de escena de Adaptive HDR en Dolby Vision TV-Led si no hay otros ajustes activos."],
+  it_it: ["Metadati Dolby Vision", "Adatta i metadati Dolby Vision", "Usa i metadati di scena di Adaptive HDR in Dolby Vision TV-Led se non sono attive altre regolazioni."],
+  ja_jp: ["Dolby Vision メタデータ", "Dolby Vision メタデータを調整", "ほかの調整が有効でない場合、Dolby Vision TV-Led で Adaptive HDR のシーンメタデータを使用します。"],
+  ko_kr: ["Dolby Vision 메타데이터", "Dolby Vision 메타데이터 조정", "다른 조정이 활성화되어 있지 않으면 Dolby Vision TV-Led에서 Adaptive HDR 장면 메타데이터를 사용합니다."],
+  nl_nl: ["Dolby Vision-metadata", "Dolby Vision-metadata aanpassen", "Gebruikt de scènemetadata van Adaptive HDR in Dolby Vision TV-Led als er geen andere aanpassingen actief zijn."],
+  pl_pl: ["Metadane Dolby Vision", "Dostosuj metadane Dolby Vision", "Używa metadanych scen Adaptive HDR w Dolby Vision TV-Led, gdy nie są aktywne inne korekty."],
+  pt_br: ["Metadados Dolby Vision", "Ajustar metadados Dolby Vision", "Usa os metadados de cena do Adaptive HDR no Dolby Vision TV-Led quando nenhum outro ajuste está ativo."],
+  pt_pt: ["Metadados Dolby Vision", "Ajustar metadados Dolby Vision", "Utiliza os metadados de cena do Adaptive HDR em Dolby Vision TV-Led quando não há outros ajustes ativos."],
+  ru_ru: ["Метаданные Dolby Vision", "Адаптировать метаданные Dolby Vision", "Использует метаданные сцен Adaptive HDR в Dolby Vision TV-Led, если другие настройки не применены."],
+  tr_tr: ["Dolby Vision meta verileri", "Dolby Vision meta verilerini ayarla", "Başka ayar etkin değilse Dolby Vision TV-Led çıkışında Adaptive HDR sahne meta verilerini kullanır."],
+  zh_cn: ["Dolby Vision 元数据", "调整 Dolby Vision 元数据", "当未启用其他调整时，在 Dolby Vision TV-Led 中使用 Adaptive HDR 场景元数据。"],
+  zh_tw: ["Dolby Vision 中繼資料", "調整 Dolby Vision 中繼資料", "未啟用其他調整時，在 Dolby Vision TV-Led 中使用 Adaptive HDR 場景中繼資料。"],
+  hu_hu: ["Dolby Vision metaadatok", "Dolby Vision metaadatok módosítása", "A Dolby Vision TV-Led kimenet az Adaptive HDR jelenetmetaadatait használja, ha nincs aktív további korrekció."],
+})) Object.assign(studioTranslations[locale], {
+  'Dolby Vision metadata': name,
+  'Adjust Dolby Vision metadata': label,
+  'Use Adaptive HDR scene metadata on Dolby Vision TV-Led when no other adjustments are active.': help,
+});
 const studioFrenchAdjustments = {
+  'Dolby Vision metadata':'Métadonnées Dolby Vision',
+  'Adjust Dolby Vision metadata':'Ajuster les métadonnées Dolby Vision',
+  'Use Adaptive HDR scene metadata on Dolby Vision TV-Led when no other adjustments are active.':
+    'Utilise les métadonnées de scène Adaptive HDR en Dolby Vision TV-Led si aucun autre ajustement n’est actif.',
   'Input peak':'Pic d’entrée', 'Input peak mode':'Mode du pic d’entrée',
   'Input peak in nits':'Pic d’entrée en nits', 'Output peak':'Pic de sortie',
   'Output peak in nits':'Pic de sortie en nits', 'Detached preview':'Aperçu indépendant',

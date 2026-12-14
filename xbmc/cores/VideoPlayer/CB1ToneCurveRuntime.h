@@ -119,7 +119,7 @@ inline bool SupportsProcessing(CurveCircuit circuit, const Curve& profile)
     return false;
   if ((UsesNativeBaseMapping(profile) && !SupportsHdrBaseMapping(circuit)) ||
       (HasSt2094Base(profile) && !SupportsSt2094Base(circuit)) ||
-      (HasDynamicExpansion(profile) && !SupportsDynamicExpansion(circuit)))
+      (HasDynamicExpansion(profile) && !SupportsDynamicExpansion(circuit, profile)))
     return false;
   return (!profile.advanced || capabilities.advanced) &&
       (!profile.curveEnabled || capabilities.curve) &&
@@ -153,6 +153,7 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
   config.conversion_preset = false;
   config.compressor = {};
   config.hdr_mapping = {};
+  config.adjust_dv_metadata = false;
   config.lookAhead = adjusted && HasDynamicBase(curve) && curve.lookAhead &&
       curve.advanced->baseCurve != BaseCurve::AdaptativeHdr;
   config.lutOwner.reset();
@@ -208,6 +209,7 @@ inline bool ApplyCurvePoints(CB1::Processing::Config& config, const Curve& curve
   if (curve.tweaks.Get(Processing::Tweak::Mapping) != 0 &&
       config.output_hdr10 && config.target_nits == 10000)
     config.processing_target_nits = curve.targetNits;
+  config.adjust_dv_metadata = curve.adjustDvMetadata && SupportsAdaptiveDvMetadata(*selected);
   config.profile_id = curve.id;
   config.profile_revision = curve.revision;
   config.num_points = curve.curveEnabled ? curve.points.size() : 0;
@@ -511,6 +513,9 @@ public:
     const auto* signature = Describe(circuit);
     if (!signature)
       return std::nullopt;
+    if (SupportsAdaptiveDvMetadata(circuit))
+      config.adaptive_display = {0, static_cast<dvbridge_panel>(preferences.panel),
+          preferences.gamut ? static_cast<dvbridge_gamut>(preferences.gamut) : DVBRIDGE_GAMUT_BT2020};
     if (preferences.studioDraft.profile &&
         preferences.studioDraft.circuit == static_cast<size_t>(circuit))
     {

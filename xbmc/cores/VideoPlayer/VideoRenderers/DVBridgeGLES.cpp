@@ -3861,18 +3861,21 @@ void CDVBridgeGLES::BeginStudioPeak(double pts, bool source)
                                                   source);
 }
 
-void CDVBridgeGLES::FinishStudioAnalyzer(bool accepted, float target, bool pagePending)
+void CDVBridgeGLES::FinishStudioAnalyzer(bool accepted, float target, bool pagePending,
+                                       std::optional<std::array<float, 3>> preparedDynamicPeak)
 {
   using namespace KODI::RENDERING::CAPTURE;
+  const auto dynamicPeak = accepted ?
+      (preparedDynamicPeak ? *preparedDynamicPeak : StudioDynamicPeak()) : std::array<float, 3>{};
   if (accepted)
-    m_studioPresentedDynamicPeak.Remember(StudioScreenshotIdentity(), StudioDynamicPeak());
+    m_studioPresentedDynamicPeak.Remember(StudioScreenshotIdentity(), dynamicPeak);
   if (!m_analyzerPending)
     return;
   const bool sampled = dvbridge_renderer_finish_studio_analyzer(m_renderer, accepted);
   if (sampled && accepted && VideoAnalyzer().Active())
   {
     const auto id = StudioScreenshotIdentity();
-    const float dtm = StudioDynamicPeak()[0];
+    const float dtm = dynamicPeak[0];
     m_analyzerReceipts.push_back({m_pendingIdentity, id, m_analyzerSeconds,
                                  dtm > 0 ? dtm : -1.0f, target,
                                  !m_hdr10 && !m_playerLed && m_effectiveMode != DVBRIDGE_MODE_SDR,pagePending});
@@ -5142,13 +5145,14 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
       hdrOutput ? hdrOutput->nominal_target.hdr.max_luma :
       m_advanced && m_effectiveMode == DVBRIDGE_MODE_ENHANCED_DV ? static_cast<float>(m_requested.peak) :
       m_hdr10 && m_hdr10Session ? m_hdr10Session->target.hdr.max_luma : 0.0f;
+  const auto preparedDynamicPeak = StudioDynamicPeak();
   const bool committed = success && m_prepared && m_packed &&
       (m_advanced ? (m_dvPolicyActive ?
           dvbridge_render_dv_policy_commit(m_renderer,&submission.identity,
               submission.target,submission.resolveSerial) :
           dvbridge_render_policy_commit(m_renderer,&submission.identity,submission.target)) :
           dvbridge_render_commit(m_renderer));
-  FinishStudioAnalyzer(committed, peak, pagePending);
+  FinishStudioAnalyzer(committed, peak, pagePending, preparedDynamicPeak);
   CountPresentation(committed);
   if (!committed)
   {
@@ -5386,10 +5390,11 @@ bool CDVBridgeGLES::Presented(bool success, const Submission& submission, bool p
         dvbridge_identity_equal(&snapshot.identity,&submission.identity))
     {
       output.authoredLegacy=snapshot.output_generation==DVBRIDGE_ETSI_LEGACY_LITERAL;
-      if (output.authoredLegacy && m_pendingCurveRevision)
+      if (m_pendingCurveRevision && dvbridge_mode_native_reference(snapshot.policy.mode))
       {
         output.iptTransport = snapshot.policy.mode == DVBRIDGE_MODE_MASTER_REFERENCE && snapshot.policy.master_ipt;
-        output.flags &= ~CDVPlaybackInfo::CM4;
+        if (output.authoredLegacy)
+          output.flags &= ~CDVPlaybackInfo::CM4;
         output.emittedL1Known=true;
         std::copy(std::begin(snapshot.l1),std::end(snapshot.l1),output.emittedL1.begin());
       }
