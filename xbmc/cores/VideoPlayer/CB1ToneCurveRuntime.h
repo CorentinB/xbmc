@@ -119,7 +119,7 @@ inline bool SupportsProcessing(CurveCircuit circuit, const Curve& profile)
     return false;
   if ((UsesNativeBaseMapping(profile) && !SupportsHdrBaseMapping(circuit)) ||
       (HasSt2094Base(profile) && !SupportsSt2094Base(circuit)) ||
-      (HasDynamicExpansion(profile) && !SupportsDynamicExpansion(circuit, profile)))
+      (HasDynamicExpansion(profile) && !SupportsDynamicExpansion(circuit)))
     return false;
   return (!profile.advanced || capabilities.advanced) &&
       (!profile.curveEnabled || capabilities.curve) &&

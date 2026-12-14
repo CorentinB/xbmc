@@ -48,7 +48,24 @@ for (const [locale, text] of Object.entries({
   zh_tw: "當所有輸出像素均未超出上限時，宣告設定檔的峰值。額外調整使用標準中繼資料。",
   hu_hu: "A profil csúcsértékét jelzi, ha minden kimeneti képpont a határon belül marad. További korrekcióknál szabványos metaadatokat használ.",
 })) studioTranslations[locale]["Declare the profile peak in Dolby Vision TV-Led when every output pixel fits. Additional adjustments use standard metadata."]=text;
+for (const [locale, text] of Object.entries({
+  de_de: "Unbegrenzte Spitzlichter verwenden die standardmäßigen Dolby-Vision-Metadaten.",
+  es_es: "Las altas luces sin límite usan los metadatos Dolby Vision estándar.",
+  it_it: "Le alte luci senza limite usano i metadati Dolby Vision standard.",
+  ja_jp: "ハイライトを制限しない場合は、標準の Dolby Vision メタデータを使用します。",
+  ko_kr: "하이라이트를 제한하지 않으면 표준 Dolby Vision 메타데이터를 사용합니다.",
+  nl_nl: "Onbegrensde hooglichten gebruiken de standaard Dolby Vision-metadata.",
+  pl_pl: "Światła bez limitu używają standardowych metadanych Dolby Vision.",
+  pt_br: "Altas luzes sem limite usam os metadados Dolby Vision padrão.",
+  pt_pt: "As altas luzes sem limite utilizam os metadados Dolby Vision padrão.",
+  ru_ru: "Для ярких областей без ограничения используются стандартные метаданные Dolby Vision.",
+  tr_tr: "Sınırsız parlak alanlarda standart Dolby Vision meta verileri kullanılır.",
+  zh_cn: "高光不受限时使用标准 Dolby Vision 元数据。",
+  zh_tw: "高光未受限制時使用標準 Dolby Vision 中繼資料。",
+  hu_hu: "A korlátlan csúcsfények szabványos Dolby Vision metaadatokat használnak.",
+})) studioTranslations[locale]["Unrestricted highlights use standard Dolby Vision metadata."]=text;
 const studioFrenchAdjustments = {
+  'Unrestricted highlights use standard Dolby Vision metadata.':'Les hautes lumières sans limite utilisent les métadonnées Dolby Vision standard.',
   'Dolby Vision metadata':'Métadonnées Dolby Vision',
   'Adjust Dolby Vision metadata':'Ajuster les métadonnées Dolby Vision',
   'Declare the profile peak in Dolby Vision TV-Led when every output pixel fits. Additional adjustments use standard metadata.':

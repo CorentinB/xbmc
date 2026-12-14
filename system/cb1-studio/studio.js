@@ -1148,11 +1148,12 @@ function startStudio() {
     $('dynamic-base-label').hidden=!isDynamicBase(key);
     dvMetadataOptions.hidden=!baseOptions.some(b=>b?.key===key&&b.dvMetadata);
     const dvExplanation=$('dv-metadata-explanation');
-    const dvHelp=t(key===adaptativeHdr?
+    const unlimited=key===dynamicExpansion&&!expansionSettings?.limitHighlights;
+    const dvHelp=t(unlimited?'Unrestricted highlights use standard Dolby Vision metadata.':key===adaptativeHdr?
       'Use Adaptive HDR scene metadata on Dolby Vision TV-Led when no other adjustments are active.':
       'Declare the profile peak in Dolby Vision TV-Led when every output pixel fits. Additional adjustments use standard metadata.');
     if(dvExplanation.textContent!==dvHelp)dvExplanation.textContent=dvHelp;
-    dvMetadataCheckbox.disabled=dvMetadataOptions.hidden||toneLocked();
+    dvMetadataCheckbox.disabled=dvMetadataOptions.hidden||unlimited||toneLocked();
     dvMetadataCheckbox.checked=draft.adjustDvMetadata!==false;
     if(dvMetadataOptions.hidden&&dvMetadataHelp.matches(':popover-open'))dvMetadataHelp.hidePopover();
     for(const [field,,,min,limit] of compressorFields){

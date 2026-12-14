@@ -417,21 +417,15 @@ inline bool HasDynamicExpansion(const Curve& curve)
   return HasConversionPreset(curve) && IsDynamicExpansion(curve.advanced->baseCurve);
 }
 
-inline bool SupportsDynamicExpansion(CurveCircuit circuit)
-{
-  // Scene measurements are associated with the picture in the native HDR10 renderer.
-  return circuit == CurveCircuit::Hdr10Native;
-}
-
 inline bool SupportsDvMetadataAdjustment(CurveCircuit circuit)
 {
   return circuit == CurveCircuit::DvToDvReference || circuit == CurveCircuit::DvToDvMaster;
 }
 
-inline bool SupportsDynamicExpansion(CurveCircuit circuit, const Curve& curve)
+inline bool SupportsDynamicExpansion(CurveCircuit circuit)
 {
-  return SupportsDynamicExpansion(circuit) ||
-      (curve.advanced->baseCurve == BaseCurve::AdaptativeHdr && SupportsDvMetadataAdjustment(circuit));
+  // These renderers associate the scene measurements with their input picture.
+  return circuit == CurveCircuit::Hdr10Native || SupportsDvMetadataAdjustment(circuit);
 }
 
 inline bool HasDynamicBase(const Curve& curve)
