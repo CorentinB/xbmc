@@ -4,6 +4,10 @@
 		<value condition="!String.IsEmpty(Window.Property(CB1.LldvStatus))">white</value>
 		<value>grey</value>
 	</variable>
+	<variable name="CB1SelectSidebarNote">
+		<value condition="!String.IsEmpty(Window.Property(CB1.OutputFormatHelp))">$INFO[Window.Property(CB1.OutputFormatHelp)]</value>
+		<value>$INFO[Window.Property(CB1.LldvStatus)]</value>
+	</variable>
 	<include name="DefaultDialogSelectLayout">
 		<control type="group">
 			<centertop>50%</centertop>
@@ -234,8 +238,8 @@
 					<height>150</height>
 					<align>center</align>
 					<font>font12</font>
-					<label>$INFO[Window.Property(CB1.LldvStatus)]</label>
-					<visible>!String.IsEmpty(Window.Property(CB1.LldvStatus))</visible>
+					<label>$VAR[CB1SelectSidebarNote]</label>
+					<visible>!String.IsEmpty(Window.Property(CB1.LldvStatus)) | !String.IsEmpty(Window.Property(CB1.OutputFormatHelp))</visible>
 				</control>
 			</control>
 		</control>

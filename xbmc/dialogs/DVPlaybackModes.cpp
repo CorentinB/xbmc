@@ -3774,6 +3774,11 @@ void ShowOutputFormats()
     dialog->Reset();
     dialog->SetHeading(row["label"].get<std::string>());
     dialog->SetUseDetails(true);
+    const auto help = row["id"] == "dvbridge.masteroutput"
+                          ? "Master Reference\n\n" + row["help"].get<std::string>()
+                          : std::string{};
+    if (estuary && !help.empty())
+      dialog->SetProperty("CB1.OutputFormatHelp", help);
     const auto& options=row["options"];
     for (size_t i=0;i<options.size();++i)
     {
@@ -3782,13 +3787,17 @@ void ShowOutputFormats()
       if (option.value("experimental",false))
         label+=" · "+StudioStrings().Get(43862);
       CFileItem item(label);
-      item.SetLabel2(option.value("reason",std::string{}));
+      auto detail = option.value("reason", std::string{});
+      if (!estuary && i == 0 && detail.empty())
+        detail = help;
+      item.SetLabel2(detail);
       item.SetProperty("disabled",!option.value("enabled",true));
       dialog->Add(item);
       if (option["value"]==row["value"])
         dialog->SetSelected(static_cast<int>(i));
     }
     dialog->Open();
+    dialog->SetProperty("CB1.OutputFormatHelp", CVariant{});
     const auto chosen=dialog->GetSelectedItem();
     if (!dialog->IsConfirmed() || chosen<0 || static_cast<size_t>(chosen)>=options.size())
       continue;
