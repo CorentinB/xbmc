@@ -244,6 +244,22 @@ bool CDRMAtomic::PrepareSDRRestore(int& flags)
   if (!m_connector) return !m_sdrRestorePending;
   // The connector can retain CB1 transport after its userspace owner exits.
   // Take it over in the first real SDR modeset, with the GUI framebuffer.
+  bool inheritedTvLed = false;
+  if (!m_committedMode.clock)
+  {
+    const auto vsif = m_connector->GetPropertyValue("NV_HDMI_VSIF_METADATA").value_or(0);
+    if (vsif)
+    {
+      // Only retire the exact CB1 TV-led tunnel, never a foreign vendor packet.
+      constexpr uint8_t tvLed[27] = {0x46, 0xd0, 0, 2};
+      if (auto* blob = drmModeGetPropertyBlob(m_fd, vsif))
+      {
+        inheritedTvLed = blob->data && blob->length == sizeof(tvLed) &&
+                         memcmp(blob->data, tvLed, sizeof(tvLed)) == 0;
+        drmModeFreePropertyBlob(blob);
+      }
+    }
+  }
   const auto inheritedStandard = !m_committedMode.clock &&
       m_connector->GetPropertyValue("DVBRIDGE_DV_STANDARD_LAB").value_or(0);
   const auto inheritedPlayerLed = !m_committedMode.clock &&
@@ -255,7 +271,7 @@ bool CDRMAtomic::PrepareSDRRestore(int& flags)
   const auto inheritedDPHDR10 = !m_committedMode.clock && m_connector->GetType() == "DP" &&
       m_connector->GetPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0);
   const bool inheritedTransport = inheritedStandard || inheritedPlayerLed || inheritedWideSDR ||
-                                  inheritedSdrFormat || inheritedDPHDR10;
+                                  inheritedSdrFormat || inheritedDPHDR10 || inheritedTvLed;
   if (!m_sdrRestorePending && !inheritedTransport) return true;
   const bool hasHDRMetadata = m_connector->SupportsProperty("HDR_OUTPUT_METADATA");
   if (!hasHDRMetadata && !inheritedTransport)
@@ -266,7 +282,8 @@ bool CDRMAtomic::PrepareSDRRestore(int& flags)
   if (inheritedTransport) SetSDRRestorePending(true);
   m_req->sdrRestore = true;
   flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
-  if ((inheritedStandard && !AddProperty(m_connector, "DVBRIDGE_DV_STANDARD_LAB", 0)) ||
+  if ((inheritedTvLed && !AddProperty(m_connector, "NV_HDMI_VSIF_METADATA", 0)) ||
+      (inheritedStandard && !AddProperty(m_connector, "DVBRIDGE_DV_STANDARD_LAB", 0)) ||
       (inheritedPlayerLed && !AddProperty(m_connector, "CB1_LLDV_FORMAT", 0)) ||
       (inheritedWideSDR && !AddProperty(m_connector, "CB1_SDR_BT2020_DEEP_COLOR", 0)) ||
       (inheritedSdrFormat && !AddProperty(m_connector, "CB1_SDR_HDMI_FORMAT", 0)) ||
