@@ -1703,8 +1703,10 @@ bool CRenderManager::AddVideoPicture(const VideoPicture& picture,
   {
     // Hardware deinterlacing queues its separate fields as pictures with separate PTS.
     // Only renderer BOB presents two fields from one queued picture.
+    const bool dropRequested =
+        (picture.iFlags & (DVD_CODEC_CTRL_SKIPDEINT | DVD_CODEC_CTRL_DROP_ANY)) != 0;
     if (const auto above30 = m_upscalerCadence.Observe(
-            picture.pts / DVD_TIME_BASE, presentmethod == PRESENT_METHOD_BOB))
+            picture.pts / DVD_TIME_BASE, presentmethod == PRESENT_METHOD_BOB, dropRequested))
       KODI::VIDEO::UPSCALER::SetOutputCadence(m_upscalerToken, *above30);
   }
   else

@@ -24,24 +24,26 @@ public:
   void Reset()
   {
     m_previous.reset();
-    m_samples = 0;
-    m_elapsed = 0;
+    m_previousDropRequested = false;
+    ResetWindow();
   }
 
-  std::optional<bool> Observe(double ptsSeconds, bool doubleRate)
+  std::optional<bool> Observe(double ptsSeconds, bool doubleRate, bool dropRequested = false)
   {
     const double interval = ptsSeconds - m_previous.value_or(ptsSeconds);
+    const bool mayHaveDropped = dropRequested || m_previousDropRequested;
     m_previous = ptsSeconds;
+    m_previousDropRequested = dropRequested;
     if (!(interval >= 1.0 / 240 && interval <= 0.2) || doubleRate != m_doubleRate ||
         (m_samples && std::abs(interval - m_elapsed / m_samples) > 0.0025))
     {
       m_doubleRate = doubleRate;
-      m_samples = 0;
-      m_elapsed = 0;
+      ResetWindow();
       return std::nullopt;
     }
 
     m_elapsed += interval;
+    m_windowMayHaveDropped |= mayHaveDropped;
     // A 30 fps stream at a 1 ms timebase has 33, 33 and 34 ms intervals.
     constexpr int samples = 9;
     if (++m_samples < samples)
@@ -49,20 +51,30 @@ public:
 
     // Allow one microsecond of rounding across the full window at exactly 30 fps.
     const bool above30 = m_elapsed + 1e-6 < samples * (doubleRate ? 2.0 : 1.0) / 30;
-    m_samples = 0;
-    m_elapsed = 0;
-    if (m_above30 == above30)
+    // A missing second field can look exactly like a switch to progressive video.
+    const bool trustCadence = above30 || !m_windowMayHaveDropped;
+    ResetWindow();
+    if (!trustCadence || m_above30 == above30)
       return std::nullopt;
     m_above30 = above30;
     return above30;
   }
 
 private:
+  void ResetWindow()
+  {
+    m_samples = 0;
+    m_elapsed = 0;
+    m_windowMayHaveDropped = false;
+  }
+
   std::optional<double> m_previous;
   std::optional<bool> m_above30;
   double m_elapsed{};
   int m_samples{};
   bool m_doubleRate{};
+  bool m_previousDropRequested{};
+  bool m_windowMayHaveDropped{};
 };
 
 // VideoPlayer publishes one policy before opening the stream. Renderers don't take its lock.
