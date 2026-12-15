@@ -1923,6 +1923,23 @@ void CRenderManager::PrepareNextRender()
     }
     if (!isPaused)
       renderPts += frametime / 2 - m_clockSync.m_syncOffset;
+
+    if (physicalPhase && completionAge && *completionAge > 0 &&
+        std::isfinite(frametime) && frametime > 0 &&
+        nextFramePts != DVD_NOPTS_VALUE && m_Queue[m_presentsource].pts != DVD_NOPTS_VALUE)
+    {
+      const double picturePeriod = nextFramePts - m_Queue[m_presentsource].pts;
+      const double repeats = std::round(picturePeriod / frametime);
+      const double tolerance = 0.001 * frametime;
+      if (repeats >= 2 && std::abs(picturePeriod - repeats * frametime) < tolerance &&
+          (m_queued.size() == 1 ||
+           std::abs(m_Queue[m_queued[1]].pts - nextFramePts - picturePeriod) < tolerance))
+      {
+        // On repeated refreshes, the idle DV loop can wake anywhere in a scanout.
+        // Select against its vblank phase while retaining the calibrated display lead.
+        renderPts -= std::fmod(*completionAge, frametime);
+      }
+    }
   }
   else
   {
