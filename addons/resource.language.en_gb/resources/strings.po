@@ -29140,7 +29140,7 @@ msgid "HDR HDMI format"
 msgstr ""
 
 msgctxt "#43857"
-msgid "Dolby Vision TV-Led format"
+msgid "Dolby Vision Master Reference format"
 msgstr ""
 
 msgctxt "#43858"
@@ -29381,4 +29381,8 @@ msgstr ""
 
 msgctxt "#43920"
 msgid "No native Dolby Vision LLDV format is available on this display and output."
+msgstr ""
+
+msgctxt "#43921"
+msgid "Dolby Vision LLDV 4:2:2 12-bit (Experimental)"
 msgstr ""

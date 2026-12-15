@@ -454,14 +454,20 @@ inline LldvChoice ResolveLldvTransport(const LldvConnectorStatus& status, int pr
   return {{}, unavailable};
 }
 
-inline LldvTransport SelectGuiLldvTransport(const LldvConnectorStatus& status)
+inline LldvTransport SelectGuiLldvTransport(const LldvConnectorStatus& status,
+                                            bool experimentalPacked12 = false)
 {
-  // Kodi's menu has no content cadence to negotiate. A transport for another
-  // mode, or requiring an experimental carrier, cannot own this display.
+  // The idle menu retains its current timing. An experimental carrier
+  // requires its own selection and is offered when native output is unavailable.
   if (!status.currentTiming || !status.timingCommitted)
     return {};
-  const auto selected = ResolveLldvTransport(status, 0, false).transport;
-  return selected.forced || selected.experimentalPacked12 ? LldvTransport{} : selected;
+  const auto native = ResolveLldvTransport(status, 0, false).transport;
+  if (!experimentalPacked12)
+    return native;
+  if (native.connectorId)
+    return {};
+  const auto packed = ResolveLldvTransport(status, LLDV_PACKED_422_12, false).transport;
+  return packed.experimentalPacked12 ? packed : LldvTransport{};
 }
 
 inline int LldvUnavailableLabel(const LldvConnectorStatus& status, int preference,

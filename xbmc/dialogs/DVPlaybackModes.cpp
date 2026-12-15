@@ -3114,10 +3114,14 @@ StudioJson ReadGuiOutput(CWinSystemGbmEGLContext& window)
   const auto active = window.GuiOutputEffective();
   const auto trial = window.GuiOutputPreview();
   StudioJson options = StudioJson::array();
-  for (int i = 0; i < 4; ++i)
+  for (int i = 0; i <= static_cast<int>(GuiOutputFormat::PlayerLedPacked12); ++i)
   {
-    const auto* reason = window.GuiOutputUnavailable(static_cast<GuiOutputFormat>(i));
-    options.push_back({{"value",i},{"label",StudioStrings().Get(43902+i)},
+    const auto format = static_cast<GuiOutputFormat>(i);
+    const auto* reason = window.GuiOutputUnavailable(format);
+    if (format == GuiOutputFormat::PlayerLedPacked12 && reason && pref.format != format &&
+        active.format != format && (!trial || trial->choice.format != format))
+      continue;
+    options.push_back({{"value",i},{"label",StudioStrings().Get(GuiOutputLabelId(format))},
                        {"enabled",!reason},{"reason",reason ? StudioStrings().Get(GuiOutputReason(reason)) : ""}});
   }
   StudioJson preview;
@@ -3182,17 +3186,19 @@ void ShowNativeGuiOutput(CGUIDialogSelect& dialog, bool white)
       CFileItem item(option["label"].get<std::string>());
       item.SetLabel2(option["reason"].get<std::string>());
       item.SetProperty("disabled", !option["enabled"].get<bool>());
-      dialog.Add(item);
+      const int index = dialog.Add(item);
+      if (option["value"] == static_cast<int>(choice.format))
+        dialog.SetSelected(index);
     }
-    dialog.SetSelected(static_cast<int>(choice.format));
     dialog.Open();
     const auto selected = dialog.GetSelectedItem();
     if (!dialog.IsConfirmed() || selected < 0 || static_cast<size_t>(selected) >= options.size() ||
         !options[selected]["enabled"].get<bool>())
       return;
-    choice.format = static_cast<GuiOutputFormat>(selected);
+    choice.format = static_cast<GuiOutputFormat>(options[selected]["value"].get<int>());
   }
-  if (choice == window->GuiOutputPreference())
+  if (choice == window->GuiOutputPreference() &&
+      CGuiOutputState::Normalize(choice) == window->GuiOutputEffective())
     return;
   if (const auto* reason = window->PreviewGuiOutput(choice))
     CGUIDialogOK::ShowAndGetInput(CVariant{43900}, CVariant{GuiOutputReason(reason)});
@@ -3376,8 +3382,9 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
     }
     auto choice = window->GuiOutputPreference();
     const bool white = id == "gui.white";
+    const unsigned maximum = white ? 150u : static_cast<unsigned>(GuiOutputFormat::PlayerLedPacked12);
     if (request["expected"] != (white ? choice.whiteNits : static_cast<unsigned>(choice.format)) ||
-        !value.is_number_unsigned() || value.get<uint64_t>() > (white ? 150u : 3u))
+        !value.is_number_unsigned() || value.get<uint64_t>() > maximum)
       return StudioSettingError("invalid-setting-value");
     if (white)
     {
@@ -3717,7 +3724,7 @@ void ShowOutputFormats()
           item.SetProperty("CB1.LldvNote", text);
         dialog->Add(item);
       };
-      addGui("label", StudioStrings().Get(43902 + guiOutput["format"].get<int>()));
+      addGui("label", StudioStrings().Get(GuiOutputLabelId(static_cast<GuiOutputFormat>(guiOutput["format"].get<int>()))));
       if (guiWhite)
         addGui("whiteLabel", StringUtils::Format("{} nits", guiOutput["white"].get<unsigned>()));
     }
@@ -3774,9 +3781,8 @@ void ShowOutputFormats()
     dialog->Reset();
     dialog->SetHeading(row["label"].get<std::string>());
     dialog->SetUseDetails(true);
-    const auto help = row["id"] == "dvbridge.masteroutput"
-                          ? "Master Reference\n\n" + row["help"].get<std::string>()
-                          : std::string{};
+    const auto help =
+        row["id"] == "dvbridge.masteroutput" ? row["help"].get<std::string>() : std::string{};
     if (estuary && !help.empty())
       dialog->SetProperty("CB1.OutputFormatHelp", help);
     const auto& options=row["options"];

@@ -8,7 +8,17 @@
 
 namespace KODI::WINDOWING::GBM
 {
-enum class GuiOutputFormat { SDR, HDR10, TVLed, PlayerLed };
+enum class GuiOutputFormat { SDR, HDR10, TVLed, PlayerLed, PlayerLedPacked12 };
+
+constexpr bool IsGuiPlayerLed(GuiOutputFormat format)
+{
+  return format == GuiOutputFormat::PlayerLed || format == GuiOutputFormat::PlayerLedPacked12;
+}
+constexpr int GuiOutputLabelId(GuiOutputFormat format)
+{
+  return format == GuiOutputFormat::PlayerLedPacked12 ? 43921 : 43902 + static_cast<int>(format);
+}
+
 inline constexpr auto GUI_OUTPUT_FORMAT = "dvbridge.guioutput";
 inline constexpr auto GUI_OUTPUT_WHITE = "dvbridge.guiwhite";
 
@@ -46,7 +56,7 @@ public:
 
   static bool Valid(GuiOutputChoice choice)
   {
-    return static_cast<unsigned>(choice.format) <= static_cast<unsigned>(GuiOutputFormat::PlayerLed) &&
+    return static_cast<unsigned>(choice.format) <= static_cast<unsigned>(GuiOutputFormat::PlayerLedPacked12) &&
            choice.whiteNits >= 80 && choice.whiteNits <= 150;
   }
 

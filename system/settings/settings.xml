@@ -618,7 +618,7 @@
         <setting id="dvbridge.guioutput" type="integer">
           <level>4</level>
           <default>0</default>
-          <constraints><minimum>0</minimum><maximum>3</maximum><step>1</step></constraints>
+          <constraints><minimum>0</minimum><maximum>4</maximum><step>1</step></constraints>
         </setting>
         <setting id="dvbridge.guiwhite" type="integer">
           <level>4</level>

@@ -591,6 +591,8 @@ Object.assign(studioTranslations.fr_fr, {
   "This output requires full-screen GUI redraws.":"Cette sortie nécessite un rafraîchissement complet des menus.",
   "HDR10 is unavailable on this display or video output.":"Le HDR10 est indisponible sur cet écran ou cette sortie.",
   "Dolby Vision TV-Led is unavailable at the current display timing.":"Le Dolby Vision TV-Led est indisponible à cette fréquence.",
+  "Dolby Vision LLDV 4:2:2 12-bit (Experimental)":"Dolby Vision LLDV 4:2:2 12 bits (expérimental)",
+  "Dolby Vision Master Reference format":"Format Dolby Vision Master Reference",
   "Dolby Vision LLDV is unavailable at the current refresh rate.":"Le Dolby Vision LLDV est indisponible à cette fréquence.",
   "No native Dolby Vision LLDV format is available on this display and output.":"Aucun format Dolby Vision LLDV natif disponible pour cet écran et cette sortie.",
   "The output preview is unavailable or has expired.":"L’aperçu de la sortie est indisponible ou a expiré.",

@@ -2540,7 +2540,8 @@ bool CWinSystemGbm::FlipPlayerLedPage(CDVBridgeState& state,
   const auto status = GetLldvConnectorStatus();
   const int preference = packed.forced ? LLDV_FORCE_422_10 :
       packed.experimentalPacked12 ? LLDV_PACKED_422_12 : static_cast<int>(packed.format);
-  const auto admitted = guiOutput ? SelectGuiLldvTransport(status) : SelectLldvTransport(status, preference);
+  const auto admitted = guiOutput ? SelectGuiLldvTransport(status, packed.experimentalPacked12) :
+                                      SelectLldvTransport(status, preference);
   if (!packed.connectorId || !(packed == admitted))
     return reject();
 

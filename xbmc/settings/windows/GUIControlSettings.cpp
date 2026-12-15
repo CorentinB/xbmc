@@ -45,6 +45,7 @@
 #include "settings/SettingsComponent.h"
 #include "settings/SettingConditions.h"
 #include "dialogs/DVPlaybackModes.h"
+#include "windowing/gbm/GuiOutputState.h"
 #include "cores/VideoPlayer/CB1ToneCurveChoices.h"
 #ifdef HAS_WEB_SERVER
 #include "network/Network.h"
@@ -1185,9 +1186,11 @@ void CGUIControlButtonSetting::Update(bool fromControl, bool updateDisplayOnly)
             strText=CDVPlaybackModes::DefaultPlaybackLabel();
           else if (m_pSetting->GetId() == "dvbridge.guioutputmenu")
           {
-            const int format = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
-                "dvbridge.guioutput");
-            strText = CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(43902 + format);
+            using namespace KODI::WINDOWING::GBM;
+            const auto format = static_cast<GuiOutputFormat>(
+                CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(GUI_OUTPUT_FORMAT));
+            strText =
+                CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(GuiOutputLabelId(format));
           }
           else if (m_pSetting->GetId()=="dvbridge.lldvformat")
             strText=CDVPlaybackModes::LldvPreferenceLabel();
