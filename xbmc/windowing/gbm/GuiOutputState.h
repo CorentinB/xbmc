@@ -14,6 +14,12 @@ constexpr bool IsGuiPlayerLed(GuiOutputFormat format)
 {
   return format == GuiOutputFormat::PlayerLed || format == GuiOutputFormat::PlayerLedPacked12;
 }
+
+constexpr bool HasAdjustableGuiWhite(GuiOutputFormat format)
+{
+  return format == GuiOutputFormat::TVLed || IsGuiPlayerLed(format);
+}
+
 constexpr int GuiOutputLabelId(GuiOutputFormat format)
 {
   return format == GuiOutputFormat::PlayerLedPacked12 ? 43921 : 43902 + static_cast<int>(format);
@@ -64,6 +70,8 @@ public:
   {
     if (choice.format == GuiOutputFormat::SDR)
       choice.whiteNits = 100;
+    else if (choice.format == GuiOutputFormat::HDR10)
+      choice.whiteNits = 200;
     return choice;
   }
 

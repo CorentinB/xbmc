@@ -3127,10 +3127,13 @@ StudioJson ReadGuiOutput(CWinSystemGbmEGLContext& window)
   StudioJson preview;
   if (trial)
     preview = {{"token",trial->token},{"format",static_cast<int>(trial->choice.format)},
-               {"white",trial->choice.whiteNits},{"presented",trial->presented}};
+               {"white",CGuiOutputState::Normalize(trial->choice).whiteNits},
+               {"presented",trial->presented}};
   return {{"label",StudioStrings().Get(43900)},{"whiteLabel",StudioStrings().Get(43901)},
-          {"format",static_cast<int>(pref.format)},{"white",pref.whiteNits},
-          {"effective",static_cast<int>(active.format)},{"options",std::move(options)},
+          {"format",static_cast<int>(pref.format)},{"white",CGuiOutputState::Normalize(pref).whiteNits},
+          {"effective",static_cast<int>(active.format)},
+          {"whiteAdjustable",KODI::WINDOWING::GBM::HasAdjustableGuiWhite(
+              trial ? trial->choice.format : pref.format)},{"options",std::move(options)},
           {"preview",std::move(preview)}};
 }
 
@@ -3388,7 +3391,7 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
       return StudioSettingError("invalid-setting-value");
     if (white)
     {
-      if (choice.format == GuiOutputFormat::SDR || value.get<unsigned>() < 80)
+      if (!KODI::WINDOWING::GBM::HasAdjustableGuiWhite(choice.format) || value.get<unsigned>() < 80)
         return StudioSettingError("invalid-setting-value");
       choice.whiteNits = value.get<unsigned>();
     }
@@ -3714,7 +3717,8 @@ void ShowOutputFormats()
 #ifdef HAVE_GBM
     const auto guiOutput = snapshot.value("guiOutput", StudioJson{});
     const bool hasGui = !guiOutput.is_null();
-    const bool guiWhite = hasGui && guiOutput["format"] != 0;
+    const bool guiWhite = hasGui && KODI::WINDOWING::GBM::HasAdjustableGuiWhite(
+        static_cast<GuiOutputFormat>(guiOutput["format"].get<int>()));
     if (hasGui)
     {
       const auto addGui = [&](const char* key, const std::string& text) {

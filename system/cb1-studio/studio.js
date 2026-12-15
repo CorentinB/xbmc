@@ -3457,7 +3457,7 @@ function startStudio() {
       ((p?.format??snapshot.format)===o.value?' selected':'')+(o.enabled?'':' disabled')+'>'+
       esc(t(o.label)+(o.reason?' · '+t(o.reason):''))+'</option>').join('');
     const locked=playing||!!p;
-    const white=(p?.format??snapshot.format)!==0?'<div class="setting-row"><label for="gui-white"><strong>'+
+    const white=snapshot.whiteAdjustable?'<div class="setting-row"><label for="gui-white"><strong>'+
       esc(t(snapshot.whiteLabel))+'</strong></label><div class="setting-control"><input id="gui-white" type="number"'+
       ' min="80" max="150" step="1" value="'+(p?.white??snapshot.white)+'"'+(locked?' disabled':'')+'></div></div>':'';
     const note=p?.presented?'<span>'+esc(t('Can you see the Kodi menu? The previous output returns automatically if you do not confirm.'))+'</span>'+
