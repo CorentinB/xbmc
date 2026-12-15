@@ -3453,9 +3453,10 @@ function startStudio() {
     if(!snapshot)return '';
     const p=snapshot.preview,playing=!!state.player?.playing;
     const fallback=!playing&&!p&&snapshot.format!==snapshot.effective;
+    const outputLabel=o=>o.value===4?nativeText(43921,o.label):t(o.label);
     const options=snapshot.options.map(o=>'<option value="'+o.value+'"'+
       ((p?.format??snapshot.format)===o.value?' selected':'')+(o.enabled?'':' disabled')+'>'+
-      esc(t(o.label)+(o.reason?' · '+t(o.reason):''))+'</option>').join('');
+      esc(outputLabel(o)+(o.reason?' · '+t(o.reason):''))+'</option>').join('');
     const locked=playing||!!p;
     const white=snapshot.whiteAdjustable?'<div class="setting-row"><label for="gui-white"><strong>'+
       esc(t(snapshot.whiteLabel))+'</strong></label><div class="setting-control"><input id="gui-white" type="number"'+
@@ -3464,8 +3465,8 @@ function startStudio() {
       '<div class="gui-output-confirm"><button id="gui-keep" type="button">'+esc(t('Keep output'))+'</button> '+
       '<button id="gui-restore" type="button">'+esc(t('Restore previous output'))+'</button></div>':
       p?esc(t('Waiting for the display…')):fallback?esc(t('Active menu output')+' · '+
-        t(snapshot.options.find(o=>o.value===snapshot.effective)?.label||'SDR')):'';
-    return '<div class="setting-row"><label for="gui-output"><strong>'+esc(t(snapshot.label))+
+        outputLabel(snapshot.options.find(o=>o.value===snapshot.effective)||{label:'SDR'})):'';
+    return '<div class="setting-row"><label for="gui-output"><strong>'+esc(nativeText(43900,snapshot.label))+
       '</strong><small>'+esc(t('Applies while Kodi is idle. Playback uses its own output.'))+'</small></label>'+
       '<div class="setting-control"><select id="gui-output"'+(locked?' disabled':'')+'>'+options+'</select></div></div>'+
       white+(note?'<div class="gui-output-note" role="status">'+note+'</div>':'');

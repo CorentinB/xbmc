@@ -549,6 +549,12 @@ for(const locale of ['fr_fr','fr_ca']) Object.assign(studioTranslations[locale],
 });
 
 studioNativeEnglish["41370"] = "ArtCNN C4F16";
+Object.assign(studioNativeEnglish, {
+  43852: "Video output formats",
+  43857: "Dolby Vision Master Reference format",
+  43900: "Kodi menu output",
+  43921: "Dolby Vision LLDV 4:2:2 12-bit (Experimental)"
+});
 
 for(const [locale,labels] of Object.entries({
   de_de:["Limit","Start","Start (% der Mastering-Spitze)","Spitzlichter begrenzen"],
