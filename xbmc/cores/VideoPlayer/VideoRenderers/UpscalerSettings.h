@@ -47,6 +47,7 @@ uint64_t BeginPlayback(const std::string& path);
 std::optional<int> RuleMethod(unsigned int sourceWidth, unsigned int sourceHeight);
 std::optional<std::string> FolderPathForSettings(const std::string& path);
 void SetSourceRate(uint64_t token, int rate, int scale);
+void SetOutputCadence(uint64_t token, bool above30);
 void EndPlayback(uint64_t token);
 uint64_t PlaybackToken();
 bool SetPlaybackMethod(uint64_t token, int method);

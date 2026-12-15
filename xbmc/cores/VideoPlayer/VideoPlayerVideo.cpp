@@ -194,6 +194,7 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
 #ifdef HAVE_DVBRIDGE
   m_playbackGeneration=DVBRIDGE::PlaybackNotification::Generation();
   m_fixedTonePeakToken = DVBRIDGE::fixedTonePeakToken.load(std::memory_order_relaxed);
+  m_renderManager.StartUpscalerCadence(hint.fpsrate, hint.fpsscale);
 #endif
 #ifdef HAVE_DVBRIDGE
   m_diagnosticRender.Reset();
@@ -953,6 +954,10 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     else if (m_picture.pts == DVD_NOPTS_VALUE)
       m_picture.pts = m_picture.dts;
 
+#ifdef HAVE_DVBRIDGE
+    m_upscalerHasTimestamp = hasTimestamp;
+#endif
+
     // use forced aspect if any
     m_picture.containerCrop = m_hints.containerCrop;
     const auto& crop = m_picture.containerCrop;
@@ -1327,7 +1332,13 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
   if (!m_processInfo.Supports(deintMethod))
     deintMethod = m_processInfo.GetDeinterlacingMethodDefault();
 
-  if (!m_renderManager.AddVideoPicture(*pPicture, m_bAbortOutput, deintMethod, (m_syncState == ESyncState::SYNC_STARTING)))
+  bool observeCadence = false;
+#ifdef HAVE_DVBRIDGE
+  observeCadence = m_upscalerHasTimestamp && !m_stalled && !m_paused &&
+                   m_speed == DVD_PLAYSPEED_NORMAL;
+#endif
+  if (!m_renderManager.AddVideoPicture(*pPicture, m_bAbortOutput, deintMethod,
+                                      m_syncState == ESyncState::SYNC_STARTING, observeCadence))
   {
     m_droppingStats.AddOutputDropGain(pPicture->pts, 1);
     return OUTPUT_DROPPED;

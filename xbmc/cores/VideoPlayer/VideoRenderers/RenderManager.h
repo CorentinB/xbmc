@@ -8,6 +8,10 @@
 
 #pragma once
 
+#ifdef HAVE_DVBRIDGE
+#include "UpscalerPlaybackSelection.h"
+#endif
+
 #include "DVDClock.h"
 #include "DebugRenderer.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
@@ -125,7 +129,15 @@ public:
   int GetSkippedFrames() { return m_QueueSkip.load(std::memory_order_relaxed); }
 
   bool Configure(const VideoPicture& picture, float fps, unsigned int orientation, int buffers = 0);
-  bool AddVideoPicture(const VideoPicture& picture, volatile std::atomic_bool& bStop, EINTERLACEMETHOD deintMethod, bool wait);
+  bool AddVideoPicture(const VideoPicture& picture,
+                       volatile std::atomic_bool& bStop,
+                       EINTERLACEMETHOD deintMethod,
+                       bool wait,
+                       bool observeCadence = false);
+#ifdef HAVE_DVBRIDGE
+  void BindUpscalerPlayback(uint64_t token);
+  void StartUpscalerCadence(int rate, int scale);
+#endif
   void SetSubtitlesEnabled(bool enabled) { m_overlays.SetSubtitlesEnabled(enabled); }
   bool IsSubtitlesEnabled() const { return m_overlays.IsSubtitlesEnabled(); }
   void SetSubtitleDelay(double delay) { m_overlays.SetSubtitleDelay(delay); }
@@ -238,6 +250,10 @@ protected:
   CDebugRenderer m_debugRenderer;
   mutable CCriticalSection m_statelock;
   CCriticalSection m_presentlock;
+#ifdef HAVE_DVBRIDGE
+  KODI::VIDEO::UPSCALER::OutputCadence m_upscalerCadence;
+  uint64_t m_upscalerToken{};
+#endif
   CCriticalSection m_datalock;
   void RequestResolutionUpdate();
   enum class ResolutionUpdate

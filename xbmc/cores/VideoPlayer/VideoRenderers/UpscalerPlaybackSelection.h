@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -15,6 +16,53 @@ struct Policy
   int fallback{-1};
   std::optional<int> lower;
   std::optional<int> upper;
+};
+
+class OutputCadence
+{
+public:
+  void Reset()
+  {
+    m_previous.reset();
+    m_samples = 0;
+    m_elapsed = 0;
+  }
+
+  std::optional<bool> Observe(double ptsSeconds, bool doubleRate)
+  {
+    const double interval = ptsSeconds - m_previous.value_or(ptsSeconds);
+    m_previous = ptsSeconds;
+    if (!(interval >= 1.0 / 240 && interval <= 0.2) || doubleRate != m_doubleRate ||
+        (m_samples && std::abs(interval - m_elapsed / m_samples) > 0.0025))
+    {
+      m_doubleRate = doubleRate;
+      m_samples = 0;
+      m_elapsed = 0;
+      return std::nullopt;
+    }
+
+    m_elapsed += interval;
+    // A 30 fps stream at a 1 ms timebase has 33, 33 and 34 ms intervals.
+    constexpr int samples = 9;
+    if (++m_samples < samples)
+      return std::nullopt;
+
+    // Allow one microsecond of rounding across the full window at exactly 30 fps.
+    const bool above30 = m_elapsed + 1e-6 < samples * (doubleRate ? 2.0 : 1.0) / 30;
+    m_samples = 0;
+    m_elapsed = 0;
+    if (m_above30 == above30)
+      return std::nullopt;
+    m_above30 = above30;
+    return above30;
+  }
+
+private:
+  std::optional<double> m_previous;
+  std::optional<bool> m_above30;
+  double m_elapsed{};
+  int m_samples{};
+  bool m_doubleRate{};
 };
 
 // VideoPlayer publishes one policy before opening the stream. Renderers don't take its lock.
@@ -48,13 +96,14 @@ public:
 
   bool SetSourceRate(uint64_t token, int rate, int scale)
   {
-    std::lock_guard lock(m_mutex);
-    if (!token || token != m_token)
-      return false;
     const auto cadence = rate <= 0 || scale <= 0 ? Cadence::Unknown :
         rate > 30LL * scale ? Cadence::Above30 : Cadence::AtMost30;
-    m_cadence.store(cadence, std::memory_order_relaxed);
-    return true;
+    return SetCadence(token, cadence);
+  }
+
+  void SetOutputCadence(uint64_t token, bool above30)
+  {
+    SetCadence(token, above30 ? Cadence::Above30 : Cadence::AtMost30);
   }
 
   uint64_t Token() const
@@ -106,6 +155,16 @@ public:
 
 private:
   enum class Cadence { Unknown, AtMost30, Above30 };
+
+  bool SetCadence(uint64_t token, Cadence cadence)
+  {
+    std::lock_guard lock(m_mutex);
+    if (!token || token != m_token)
+      return false;
+    m_cadence.store(cadence, std::memory_order_relaxed);
+    return true;
+  }
+
   static constexpr int INHERIT = -2;
   mutable std::mutex m_mutex;
   std::atomic<int> m_method{INHERIT};

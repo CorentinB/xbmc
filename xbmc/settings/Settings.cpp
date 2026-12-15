@@ -909,6 +909,11 @@ void KODI::VIDEO::UPSCALER::SetSourceRate(uint64_t token, int rate, int scale)
   playbackSelection.SetSourceRate(token, rate, scale);
 }
 
+void KODI::VIDEO::UPSCALER::SetOutputCadence(uint64_t token, bool above30)
+{
+  playbackSelection.SetOutputCadence(token, above30);
+}
+
 void KODI::VIDEO::UPSCALER::EndPlayback(uint64_t token) { playbackSelection.End(token); }
 uint64_t KODI::VIDEO::UPSCALER::PlaybackToken() { return playbackSelection.Token(); }
 bool KODI::VIDEO::UPSCALER::SetPlaybackMethod(uint64_t token, int method)

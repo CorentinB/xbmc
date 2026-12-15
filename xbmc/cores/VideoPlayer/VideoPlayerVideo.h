@@ -162,6 +162,7 @@ protected:
 #ifdef HAVE_DVBRIDGE
   uint64_t m_playbackGeneration{};
   uint64_t m_fixedTonePeakToken{};
+  bool m_upscalerHasTimestamp{};
 #endif
 
   EOutputState m_outputSate{OUTPUT_NORMAL};

@@ -7,6 +7,10 @@
  */
 
 #include "RenderManager.h"
+
+#ifdef HAVE_DVBRIDGE
+#include "UpscalerSettings.h"
+#endif
 #ifdef HAVE_DVBRIDGE
 #include "NativePeakLookahead.h"
 #endif
@@ -891,6 +895,7 @@ bool CRenderManager::Flush(bool wait, bool saveBuffers)
     {
 #ifdef HAVE_DVBRIDGE
       CServiceBroker::GetDataCacheCore().ClearPresentedTestImage();
+      m_upscalerCadence.Reset();
 #endif
       m_overlays.Flush();
       m_discMenuBufferInvalidated = true;
@@ -1616,7 +1621,26 @@ void CRenderManager::SetSubtitleVerticalPosition(int value, bool save)
   m_overlays.SetSubtitleVerticalPosition(value, save);
 }
 
-bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::atomic_bool& bStop, EINTERLACEMETHOD deintMethod, bool wait)
+#ifdef HAVE_DVBRIDGE
+void CRenderManager::BindUpscalerPlayback(uint64_t token)
+{
+  std::unique_lock lock(m_presentlock);
+  m_upscalerToken = token;
+}
+
+void CRenderManager::StartUpscalerCadence(int rate, int scale)
+{
+  std::unique_lock lock(m_presentlock);
+  m_upscalerCadence = {};
+  KODI::VIDEO::UPSCALER::SetSourceRate(m_upscalerToken, rate, scale);
+}
+#endif
+
+bool CRenderManager::AddVideoPicture(const VideoPicture& picture,
+                                    volatile std::atomic_bool& bStop,
+                                    EINTERLACEMETHOD deintMethod,
+                                    bool wait,
+                                    [[maybe_unused]] bool observeCadence)
 {
   std::unique_lock lock(m_presentlock);
 
@@ -1673,6 +1697,19 @@ bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::
     }
   }
 
+
+#ifdef HAVE_DVBRIDGE
+  if (observeCadence && m_upscalerToken)
+  {
+    // Hardware deinterlacing queues its separate fields as pictures with separate PTS.
+    // Only renderer BOB presents two fields from one queued picture.
+    if (const auto above30 = m_upscalerCadence.Observe(
+            picture.pts / DVD_TIME_BASE, presentmethod == PRESENT_METHOD_BOB))
+      KODI::VIDEO::UPSCALER::SetOutputCadence(m_upscalerToken, *above30);
+  }
+  else
+    m_upscalerCadence.Reset();
+#endif
 
   SPresent& m = m_Queue[index];
   m.sourceSideData = picture.sourceSideData;
