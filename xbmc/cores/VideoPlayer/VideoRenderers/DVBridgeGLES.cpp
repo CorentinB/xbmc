@@ -788,11 +788,25 @@ struct GuidedPilot
   std::optional<CDVBridgeGLES::Layer> source;
   GLsync fence{};
   GLuint marks[4]{};
+#if defined(HAS_GL)
+  PFNGLQUERYCOUNTERPROC mark{};
+  PFNGLGETQUERYOBJECTUI64VPROC readMark{};
+#else
   PFNGLQUERYCOUNTEREXTPROC mark{};
   PFNGLGETQUERYOBJECTUI64VEXTPROC readMark{};
+#endif
 
   void Timers(pl_opengl gl)
   {
+#if defined(HAS_GL)
+    // Desktop GL has timer queries in core 3.3 (ARB_timer_query), without a disjoint state.
+    if (!pl_opengl_has_ext(gl,"GL_ARB_timer_query") && (gl->major < 3 || (gl->major == 3 && gl->minor < 3)))
+      return;
+    mark = reinterpret_cast<PFNGLQUERYCOUNTERPROC>(eglGetProcAddress("glQueryCounter"));
+    readMark = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VPROC>(eglGetProcAddress("glGetQueryObjectui64v"));
+    if (!mark || !readMark) return;
+    glGenQueries(4,marks);
+#else
     if (!pl_opengl_has_ext(gl,"GL_EXT_disjoint_timer_query")) return;
     mark = reinterpret_cast<PFNGLQUERYCOUNTEREXTPROC>(eglGetProcAddress("glQueryCounterEXT"));
     readMark = reinterpret_cast<PFNGLGETQUERYOBJECTUI64VEXTPROC>(eglGetProcAddress("glGetQueryObjectui64vEXT"));
@@ -800,17 +814,24 @@ struct GuidedPilot
     glGenQueries(4,marks);
     GLboolean disjoint{};
     glGetBooleanv(GL_GPU_DISJOINT_EXT,&disjoint);
+#endif
   }
   void Stamp(unsigned index) const
   {
+#if defined(HAS_GL)
+    if (marks[0]) mark(marks[index],GL_TIMESTAMP);
+#else
     if (marks[0]) mark(marks[index],GL_TIMESTAMP_EXT);
+#endif
   }
   uint64_t GpuTime() const
   {
     if (!marks[0]) return 0;
+#if !defined(HAS_GL)
     GLboolean disjoint{};
     glGetBooleanv(GL_GPU_DISJOINT_EXT,&disjoint);
     if (disjoint) return 0;
+#endif
     GLuint64EXT times[4]{};
     for (unsigned i=0;i<4;++i)
     {

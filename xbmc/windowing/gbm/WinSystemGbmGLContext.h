@@ -104,6 +104,8 @@ public:
   void RefreshHDR10LinkDepth();
   DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
       bool allowModeSwitch = false) const;
+  DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
+      const DVBRIDGE::OutputPreferences& preferences, bool allowModeSwitch = false) const;
   bool CanRetainDVSource() const;
   bool SupportsDVOutputTiming(const RESOLUTION_INFO& mode) const;
   RESOLUTION ChooseDVCompatibleResolution(RESOLUTION chosen) const;
@@ -304,8 +306,6 @@ private:
   float m_guiSDRGamma{2.4f};
   bool ConfigureGuiCompositing(int colorTransfer, float gamma);
 #ifdef HAVE_DVBRIDGE
-  DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
-      const DVBRIDGE::OutputPreferences& preferences, bool allowModeSwitch = false) const;
   DVBRIDGE::OutputSelection SelectedDVOutput(const VideoPicture* picture,
       const DVBRIDGE::OutputPreferences& preferences, DVBRIDGE::OutputCapabilities& capabilities) const;
   std::unique_ptr<CDVBridgeGLES> m_dvBridge;
