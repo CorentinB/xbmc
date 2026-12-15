@@ -6797,6 +6797,8 @@ bool CWinSystemGbmGLESContext::RetireDVContext()
   if (status != DVBRIDGE_DV_IDLE || !m_dvContext->Close()) return false;
   // Retain the per-video setting snapshot across graphics-context recreation.
   m_dvShutdownFence = false;
+  // A modeset may close the context while the old output is still retiring.
+  m_dvOutputRetiring = false;
   return true;
 }
 
