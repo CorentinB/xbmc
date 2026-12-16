@@ -520,7 +520,7 @@ private:
   CDVBridgeState m_cb1ConnectorState;
   bool m_cb1RestoringPreferences{};
   std::optional<bool> m_cb1LimitedRange, m_cb1OrdinaryLimitedRange;
-  std::optional<uint64_t> m_cb1LimitedBroadcastRange;
+  std::optional<uint64_t> m_cb1BroadcastRange;
   std::optional<uint64_t> m_hdr10AutoColorFormat;
   DVBRIDGE::DiagnosticFailures m_dvSetupFailures;
   DVBRIDGE::DiagnosticFailures m_dvScreenshotFailures;

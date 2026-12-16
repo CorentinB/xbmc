@@ -201,7 +201,7 @@ protected:
 #endif
   virtual std::optional<bool> TransportLimitedColor() const { return {}; }
   bool OrdinaryShaderLimitedColor();
-  bool RequestedLimitedColor() const { return GetColorRange() == ColorRange::LIMITED; }
+  ColorRange GetColorRange() const;
   virtual bool StageTransportPreferences() { return true; }
   virtual bool HasLldvRgb16Scanout() const { return false; }
   virtual bool HasLldvRgb10Scanout() const { return false; }
@@ -287,7 +287,6 @@ private:
   //! True if the connector offers the format, or if that is not known
   bool IsColorFormatOffered(ColorFormat format) const;
 
-  ColorRange GetColorRange() const;
   ColorFormat GetColorFormat() const;
   //! The format to ask the driver for: the choice or Adaptive's pick, if listed and not refused
   ColorFormat GetRequestedColorFormat() const;

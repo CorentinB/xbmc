@@ -3369,14 +3369,17 @@ bool CWinSystemGbmGLContext::CaptureCB1ConnectorPreferences()
     return false;
   if (!m_cb1LimitedRange)
   {
-    m_cb1LimitedRange = RequestedLimitedColor();
+    const auto range = GetColorRange();
+    m_cb1LimitedRange = range == ColorRange::LIMITED;
     m_cb1OrdinaryLimitedRange = OrdinaryShaderLimitedColor();
     auto* connector = drm->GetConnector();
     if (connector && !connector->IsPropertyImmutable("Broadcast RGB").value_or(false))
     {
       const auto limited = connector->GetPropertyEnumValue("Broadcast RGB", "Limited 16:235");
-      if (*m_cb1LimitedRange)
-        m_cb1LimitedBroadcastRange = limited;
+      if (range == ColorRange::LIMITED)
+        m_cb1BroadcastRange = limited;
+      else if (range == ColorRange::AUTO)
+        m_cb1BroadcastRange = connector->GetPropertyEnumValue("Broadcast RGB", "Automatic");
       // Deep-color HDR10 can need YCbCr at high pixel clocks. Dolby Vision
       // keeps its own transport format and never uses this preference.
       if (limited && m_cb1ConnectorState.Before("Broadcast RGB") &&
@@ -3400,7 +3403,7 @@ std::optional<bool> CWinSystemGbmGLContext::TransportLimitedColor() const
     return false;
   if (m_dvSelection.hdr10Reference42212) return false;
   // When the driver owns RGB quantization, give it full-range pixels.
-  if ((m_sdrConversion || (m_hdrConversion && m_hdr10AutoColorFormat)) &&
+  if ((m_sdrConversion || m_hdrConversion) &&
       m_cb1ConnectorState.Before("Broadcast RGB"))
     return false;
   return m_cb1LimitedRange;
@@ -3461,8 +3464,11 @@ bool CWinSystemGbmGLContext::StageCB1ConnectorPreferences(bool restore)
         !m_cb1ConnectorState.Before("max bpc"))
       return false;
   }
+  // RGB quantization is independent of the optional pixel format selector.
+  // Leave packed transports and the SDR Auto policy with their own owners.
+  const bool useRange = m_sdrConversion ? m_cb1LimitedRange.value_or(false) : m_hdrConversion;
   const bool staged = drm && m_cb1ConnectorState.Stage(*drm, restore,
-      !exact && (m_sdrConversion || colorFormat) ? m_cb1LimitedBroadcastRange : std::nullopt,
+      !exact && useRange ? m_cb1BroadcastRange : std::nullopt,
       colorFormat, sdrMaxBpc, sdrFormat ? SDRHDMIAMDGuard(sdrFormat) : 1, nativeGuard) &&
       (!exact || (m_cb1ConnectorState.Before("max bpc") &&
           drm->AddProperty(drm->GetConnector(), "max bpc",
@@ -3495,7 +3501,7 @@ void CWinSystemGbmGLContext::CompleteCB1ConnectorRestore()
   m_convertedSDRYuv422 = false;
   m_cb1LimitedRange.reset();
   m_cb1OrdinaryLimitedRange.reset();
-  m_cb1LimitedBroadcastRange.reset();
+  m_cb1BroadcastRange.reset();
   m_hdr10AutoColorFormat.reset();
   DeferConnectorPreferences();
 }

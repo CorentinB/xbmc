@@ -349,7 +349,7 @@ bool CWinSystemGbm::InitWindowSystem()
   if (auto rangeSetting = settings->GetSetting(SETTING_VIDEOSCREEN_COLORRANGE))
   {
     m_colorRange = settings->GetInt(SETTING_VIDEOSCREEN_COLORRANGE);
-    m_shaderColorRange = m_colorRange.load();
+    m_shaderColorRange = static_cast<int>(GetColorRange());
     rangeSetting->SetVisible(true);
     if (auto legacySetting = settings->GetSetting(CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE))
       legacySetting->SetVisible(false);
@@ -899,6 +899,16 @@ ColorRange CWinSystemGbm::GetColorRange() const
   if (value < static_cast<int>(ColorRange::AUTO) || value > static_cast<int>(ColorRange::LIMITED))
     return ColorRange::AUTO;
 
+  // NVKMS selects the output range and AVI Q together. Without Broadcast RGB,
+  // compressing the framebuffer would change the pixels but not the signal.
+  if (value == static_cast<int>(ColorRange::LIMITED) && m_DRM &&
+      m_DRM->HasQuirk(QUIRK_NVIDIA_EGL_GBM))
+  {
+    auto* connector = m_DRM->GetConnector();
+    if (!connector || !connector->SupportsProperty(BROADCAST_RGB))
+      return ColorRange::AUTO;
+  }
+
   return static_cast<ColorRange>(value);
 }
 
@@ -939,9 +949,14 @@ void CWinSystemGbm::ApplyConnectorProperties(bool retry)
     return;
   }
   m_connectorPreferencesDeferred = false;
-  m_shaderColorRange = m_colorRange.load();
+  m_shaderColorRange = static_cast<int>(GetColorRange());
   if (!retry)
+  {
     m_connectorRetries = 0;
+    if (m_colorRange == static_cast<int>(ColorRange::LIMITED) &&
+        m_shaderColorRange == static_cast<int>(ColorRange::AUTO))
+      CLog::LogF(LOGWARNING, "Broadcast RGB unavailable on NVIDIA, keeping driver quantization");
+  }
 
   ApplyBroadcastRange();
   ApplyMaxBpc();
