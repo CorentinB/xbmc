@@ -729,6 +729,10 @@
           <dependencies><dependency type="visible"><or>
             <condition setting="dvbridge.outputmode" operator="is">0</condition>
             <condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition>
+            <and>
+              <condition setting="dvbridge.outputmode" operator="is">1</condition>
+              <condition setting="dvbridge.hdr10method" operator="is">1</condition>
+            </and>
           </or></dependency></dependencies>
           <control type="toggle" />
         </setting>

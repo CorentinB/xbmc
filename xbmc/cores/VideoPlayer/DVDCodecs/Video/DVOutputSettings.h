@@ -191,7 +191,7 @@ struct OutputPreferences
   {
     return disableL2Trims && !hdr10AI &&
         (mode == DVBRIDGE_MODE_STANDARD || dvbridge_mode_native_reference(mode) ||
-         mode == DVBRIDGE_MODE_PLAYER_LED);
+         mode == DVBRIDGE_MODE_PLAYER_LED || mode == DVBRIDGE_MODE_HDR10_EXPERT);
   }
   cb1_cmv40_options CMv40Options(dvbridge_mode mode, bool hdr10AI = false) const
   {

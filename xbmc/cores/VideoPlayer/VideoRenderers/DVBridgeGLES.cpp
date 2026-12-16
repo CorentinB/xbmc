@@ -3068,7 +3068,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   const bool asyncSetting = m_playerLed || m_context->AsyncPreparation(base.binding.stream);
   auto policy = selected ? *selected : preferences.Policy();
   cb1_master_el_source referenceEL{};
-  if (policy.mode == DVBRIDGE_MODE_REFERENCE_COMPACT && enhancement)
+  if (enhancement && (policy.mode == DVBRIDGE_MODE_REFERENCE_COMPACT ||
+                      policy.mode == DVBRIDGE_MODE_HDR10_EXPERT))
   {
     referenceEL.filter = enhancement->layout == DVBRIDGE_Y416 ? PL_CB1_DOVI_EL_PREFILTERED :
         preferences.felUpscaling == 2 ? PL_CB1_DOVI_EL_MASTER : PL_CB1_DOVI_EL_BILINEAR;
