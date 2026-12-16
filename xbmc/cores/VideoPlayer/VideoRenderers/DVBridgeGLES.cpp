@@ -3616,6 +3616,14 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareCurveFrame(
 {
   if (!m_renderer || !m_scanout || !m_context || !base.lease || !base.binding.Valid())
     return FrameStatus::Unsupported;
+  if (m_dvPolicyActive)
+  {
+    const auto status = dvbridge_render_dv_policy_poll(m_renderer);
+    if (status != DVBRIDGE_DV_IDLE)
+      return status == DVBRIDGE_DV_FAILED ? FrameStatus::Failed : FrameStatus::Busy;
+    m_dvPolicyActive = false;
+    m_context->SourceReadComplete();
+  }
   const auto retired = m_context->Poll();
   if (retired == DVBRIDGE_DV_FAILED) return FrameStatus::Failed;
   if (retired != DVBRIDGE_DV_IDLE) return FrameStatus::Busy;
@@ -3627,7 +3635,6 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareCurveFrame(
 #ifdef CB1_HAS_HDR10_AI
   m_aiFrame=false;
 #endif
-  m_dvPolicyActive=false;
   m_guiComposed=false;
   m_pendingOverlayRevision=m_nativeOverlayRevision;
   m_pendingHDR10Fallback=0;
