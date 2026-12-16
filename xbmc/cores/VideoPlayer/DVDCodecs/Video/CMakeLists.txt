@@ -1,13 +1,15 @@
 set(SOURCES AddonVideoCodec.cpp
             DVDVideoCodec.cpp
             DVDVideoCodecFFmpeg.cpp
-            MultiviewFramePairer.cpp)
+            MultiviewFramePairer.cpp
+            MVHEVCFramePacker.cpp)
 
 set(HEADERS AddonVideoCodec.h
             DVDVideoCodec.h
             DVDVideoCodecFFmpeg.h
             DVDVideoPP.h
-            MultiviewFramePairer.h)
+            MultiviewFramePairer.h
+            MVHEVCFramePacker.h)
 
 if(TARGET ffmpeg::libpostproc)
   list(APPEND SOURCES DVDVideoPPFFmpeg.cpp)

@@ -6,6 +6,8 @@
  */
 #include "AEAudioSourceInfo.h"
 
+#include "AEAudioFormat.h"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -378,6 +380,24 @@ std::string SourceFormat(const AudioSourceInfo& source)
   if (source.bitsPerSample > 0 && descriptor && (descriptor->props & AV_CODEC_PROP_LOSSLESS))
     return fmt::format("{}-bit{}{}", source.bitsPerSample, rate.empty() ? "" : " / ", rate);
   return rate;
+}
+
+std::string SinkCodec(const AEAudioFormat& format)
+{
+  switch (format.m_streamInfo.m_type)
+  {
+    case CAEStreamInfo::STREAM_TYPE_AC3: return "Dolby Digital";
+    case CAEStreamInfo::STREAM_TYPE_EAC3: return "Dolby Digital Plus";
+    case CAEStreamInfo::STREAM_TYPE_TRUEHD: return "TrueHD";
+    case CAEStreamInfo::STREAM_TYPE_MLP: return "MLP";
+    case CAEStreamInfo::STREAM_TYPE_DTSHD_MA: return "DTS-HD MA";
+    case CAEStreamInfo::STREAM_TYPE_DTSHD: return "DTS-HD HRA";
+    case CAEStreamInfo::STREAM_TYPE_DTSHD_CORE: return "DTS core";
+    case CAEStreamInfo::STREAM_TYPE_DTS_512:
+    case CAEStreamInfo::STREAM_TYPE_DTS_1024:
+    case CAEStreamInfo::STREAM_TYPE_DTS_2048: return "DTS";
+    default: return {};
+  }
 }
 
 std::string FormatChannels(uint64_t mask, int channels)

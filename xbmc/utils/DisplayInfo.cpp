@@ -21,6 +21,16 @@ extern "C"
 using namespace KODI;
 using namespace UTILS;
 
+std::optional<std::array<float, 8>> CDisplayInfo::Chromaticity() const
+{
+  const auto* edid = di_info_get_edid(m_info.get());
+  const auto* coords = edid ? di_edid_get_chromaticity_coords(edid) : nullptr;
+  if (!coords)
+    return std::nullopt;
+  return std::array{coords->red_x, coords->red_y, coords->green_x, coords->green_y,
+                    coords->blue_x, coords->blue_y, coords->white_x, coords->white_y};
+}
+
 void CDisplayInfo::DiInfoDeleter::operator()(di_info* p)
 {
   di_info_destroy(p);
@@ -97,7 +107,10 @@ void CDisplayInfo::Parse()
       {
         const di_edid_cta* cta = di_edid_ext_get_cta(extension);
         if (const auto* flags = di_edid_cta_get_flags(cta))
+        {
+          m_ycbcr444 |= flags->ycc444;
           m_ycbcr422 |= flags->ycc422;
+        }
 
         const di_cta_data_block* const* blocks = di_edid_cta_get_data_blocks(cta);
         for (const di_cta_data_block* block = *blocks; block != nullptr; block = *(++blocks))
@@ -111,6 +124,8 @@ void CDisplayInfo::Parse()
               if (const auto* hdmi = di_cta_data_block_get_vendor_hdmi(block))
               {
                 m_hdmiVendorBlock = true;
+                m_rgb10Bit |= hdmi->supports_dc_30bit;
+                m_ycbcr44410Bit |= hdmi->supports_dc_y444 && hdmi->supports_dc_30bit;
                 m_rgbDeepColor |= hdmi->supports_dc_30bit || hdmi->supports_dc_36bit ||
                                  hdmi->supports_dc_48bit;
               }

@@ -69,6 +69,7 @@ public:
   static bool Register();
 
   // Player functions
+  bool SupportsContainerCrop() const override { return true; }
   bool Configure(const VideoPicture &picture, float fps, unsigned int orientation) override;
   bool IsConfigured() override { return m_bConfigured; }
   void AddVideoPicture(const VideoPicture &picture, int index) override;
@@ -195,8 +196,10 @@ protected:
   dvbridge_geometry DVBridgeGeometry();
   bool m_dvRequested{false};
   struct ShaderUpscaler;
-  std::unique_ptr<ShaderUpscaler> m_shaderUpscaler;
-  bool RenderShaderUpscaler(int index, int preset);
+  std::array<std::unique_ptr<ShaderUpscaler>, 2> m_shaderUpscaler;
+  std::array<std::unique_ptr<ShaderUpscaler>, 2> m_ruleShaderUpscaler;
+  uint64_t m_shaderPicture{};
+  bool RenderShaderUpscaler(int index, int preset, bool rule);
   virtual bool HasShaderUpscalerP010(int) const { return false; }
 
   int m_reportedUpscaler{-2};
@@ -275,6 +278,7 @@ protected:
     DVBRIDGE::SourceBinding doviEnhancementBinding{};
     std::shared_ptr<VideoPicture> doviSourcePicture;
     std::shared_ptr<VideoPicture> recycledSDRPicture;
+    uint64_t shaderPicture{};
     uint64_t informationGeneration{};
 #endif
     double doviPts = DVD_NOPTS_VALUE;

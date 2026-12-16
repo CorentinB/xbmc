@@ -135,6 +135,7 @@ public:
   int changes; // remembered counter from stream to track codec changes
   bool inited;
   bool demuxDisabled; // disabled in the demuxer since it was opened
+  bool replaying; // Demuxer re-reads what was already delivered, up to dts
   unsigned int packets;
   IDVDStreamPlayer::ESyncState syncState;
   double starttime;
@@ -143,6 +144,12 @@ public:
   double cachetotal;
   const StreamType type;
   const int player;
+  struct SubtitleFileAnchor
+  {
+    double offset;
+    bool fromTitle;
+  };
+  std::optional<SubtitleFileAnchor> subtitleFileOffset;
   // stuff to handle starting after seek
   double startpts;
   double lastdts;
@@ -169,11 +176,13 @@ public:
     source = STREAM_SOURCE_NONE;
     dts = DVD_NOPTS_VALUE;
     dur = DVD_NOPTS_VALUE;
+    subtitleFileOffset.reset();
     hint.Clear();
     stream = NULL;
     changes = 0;
     inited = false;
     demuxDisabled = false;
+    replaying = false;
     packets = 0;
     syncState = IDVDStreamPlayer::SYNC_STARTING;
     starttime = DVD_NOPTS_VALUE;
@@ -329,6 +338,7 @@ public:
   void GetSubtitleStreamInfo(int index, SubtitleStreamInfo& info) const override;
   void SetSubtitle(int iStream) override;
   bool GetSubtitleVisible() const override;
+  bool CanDrawSubtitles() const override;
   void SetSubtitleVisible(bool bVisible) override;
 
   /*!
@@ -409,6 +419,10 @@ public:
   void GetVideoResolution(unsigned int &width, unsigned int &height) override;
 
   CVideoSettings GetVideoSettings() const override;
+#ifdef HAVE_DVBRIDGE
+  std::shared_ptr<const VideoPicture> ReferenceTestImage()
+  { return m_renderManager.ReferenceTestImage(); }
+#endif
   void SetVideoSettings(CVideoSettings& settings) override;
 
   void SetUpdateStreamDetails();
@@ -464,6 +478,7 @@ protected:
   bool CloseStream(CCurrentStream& current, bool bWaitForBuffers);
 
   bool CheckIsCurrent(const CCurrentStream& current, CDemuxStream* stream, DemuxPacket* pkg);
+  bool IsReplayedPacket(CDemuxStream* stream, DemuxPacket* packet);
   void ProcessPacket(CDemuxStream* pStream, DemuxPacket* pPacket);
   void ProcessAudioData(CDemuxStream* pStream, DemuxPacket* pPacket);
   void ProcessVideoData(CDemuxStream* pStream, DemuxPacket* pPacket);
@@ -480,9 +495,11 @@ protected:
    * \param isEnabled Set to true to enable the stream, otherwise false
    */
   void SetEnableStream(CCurrentStream& current, bool isEnabled);
+  void UpdateSubtitleRenderCapability();
 
   void SetSubtitleVisibleInternal(bool bVisible);
   void ReopenSubtitleStream(const SelectionStream& stream);
+  bool RereadSubtitleData();
 
   enum SubtitleChange
   {
@@ -544,7 +561,10 @@ protected:
   void CloseDemuxer();
   void ProcessBdjPresentation();
   void ResetBdjPresentation();
+  bool KeepBluraySubtitleFile() const;
+  void ProcessSubtitleFile();
   void OpenDefaultStreams(bool reset = true);
+  void OpenDefaultSubtitleStream();
   void UpdateHasVideoAudio();
 
   void UpdatePlayState(double timeout);
@@ -604,6 +624,8 @@ protected:
   CFileItem m_item;
   CPlayerOptions m_playerOptions;
 #ifdef HAVE_DVBRIDGE
+  std::atomic<bool> m_isTestImage{};
+  bool m_testImageEOF{};
   std::atomic<uint64_t> m_requestedOpen{};
   std::atomic<uint64_t> m_cb1UpscalerToken{0};
   uint64_t m_activeOpen{};
@@ -630,6 +652,8 @@ protected:
   bool m_bdjDraining{false};
   bool m_bdjAudioHandoff{false};
   CCurrentStream m_CurrentSubtitle;
+  enum class SubtitleRenderCapability { None, Selected, ForcedOverlays };
+  std::atomic<SubtitleRenderCapability> m_subtitleRenderCapability{SubtitleRenderCapability::None};
   CCurrentStream m_CurrentTeletext;
   CCurrentStream m_CurrentRadioRDS;
   CCurrentStream m_CurrentAudioID3;
@@ -716,6 +740,7 @@ protected:
     int iSelectedVideoStream; // mpeg stream id or angle, -1 if disabled
   } m_dvd;
   std::optional<bool> m_bluraySubtitleVisible;
+  std::optional<uint64_t> m_bluraySubtitlePlaylist;
 
   SPlayerState m_State;
   double m_stateClock{0.0}; // GetCaughtUpClock() when m_State.time was set

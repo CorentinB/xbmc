@@ -9,6 +9,7 @@
 #pragma once
 
 #ifdef HAVE_DVBRIDGE
+#include "TVLedEdidRecovery.h"
 #include "utils/DVBridgeLldv.h"
 #endif
 
@@ -24,15 +25,19 @@
 
 #include "platform/linux/input/LibInputHandler.h"
 
+#include <tuple>
 #include <atomic>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include <gbm.h>
+#include <drm_mode.h>
 
 class IDispResource;
+class VideoSourceSideData;
 
 namespace KODI
 {
@@ -79,14 +84,17 @@ public:
   bool SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool blankOtherDisplays) override;
 
   void FlipPage(bool rendered, bool videoLayer, bool async);
-  bool FlipPage(bool rendered, bool videoLayer, bool async, const std::shared_ptr<gbm_bo>& carrier);
+  bool FlipPage(bool rendered, bool videoLayer, bool async, const std::shared_ptr<gbm_bo>& carrier,
+                bool guardFrame = false, uint32_t hdrBlob = 0);
 #ifdef HAVE_DVBRIDGE
   bool FlipDVBridgePage(CDVBridgeState& state, bool restore, bool async = false,
                         bool retainSignal = false, struct gbm_bo* bo = nullptr,
-                        bool strictHDR10 = false);
+                        unsigned hdr10Guard = 0,
+                        const std::function<bool()>& stageGuiDestination = {});
   bool CompleteDVBridgePage(int timeoutMs = 0);
   bool SupportsNativeDVOutput(bool requireCurrentMode = true) const;
   bool SupportsDVOutputMode(bool requireCurrentMode = true) const;
+  bool SupportsKernelNativeDVMode(bool requireCurrentMode = true) const;
   bool RefreshDisplayInfoForVideo();
 #endif
 
@@ -95,6 +103,10 @@ public:
   std::optional<uint32_t> GetBluray3DDisplayCapabilities() const override
   {
     return m_bluray3DDisplayCapabilities.load();
+  }
+  std::optional<bool> HasStereoDisplayMode() const override
+  {
+    return m_hasStereoDisplayMode.load();
   }
 
   bool UseLimitedColor() override;
@@ -121,10 +133,20 @@ public:
 #ifdef HAVE_DVBRIDGE
   enum class SDRBT2020Support { Available, Display, Driver };
   SDRBT2020Support GetSDRBT2020Support(bool nativeFormat = false) const;
+  bool SupportsSDRHDMIDepth(unsigned depth) const;
+  int GetSDRHDMIFormatUnavailableReason(unsigned format, unsigned depth) const;
   DVBRIDGE::LldvConnectorStatus GetLldvConnectorStatus(bool snapshot = false) const;
+  std::string GetStudioConnectorType() const;
+  std::string GetStudioDisplayModel(uint32_t connector, uint64_t generation) const;
+  struct StudioDisplayEdid
+  {
+    CHDRCapabilities hdr;
+    std::optional<std::array<float, 8>> chromaticity;
+  };
+  std::optional<StudioDisplayEdid> GetStudioDisplayEdid(uint32_t connector, uint64_t generation) const;
   bool FlipPlayerLedPage(CDVBridgeState& state, const DVBRIDGE::LldvTransport& packed,
                          bool async = false, gbm_bo* carrier = nullptr,
-                         std::shared_ptr<void> lease = {});
+                         std::shared_ptr<void> lease = {}, bool guiOutput = false);
 #endif
 
   // holding the returned reference defers video plane teardown until it is released
@@ -160,10 +182,26 @@ protected:
   void SetColorimetryForOutput(const VideoPicture* videoPicture, bool nativeSDRShader,
                               std::optional<bool> yuv);
   bool CanKeepHDR10Signal(const VideoPicture& picture) const;
-  bool PresentHDR10Handoff(const VideoPicture& picture);
+  bool PresentHDR10Handoff(const VideoPicture& picture, bool pixelsChanged = false);
+#ifdef HAVE_DVBRIDGE
+  struct NativeCurveHDR
+  {
+    hdr_output_metadata wire{};
+    CDRMPropertyBlob blob;
+    uint32_t id{};
+  };
+  bool NativePQBlobCommitted(const CDRMConnector& connector) const;
+  bool PrepareNativeCurveHDR(const VideoSourceSideData& source, bool pixelsChanged,
+                             NativeCurveHDR& candidate) const;
+  void AcceptNativeCurveHDR(NativeCurveHDR& candidate);
+  bool GuiHDR10SignalSupported(std::optional<uint64_t> restoredBpc = {}) const;
+  std::optional<uint64_t> StageGuiHDR10(bool hdr, unsigned whiteNits, NativeCurveHDR& packet);
+  void CompleteGuiHDR10(bool hdr, uint64_t colorspace, NativeCurveHDR& packet);
+  void DetachGuiHDR10();
+#endif
   virtual std::optional<bool> TransportLimitedColor() const { return {}; }
   bool OrdinaryShaderLimitedColor();
-  bool RequestedLimitedColor() const { return GetColorRange() == ColorRange::LIMITED; }
+  ColorRange GetColorRange() const;
   virtual bool StageTransportPreferences() { return true; }
   virtual bool HasLldvRgb16Scanout() const { return false; }
   virtual bool HasLldvRgb10Scanout() const { return false; }
@@ -172,9 +210,16 @@ protected:
   //! The "max bpc" in effect: the choice, or what the connector has. 0 if unknown
   uint64_t GetEffectiveMaxBpc(std::optional<uint64_t> restored = {}) const;
   bool SDRBT2020DeepColorSupported() const;
+  unsigned SDRHDMIOutputFormat(bool wide = false) const;
+  unsigned SDRHDMIOutputDepth() const;
+  uint64_t NativeSDRHDMIFormatGuard(unsigned format) const;
+  int SDRScanoutDepth(bool wide) const;
+  bool RejectSDRHDMIFormat(unsigned format);
+  std::optional<std::tuple<uint64_t, std::string, unsigned>> m_sdrHDMIRejected;
   std::optional<uint64_t> SDRBT2020MaxBpc() const;
   bool WantsNativeSDRBT2020(const VideoPicture* picture) const;
-  std::optional<uint64_t> NativeSDRBT2020Colorspace() const;
+  std::optional<uint64_t> NativeSDRBT2020Colorspace(
+      std::optional<bool> yuvOverride = std::nullopt) const;
   bool RequeueOutputProperties();
   std::optional<uint64_t> m_queuedColorspace, m_queuedHdrMetadata;
   void OnLostDevice();
@@ -184,6 +229,15 @@ protected:
   bool StageOrdinaryHDR10Recovery();
   void CompleteOrdinaryHDR10Recovery();
   const UTILS::CDisplayInfo* GetDisplayInfo() const { return m_info.get(); }
+  std::pair<uint32_t, uint64_t> GuiConnectorEpoch() const;
+  void TrackTVLedEdid(CTVLedEdidRecovery::Owner owner);
+  bool TVLedEdidAbsent() const { return m_publishedEdidBlob == 0; }
+  bool TVLedEdidUnavailable() const
+  {
+    return TVLedEdidAbsent() || m_publishedEdidBlob == UINT64_MAX;
+  }
+  CTVLedEdidRecovery::Result InspectTVLedEdid();
+  CTVLedEdidRecovery m_tvLedEdidRecovery;
 #endif
   std::unique_ptr<CVideoSync> GetVideoSync(CVideoReferenceClock* clock) override;
 
@@ -233,7 +287,6 @@ private:
   //! True if the connector offers the format, or if that is not known
   bool IsColorFormatOffered(ColorFormat format) const;
 
-  ColorRange GetColorRange() const;
   ColorFormat GetColorFormat() const;
   //! The format to ask the driver for: the choice or Adaptive's pick, if listed and not refused
   ColorFormat GetRequestedColorFormat() const;
@@ -297,12 +350,17 @@ private:
 #ifdef HAVE_DVBRIDGE
   std::pair<uint64_t, std::string> m_nativeSDRBT2020OutputKey;
 #endif
+  unsigned m_nativeSDRFormat{}, m_nativeSDRFormatSubmitted{};
+  bool m_nativeSDRRetryAuto = false;
+  std::optional<uint64_t> m_nativeSDRColorFormatBefore;
 
   //! Whether the "Colorspace" tag was last set for a YCbCr output
   bool m_scanoutYuv{false};
   // Claim no 3D display formats until an entire DRM mode enumeration proves them.
   std::atomic<uint32_t> m_bluray3DDisplayCapabilities{0};
+  std::atomic<bool> m_hasStereoDisplayMode{false};
   CDRMPropertyBlob m_hdrBlob;
+  std::optional<hdr_output_metadata> m_hdrWire;
   KODI::UTILS::Eotf m_eotf = KODI::UTILS::Eotf::TRADITIONAL_SDR;
   KODI::UTILS::Colorimetry m_colorimetry = KODI::UTILS::Colorimetry::DEFAULT;
 
@@ -311,8 +369,11 @@ private:
 #ifdef HAVE_DVBRIDGE
   mutable std::mutex m_lldvEdidMutex;
   std::vector<uint8_t> m_lldvEdid;
+  std::string m_lldvModel;
   DVBRIDGE::LldvDisplay m_lldvDisplay;
   uint32_t m_lldvEdidConnector{};
+  uint64_t m_publishedEdidBlob{};
+  std::string m_tvLedEdidMode;
   uint64_t m_lldvEdidGeneration{};
   std::array<unsigned, 10> m_lldvRejectedTimings{};
 #endif

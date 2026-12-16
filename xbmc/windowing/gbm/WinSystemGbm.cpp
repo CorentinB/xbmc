@@ -7,6 +7,8 @@
  */
 
 #include "WinSystemGbm.h"
+#include "cores/VideoSourceSideData.h"
+#include <cstring>
 
 #include "GBMDPMSSupport.h"
 #include "OptionalsReg.h"
@@ -304,19 +306,24 @@ bool CWinSystemGbm::InitWindowSystem()
   CDRMConnector* connector = m_DRM->GetConnector();
   if (connector)
   {
-    std::vector<uint8_t> edid = connector->GetEDID();
 #ifdef HAVE_DVBRIDGE
+    std::vector<uint8_t> edid = connector->GetEDID(false, &m_publishedEdidBlob);
     std::lock_guard lock(m_lldvEdidMutex);
     m_lldvEdid = edid;
     m_lldvDisplay = DVBRIDGE::ReadLldvDisplay(edid.data(), edid.size());
     m_lldvEdidConnector = *connector->GetConnectorId();
     ++m_lldvEdidGeneration;
     m_lldvRejectedTimings = {};
+#else
+    std::vector<uint8_t> edid = connector->GetEDID();
 #endif
     if (!edid.empty())
     {
       m_info = UTILS::CDisplayInfo::Create(edid);
       if (m_info) m_displayEdid = edid;
+#ifdef HAVE_DVBRIDGE
+      if (m_info) m_lldvModel = m_info->Model();
+#endif
     }
   }
 
@@ -342,7 +349,7 @@ bool CWinSystemGbm::InitWindowSystem()
   if (auto rangeSetting = settings->GetSetting(SETTING_VIDEOSCREEN_COLORRANGE))
   {
     m_colorRange = settings->GetInt(SETTING_VIDEOSCREEN_COLORRANGE);
-    m_shaderColorRange = m_colorRange.load();
+    m_shaderColorRange = static_cast<int>(GetColorRange());
     rangeSetting->SetVisible(true);
     if (auto legacySetting = settings->GetSetting(CSettings::SETTING_VIDEOSCREEN_LIMITEDRANGE))
       legacySetting->SetVisible(false);
@@ -465,6 +472,10 @@ void CWinSystemGbm::UpdateResolutions()
   // Publish from the complete local enumeration, before rebuilding the GUI catalogue.
   // An empty/mono enumeration must also clear a previously advertised 3D capability.
   m_bluray3DDisplayCapabilities.store(Bluray3DDisplayCapabilities(resolutions));
+  m_hasStereoDisplayMode.store(std::ranges::any_of(resolutions, [](const auto& mode) {
+    return !(mode.dwFlags & D3DPRESENTFLAG_INTERLACED) &&
+           (mode.dwFlags & (D3DPRESENTFLAG_MODE3DSBS | D3DPRESENTFLAG_MODE3DTB));
+  }));
   if (resolutions.empty())
   {
     CDisplaySettings::GetInstance().ClearCustomResolutions();
@@ -559,11 +570,135 @@ bool CWinSystemGbm::SDRBT2020DeepColorSupported() const
          !connector->IsPropertyImmutable(SDR_BT2020_DEEP_COLOR).value_or(true);
 }
 
+#ifdef HAVE_DVBRIDGE
+bool CWinSystemGbm::SupportsSDRHDMIDepth(unsigned depth) const
+{
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!SDRHDMIGuard(depth) || !connector || !connector->IsConnected() ||
+      connector->GetType() != "HDMI-A" || !m_info ||
+      !SDRBT2020DeepColorSupported() ||
+      connector->IsPropertyImmutable(MAX_BPC).value_or(true) ||
+      connector->IsPropertyImmutable(COLOR_FORMAT).value_or(true) ||
+      !connector->GetPropertyEnumValue(COLOR_FORMAT, "RGB"))
+    return false;
+  const auto guard = connector->GetRangePropertyLimits(SDR_BT2020_DEEP_COLOR);
+  const auto limits = connector->GetRangePropertyLimits(MAX_BPC);
+  return guard && guard->second >= SDR_HDMI_RGB10 && limits &&
+         limits->first <= depth && depth <= limits->second &&
+         (depth == 8 || (!m_info->HDMIWithoutRGBDeepColor() && HasLldvRgb10Scanout()));
+}
+#endif
+
+#ifdef HAVE_DVBRIDGE
+int CWinSystemGbm::GetSDRHDMIFormatUnavailableReason(unsigned format, unsigned depth) const
+{
+  if (format > 2 || (depth && depth != 8 && depth != 10))
+    return 43870;
+  const auto selection = SDRHDMIFormatForSettings(format, depth);
+  if (!selection)
+    return 0;
+
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!connector || !connector->IsConnected() || connector->GetType() != "HDMI-A" || !m_info)
+    return 43871;
+
+  const bool ycbcr = SDRHDMIYcbcr(selection);
+  const auto amdGuard = connector->GetRangePropertyLimits(SDR_BT2020_DEEP_COLOR);
+  const auto amdMode = SDRHDMIAMDGuard(selection);
+  const bool amd = SDRBT2020DeepColorSupported() && amdGuard && amdGuard->second >= amdMode &&
+      !connector->IsPropertyImmutable(MAX_BPC).value_or(true) &&
+      !connector->IsPropertyImmutable(COLOR_FORMAT).value_or(true) &&
+      connector->GetPropertyEnumValue(COLOR_FORMAT, SDRHDMIColorFormatName(selection)) &&
+      (ycbcr || !depth || SupportsSDRHDMIDepth(depth));
+  if ((!amd && !NativeSDRHDMIFormatGuard(selection)) ||
+      !std::dynamic_pointer_cast<CDRMAtomic>(m_DRM) ||
+      connector->IsPropertyImmutable("Colorspace").value_or(true) ||
+      !connector->GetPropertyEnumValue("Colorspace", ycbcr ? "BT709_YCC" : "Default"))
+    return 43870;
+  if ((ycbcr && !m_info->SupportsYCbCr444()) || (depth == 10 && !m_info->SupportsHDMI10Bit(ycbcr)))
+    return 43871;
+  if (depth)
+  {
+    const auto limits = connector->GetRangePropertyLimits(MAX_BPC);
+    if (!limits || depth < limits->first || depth > limits->second ||
+        connector->IsPropertyImmutable(MAX_BPC).value_or(true))
+      return 43870;
+  }
+
+  const auto [generation, mode] = SDRBT2020OutputKey();
+  return m_sdrHDMIRejected == std::tuple{generation, mode, selection} ? 43872 : 0;
+}
+#endif
+
+uint64_t CWinSystemGbm::NativeSDRHDMIFormatGuard(unsigned format) const
+{
+  const auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  const auto guard = SDRHDMINativeGuard(format);
+  if (!guard || !connector ||
+      connector->IsPropertyImmutable(SDR_HDMI_FORMAT).value_or(true))
+    return 0;
+  const auto limits = connector->GetRangePropertyLimits(SDR_HDMI_FORMAT);
+  return limits && limits->first <= guard && limits->second >= guard ? guard : 0;
+}
+
+unsigned CWinSystemGbm::SDRHDMIOutputFormat(bool wide) const
+{
+#ifdef HAVE_DVBRIDGE
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const unsigned format = settings->GetInt("dvbridge.sdrhdmiformat");
+  const unsigned depth = settings->GetInt("dvbridge.sdrhdmidepth");
+  const auto selection = SDRHDMIFormatForSettings(format, depth);
+  if (selection && !GetSDRHDMIFormatUnavailableReason(format, depth))
+  {
+    if (!wide)
+      return selection;
+    // Keep BT.2020 when the sink only advertises it in another transport.
+    const bool ycbcr = SDRHDMIYcbcr(selection);
+    const auto target = ycbcr ? KODI::UTILS::Colorimetry::BT2020_YCC :
+                                KODI::UTILS::Colorimetry::BT2020_RGB;
+    if (m_info->SupportsColorimetry(target) && m_DRM->GetConnector()->GetPropertyEnumValue(
+        "Colorspace", ycbcr ? "BT2020_YCC" : "BT2020_RGB"))
+      return selection;
+  }
+#else
+  static_cast<void>(wide);
+#endif
+  return 0;
+}
+
+unsigned CWinSystemGbm::SDRHDMIOutputDepth() const
+{
+  return SDRHDMIExactDepth(SDRHDMIOutputFormat());
+}
+
+int CWinSystemGbm::SDRScanoutDepth(bool wide) const
+{
+  return (wide && SDRBT2020DeepColorSupported()) || SDRHDMIOutputDepth() == 10 ? 10 : 8;
+}
+
+bool CWinSystemGbm::RejectSDRHDMIFormat(unsigned format)
+{
+#ifdef HAVE_DVBRIDGE
+  if (!format)
+    return false;
+  const auto [generation, mode] = SDRBT2020OutputKey();
+  m_sdrHDMIRejected = std::tuple{generation, mode, format};
+  CLog::Log(LOGWARNING, "CB1 SDR: {} HDMI output refused (requested depth {}); retrying Auto",
+            SDRHDMIColorFormatName(format), SDRHDMIExactDepth(format));
+  return true;
+#else
+  static_cast<void>(format);
+  return false;
+#endif
+}
+
 std::optional<uint64_t> CWinSystemGbm::SDRBT2020MaxBpc() const
 {
   const auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
   if (!connector)
     return {};
+  if (const auto depth = SDRHDMIOutputDepth())
+    return depth;
   const bool strict = SDRBT2020DeepColorSupported();
   const auto ceiling = strict ? GetEffectiveMaxBpc(m_defaultMaxBpc) : GetEffectiveMaxBpc();
   const int setting = m_maxBpc;
@@ -764,6 +899,16 @@ ColorRange CWinSystemGbm::GetColorRange() const
   if (value < static_cast<int>(ColorRange::AUTO) || value > static_cast<int>(ColorRange::LIMITED))
     return ColorRange::AUTO;
 
+  // NVKMS selects the output range and AVI Q together. Without Broadcast RGB,
+  // compressing the framebuffer would change the pixels but not the signal.
+  if (value == static_cast<int>(ColorRange::LIMITED) && m_DRM &&
+      m_DRM->HasQuirk(QUIRK_NVIDIA_EGL_GBM))
+  {
+    auto* connector = m_DRM->GetConnector();
+    if (!connector || !connector->SupportsProperty(BROADCAST_RGB))
+      return ColorRange::AUTO;
+  }
+
   return static_cast<ColorRange>(value);
 }
 
@@ -804,9 +949,14 @@ void CWinSystemGbm::ApplyConnectorProperties(bool retry)
     return;
   }
   m_connectorPreferencesDeferred = false;
-  m_shaderColorRange = m_colorRange.load();
+  m_shaderColorRange = static_cast<int>(GetColorRange());
   if (!retry)
+  {
     m_connectorRetries = 0;
+    if (m_colorRange == static_cast<int>(ColorRange::LIMITED) &&
+        m_shaderColorRange == static_cast<int>(ColorRange::AUTO))
+      CLog::LogF(LOGWARNING, "Broadcast RGB unavailable on NVIDIA, keeping driver quantization");
+  }
 
   ApplyBroadcastRange();
   ApplyMaxBpc();
@@ -893,7 +1043,7 @@ void CWinSystemGbm::ApplyMaxBpc()
   uint64_t value = 0;
   const int setting = m_maxBpc;
   // Native wide SDR owns the temporary ceiling until a successor is presented.
-  if (SDRBT2020DeepColorSupported() && m_nativeSDRSubmitted)
+  if ((SDRBT2020DeepColorSupported() && m_nativeSDRSubmitted) || m_nativeSDRFormatSubmitted)
     return;
   const auto limits = connector->GetRangePropertyLimits(MAX_BPC);
   if (!m_maxBpcFallback && setting > 0 && setting < static_cast<int>(MAX_BPC_VALUES.size()))
@@ -1132,11 +1282,42 @@ bool CWinSystemGbm::SetFullScreen(bool fullScreen, RESOLUTION_INFO& res, bool bl
 }
 
 #ifdef HAVE_DVBRIDGE
+void CWinSystemGbm::TrackTVLedEdid(CTVLedEdidRecovery::Owner owner)
+{
+  const auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (m_tvLedEdidRecovery.Matches(owner) || !connector || !SupportsNativeDVOutput())
+    return;
+
+  if (m_publishedEdidBlob == 0 || m_publishedEdidBlob == UINT64_MAX)
+    return;
+
+  m_tvLedEdidRecovery.Track(owner, connector->GetId(), m_publishedEdidBlob, m_displayEdid,
+                            DVBRIDGE::DiagnosticNowMs());
+  if (m_tvLedEdidRecovery.Matches(owner))
+    m_tvLedEdidMode = m_currentModeId;
+}
+
+CTVLedEdidRecovery::Result CWinSystemGbm::InspectTVLedEdid()
+{
+  const auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  return m_tvLedEdidRecovery.Inspect(connector ? connector->GetId() : 0,
+                                    m_publishedEdidBlob, m_displayEdid,
+                                    m_currentModeId == m_tvLedEdidMode && SupportsNativeDVOutput(),
+                                    DVBRIDGE::DiagnosticNowMs());
+}
+
 bool CWinSystemGbm::RefreshDisplayInfoForVideo()
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
   const auto id = connector && connector->IsConnected() ? *connector->GetConnectorId() : 0;
-  auto edid = id ? connector->GetEDID(true) : std::vector<uint8_t>{};
+  const uint64_t observationStart = DVBRIDGE::DiagnosticNowMs();
+  uint64_t publishedBlob = UINT64_MAX;
+  auto edid = id ? connector->GetEDID(true, &publishedBlob) : std::vector<uint8_t>{};
+  if (connector && m_publishedEdidBlob && m_publishedEdidBlob != UINT64_MAX && !publishedBlob &&
+      m_currentModeId == m_tvLedEdidMode &&
+      m_tvLedEdidRecovery.PublishedLoss(connector->GetId(), m_displayEdid, observationStart))
+    DVBRIDGE::DiagnosticLog(LOGDEBUG, "CB1 TV-led recovery: published EDID withdrawn");
+  m_publishedEdidBlob = publishedBlob;
   bool lldvChanged;
   {
     std::lock_guard lock(m_lldvEdidMutex);
@@ -1145,6 +1326,7 @@ bool CWinSystemGbm::RefreshDisplayInfoForVideo()
     {
       m_lldvEdid = edid;
       m_lldvDisplay = DVBRIDGE::ReadLldvDisplay(edid.data(), edid.size());
+      m_lldvModel = m_info && edid == m_displayEdid ? m_info->Model() : std::string{};
       m_lldvEdidConnector = id;
       ++m_lldvEdidGeneration;
       m_lldvRejectedTimings = {};
@@ -1158,6 +1340,11 @@ bool CWinSystemGbm::RefreshDisplayInfoForVideo()
     return lldvChanged;
   m_displayEdid = information ? std::move(edid) : std::vector<uint8_t>{};
   m_info = std::move(information);
+  {
+    std::lock_guard lock(m_lldvEdidMutex);
+    if (m_info && id == m_lldvEdidConnector && m_lldvEdid == m_displayEdid)
+      m_lldvModel = m_info->Model();
+  }
   DVBRIDGE::DiagnosticLog(LOGINFO,"DVBridge display refresh: connector={} changed=true",id);
   return true;
 }
@@ -1177,6 +1364,15 @@ double DVOutputTimingRate(const drmModeModeInfo* mode)
                           : 0.0;
   return CResolutionUtils::IsCB1RefreshRate(rate) ? rate : 0.0;
 }
+
+// drm_dvbridge_validate() only accepts TV-Led Dolby Vision at 1080p and 2160p.
+bool IsKernelNativeDVMode(const drmModeModeInfo* mode)
+{
+  return mode &&
+         ((mode->hdisplay == 1920 && mode->vdisplay == 1080) ||
+          (mode->hdisplay == 3840 && mode->vdisplay == 2160)) &&
+         DVOutputTimingRate(mode) > 0.0;
+}
 } // namespace
 
 bool CWinSystemGbm::SupportsDVOutputMode(bool requireCurrentMode) const
@@ -1188,6 +1384,18 @@ bool CWinSystemGbm::SupportsDVOutputMode(bool requireCurrentMode) const
   if (!connector || !connector->IsConnected()) return false;
   for (int i = 0; i < connector->GetModesCount(); ++i)
     if (DVOutputTimingRate(connector->GetModeForIndex(i))) return true;
+  return false;
+}
+
+bool CWinSystemGbm::SupportsKernelNativeDVMode(bool requireCurrentMode) const
+{
+  if (!m_DRM) return false;
+  if (IsKernelNativeDVMode(m_DRM->GetSelectedMode())) return true;
+  if (requireCurrentMode) return false;
+  auto* connector = m_DRM->GetConnector();
+  if (!connector || !connector->IsConnected()) return false;
+  for (int i = 0; i < connector->GetModesCount(); ++i)
+    if (IsKernelNativeDVMode(connector->GetModeForIndex(i))) return true;
   return false;
 }
 
@@ -1217,7 +1425,8 @@ bool CWinSystemGbm::SupportsNativeDVOutput(bool requireCurrentMode) const
   if (!connector || !connector->IsConnected() || !SupportsDVOutputMode(requireCurrentMode))
     return false;
   const auto backend = CDVBridgeState::GetBackend(*connector);
-  return backend == CDVBridgeState::Backend::KERNEL ||
+  return (backend == CDVBridgeState::Backend::KERNEL &&
+          SupportsKernelNativeDVMode(requireCurrentMode)) ||
       (backend == CDVBridgeState::Backend::NVIDIA && m_info->SupportsRGBQuantizationSelection());
 }
 
@@ -1231,7 +1440,8 @@ bool CWinSystemGbm::CompleteDVBridgePage(int timeoutMs)
 }
 
 bool CWinSystemGbm::FlipDVBridgePage(CDVBridgeState& state, bool restore, bool async,
-                                    bool retainSignal, struct gbm_bo* bo, bool strictHDR10)
+                                    bool retainSignal, struct gbm_bo* bo, unsigned hdr10Guard,
+                                    const std::function<bool()>& stageGuiDestination)
 {
   if (!CompleteDVBridgePage()) return false;
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
@@ -1258,10 +1468,14 @@ bool CWinSystemGbm::FlipDVBridgePage(CDVBridgeState& state, bool restore, bool a
   const auto stage = [&]() {
     // Restore the old transport first, then apply the destination frame's guard.
     // The NVIDIA head restart discards the request and must replay both.
-    return state.Stage(*drm, restore) && StageTransportPreferences() &&
+    if (!state.Stage(*drm, restore))
+      return false;
+    if (stageGuiDestination)
+      return stageGuiDestination();
+    return StageTransportPreferences() &&
            (!restore || !retainSignal || RequeueOutputProperties()) &&
-           (!strictHDR10 || !drm->GetConnector()->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ||
-            drm->AddProperty(drm->GetConnector(), "DVBRIDGE_HDR10_DEEP_COLOR", 1));
+           (!hdr10Guard || !drm->GetConnector()->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ||
+            drm->AddProperty(drm->GetConnector(), "DVBRIDGE_HDR10_DEEP_COLOR", hdr10Guard));
   };
   if (valid)
     valid = stage();
@@ -1302,7 +1516,8 @@ void CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async)
 }
 
 bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
-                             const std::shared_ptr<gbm_bo>& carrier)
+                             const std::shared_ptr<gbm_bo>& carrier,
+                             bool guardFrame, uint32_t hdrBlob)
 {
   if (m_videoLayerBridge && !videoLayer)
   {
@@ -1319,11 +1534,32 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
   {
     if (atomic) atomic->DiscardPendingColorRequest();
     m_queuedColorspace.reset();
-    if (m_nativeSDRActive) m_nativeSDRRejected = true;
+    m_nativeSDRRetryAuto = RejectSDRHDMIFormat(m_nativeSDRFormat);
+    if (!m_nativeSDRRetryAuto && m_nativeSDRActive)
+      m_nativeSDRRejected = true;
     if (auto gui = CServiceBroker::GetGUI()) gui->GetWindowManager().MarkDirty();
     return false;
   }
-  const bool transactional = rendered && atomic && (carrier || atomic->HasColorRangeTransition());
+#ifdef HAVE_DVBRIDGE
+  if (auto* connector = atomic ? atomic->GetConnector() : nullptr;
+      connector && atomic->GuiHDRBaseline(connector, "HDR_OUTPUT_METADATA"))
+  {
+    const auto colorspace = m_queuedColorspace ? m_queuedColorspace :
+        atomic->GuiHDRBaseline(connector, "Colorspace");
+    if (!rendered || !colorspace || !atomic->AddProperty(connector, "Colorspace", *colorspace) ||
+        !atomic->StageFrameHDRMetadata(hdrBlob ? hdrBlob : m_queuedHdrMetadata.value_or(0)))
+    {
+      atomic->DiscardPendingColorRequest();
+      if (auto* gui = CServiceBroker::GetGUI())
+        gui->GetWindowManager().MarkDirty();
+      return false;
+    }
+  }
+#endif
+  if (guardFrame && (!rendered || !atomic))
+    return false;
+  const bool transactional = rendered && atomic &&
+      (guardFrame || carrier || atomic->HasColorRangeTransition());
   struct gbm_bo* bo = nullptr;
 
   if (rendered)
@@ -1340,6 +1576,15 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
 
   // A refused colour request keeps the old scanout. Release its GBM buffers
   // only after a blocking replacement has completed, as in CB1 restoration.
+  if (guardFrame)
+  {
+    if (hdrBlob && !atomic->StageFrameHDRMetadata(hdrBlob))
+    {
+      m_GBM->GetDevice().GetSurface().CompleteTransactionalBuffer(false);
+      return false;
+    }
+    atomic->SetColorRangeTransition();
+  }
   m_DRM->FlipPage(bo, rendered, videoLayer, transactional ? false : async);
   if (transactional)
   {
@@ -1351,12 +1596,20 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
   if (rendered && atomic)
   {
     if (atomic->LastPageAccepted())
+    {
       m_nativeSDRSubmitted = m_nativeSDRActive;
+      m_nativeSDRFormatSubmitted = m_nativeSDRFormat;
+      m_nativeSDRRetryAuto = false;
+      if (!m_nativeSDRFormatSubmitted)
+        m_nativeSDRColorFormatBefore.reset();
+    }
     else if (wideTransition)
     {
       // Retain the previous framebuffer and render the next frame into BT.709.
       m_queuedColorspace.reset();
-      m_nativeSDRRejected = true;
+      m_nativeSDRRetryAuto = RejectSDRHDMIFormat(m_nativeSDRFormat);
+      if (!m_nativeSDRRetryAuto)
+        m_nativeSDRRejected = true;
       if (auto gui = CServiceBroker::GetGUI()) gui->GetWindowManager().MarkDirty();
     }
   }
@@ -1394,6 +1647,9 @@ bool CWinSystemGbm::OrdinaryShaderLimitedColor()
 
 bool CWinSystemGbm::UseLimitedColor()
 {
+  // The HDMI converter applies limited range for an explicit native YCbCr mode.
+  if (m_nativeSDRVideo && ConnectorPreferencesAllowed() && SDRHDMIYcbcr(SDRHDMIOutputFormat(m_nativeSDRSource)))
+    return false;
   // CB1 consumes the user's range in its own renderer and owns the wire conversion.
   if (!ConnectorPreferencesAllowed())
   {
@@ -1577,7 +1833,8 @@ void CWinSystemGbm::SetColorimetryForOutput(const VideoPicture* videoPicture, bo
   ApplyColorspace(yuv);
 }
 
-std::optional<uint64_t> CWinSystemGbm::NativeSDRBT2020Colorspace() const
+std::optional<uint64_t> CWinSystemGbm::NativeSDRBT2020Colorspace(
+    std::optional<bool> yuvOverride) const
 {
   const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
   auto* connector = drm ? drm->GetConnector() : nullptr;
@@ -1588,8 +1845,10 @@ std::optional<uint64_t> CWinSystemGbm::NativeSDRBT2020Colorspace() const
   if (!SDRBT2020MaxBpc())
     return {};
 
-  const auto target = IsYuvRequested() ? KODI::UTILS::Colorimetry::BT2020_YCC :
-                                        KODI::UTILS::Colorimetry::BT2020_RGB;
+  const auto format = SDRHDMIOutputFormat(true);
+  const bool yuv = yuvOverride.value_or(SDRHDMIYcbcr(format) || (!format && IsYuvRequested()));
+  const auto target = yuv ? KODI::UTILS::Colorimetry::BT2020_YCC :
+                           KODI::UTILS::Colorimetry::BT2020_RGB;
   if (!m_info->SupportsColorimetry(target))
     return {};
   return connector->GetPropertyEnumValue("Colorspace", ColorimetryMap.at(target));
@@ -1645,7 +1904,12 @@ bool CWinSystemGbm::BeginFrameGuiComposite(bool guiWillRender)
 bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
 {
   wideTransition = false;
-  if (!m_nativeSDRSubmitted && (!rendered || (!m_nativeSDRActive && !m_nativeSDRRejected)))
+  m_nativeSDRFormat = m_nativeSDRFormatSubmitted;
+  if (rendered)
+    m_nativeSDRFormat = m_nativeSDRVideo && ConnectorPreferencesAllowed() ?
+        SDRHDMIOutputFormat(m_nativeSDRSource) : 0;
+  if (!m_nativeSDRRetryAuto && !m_nativeSDRFormat && !m_nativeSDRFormatSubmitted && !m_nativeSDRSubmitted &&
+      (!rendered || (!m_nativeSDRActive && !m_nativeSDRRejected)))
     return true;
 
   const bool wide = rendered ? m_nativeSDRActive.load() : m_nativeSDRSubmitted;
@@ -1654,13 +1918,53 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
   if (!connector || !connector->SupportsProperty("Colorspace"))
   {
     m_nativeSDRSubmitted = false;
-    return !wide;
+    return !wide && !m_nativeSDRFormat;
+  }
+
+  const unsigned formatPreference = m_nativeSDRFormat;
+  const bool ycbcr = SDRHDMIYcbcr(formatPreference);
+  const uint64_t nativeGuard = NativeSDRHDMIFormatGuard(formatPreference);
+  const uint64_t currentNativeGuard = connector->GetPropertyValue(SDR_HDMI_FORMAT).value_or(0);
+  std::optional<bool> formatYuv = formatPreference ? std::optional{ycbcr} : std::nullopt;
+  bool formatChanged = nativeGuard != currentNativeGuard;
+  if (formatChanged && !drm->AddProperty(connector, SDR_HDMI_FORMAT, nativeGuard))
+    return false;
+  if ((m_nativeSDRFormat && !nativeGuard) || m_nativeSDRColorFormatBefore)
+  {
+    const auto current = connector->GetPropertyValue(COLOR_FORMAT);
+    if (!m_nativeSDRColorFormatBefore)
+      m_nativeSDRColorFormatBefore = current;
+    const auto format = m_nativeSDRFormat && !nativeGuard ?
+        connector->GetPropertyEnumValue(COLOR_FORMAT,
+            SDRHDMIColorFormatName(formatPreference)) :
+        m_nativeSDRColorFormatBefore;
+    if (!format || !drm->AddProperty(connector, COLOR_FORMAT, *format))
+      return false;
+    formatChanged |= current != format;
+    formatYuv = IsYuvFormat(*connector, format);
+    m_formatRequest.queued = false;
+  }
+
+  const unsigned depth = SDRHDMIExactDepth(formatPreference);
+  const bool nativeDepthChanged = connector->SupportsProperty(MAX_BPC) &&
+      (nativeGuard || currentNativeGuard) &&
+      (depth || SDRHDMIExactDepth(m_nativeSDRFormatSubmitted));
+  if (nativeDepthChanged)
+  {
+    const uint64_t ceiling = depth ? depth : GetEffectiveMaxBpc(m_defaultMaxBpc);
+    if (connector->GetPropertyValue(MAX_BPC) != ceiling)
+    {
+      if (!ceiling || !drm->AddProperty(connector, MAX_BPC, ceiling))
+        return false;
+      formatChanged = true;
+    }
+    m_bpcRequest.queued = false;
   }
 
   const auto committed = connector->GetPropertyValue("Colorspace");
   if (wide)
   {
-    const auto target = NativeSDRBT2020Colorspace();
+    const auto target = NativeSDRBT2020Colorspace(formatYuv);
     if (!target || !drm->AddProperty(connector, "Colorspace", *target))
     {
       m_queuedColorspace.reset();
@@ -1673,9 +1977,10 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
   {
     // An earlier wide request may have replaced the ordinary BT.709 request
     // before it was accepted, even when no wide frame was ever submitted.
-    if (!m_nativeSDRSubmitted && m_queuedColorspace && m_queuedColorspace == committed)
+    if (!m_nativeSDRRetryAuto && !m_nativeSDRSubmitted && !m_nativeSDRFormat && !m_nativeSDRFormatSubmitted &&
+        m_queuedColorspace && m_queuedColorspace == committed)
       return true;
-    ApplyColorspace();
+    ApplyColorspace(formatYuv);
     if (!m_queuedColorspace)
       return false;
   }
@@ -1684,8 +1989,9 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
   bool depthChanged = false;
   if (SDRBT2020DeepColorSupported())
   {
-    const auto maximum = wide ? SDRBT2020MaxBpc() :
-                                std::optional{GetEffectiveMaxBpc(m_defaultMaxBpc)};
+    const auto maximum = depth ? std::optional<uint64_t>{depth} :
+        wide ? SDRBT2020MaxBpc() : std::optional{GetEffectiveMaxBpc(m_defaultMaxBpc)};
+    const uint64_t mode = formatPreference ? SDRHDMIAMDGuard(formatPreference) : wide ? 1 : 0;
     const auto current = connector->GetPropertyValue(MAX_BPC);
     const auto guard = connector->GetPropertyValue(SDR_BT2020_DEEP_COLOR);
     if (!maximum || !current || !guard)
@@ -1694,18 +2000,19 @@ bool CWinSystemGbm::StageNativeSDRSignal(bool rendered, bool& wideTransition)
     if (!limits)
       return false;
     const uint64_t ceiling = std::clamp(*maximum, limits->first, limits->second);
-    depthChanged = ceiling != *current || *guard != static_cast<uint64_t>(wide);
+    depthChanged = ceiling != *current || *guard != mode;
     if ((depthChanged || m_nativeSDRRejected) &&
         (!drm->AddProperty(connector, MAX_BPC, ceiling) ||
-         !drm->AddProperty(connector, SDR_BT2020_DEEP_COLOR, wide ? 1 : 0)))
+         !drm->AddProperty(connector, SDR_BT2020_DEEP_COLOR, mode)))
       return false;
     m_bpcRequest.queued = false;
   }
-  wideTransition = wide && (tagChanged || depthChanged || !drm->IsSelectedModeCommitted());
+  const bool changed = tagChanged || depthChanged || formatChanged;
+  wideTransition = (wide || m_nativeSDRFormat) && (changed || !drm->IsSelectedModeCommitted());
   // Never attach a framebuffer in the new gamut to the old atomic request.
-  if (tagChanged || depthChanged || wideTransition)
+  if (changed || wideTransition)
     drm->SetColorRangeTransition();
-  if (tagChanged || depthChanged)
+  if (changed)
     drm->RequestModeset();
   return true;
 }
@@ -1886,13 +2193,15 @@ bool CWinSystemGbm::CanKeepHDR10Signal(const VideoPicture& picture) const
       connector->GetPropertyValue("Colorspace") == m_queuedColorspace;
 }
 
-bool CWinSystemGbm::PresentHDR10Handoff(const VideoPicture& picture)
+bool CWinSystemGbm::PresentHDR10Handoff(const VideoPicture& picture, bool pixelsChanged)
 {
   if (!CanKeepHDR10Signal(picture))
     return false;
 
   const auto drm = std::static_pointer_cast<CDRMAtomic>(m_DRM);
-  const auto metadata = MakeHDRMetadata(picture, m_eotf);
+  auto metadata = MakeHDRMetadata(picture, m_eotf);
+  if (pixelsChanged)
+    metadata.hdmi_metadata_type1.max_cll = metadata.hdmi_metadata_type1.max_fall = 0;
   CDRMPropertyBlob candidate(drm->GetFileDescriptor(), &metadata, sizeof(metadata));
   if (!candidate.IsValid())
     return false;
@@ -1906,6 +2215,7 @@ bool CWinSystemGbm::PresentHDR10Handoff(const VideoPicture& picture)
 
   surface.EndTransactionalMode();
   m_hdrBlob = std::move(candidate);
+  m_hdrWire = metadata;
   m_queuedHdrMetadata = m_hdrBlob.Get();
   CLog::Log(LOGDEBUG, "HDR10 handoff committed picture and metadata blob {} together", m_hdrBlob.Get());
   return true;
@@ -1919,6 +2229,7 @@ bool CWinSystemGbm::SetHDR(const VideoPicture* videoPicture)
   m_queuedHdrMetadata = 0;
   m_eotf = KODI::UTILS::Eotf::TRADITIONAL_SDR;
   m_hdrBlob.Reset();
+  m_hdrWire.reset();
   auto settingsComponent = CServiceBroker::GetSettingsComponent();
   if (!settingsComponent)
     return false;
@@ -1977,7 +2288,8 @@ bool CWinSystemGbm::SetHDR(const VideoPicture* videoPicture)
       return false;
     }
     m_eotf = eotf;
-    m_queuedHdrMetadata = m_hdrBlob.Get();
+    m_hdrWire = hdr_metadata;
+      m_queuedHdrMetadata = m_hdrBlob.Get();
     drm->SetSDRRestorePending(false);
     drm->SetActive(true);
   }
@@ -1991,6 +2303,145 @@ bool CWinSystemGbm::SetHDR(const VideoPicture* videoPicture)
 
   return m_hdrBlob.IsValid();
 }
+
+#ifdef HAVE_DVBRIDGE
+std::pair<uint32_t, uint64_t> CWinSystemGbm::GuiConnectorEpoch() const
+{
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!connector || !connector->IsConnected())
+    return {};
+  std::lock_guard lock(m_lldvEdidMutex);
+  const auto id = *connector->GetConnectorId();
+  return {id, id == m_lldvEdidConnector ? m_lldvEdidGeneration : 0};
+}
+
+bool CWinSystemGbm::GuiHDR10SignalSupported(std::optional<uint64_t> restoredBpc) const
+{
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!connector || !m_info || !m_info->SupportsHDRStaticMetadataType1() ||
+      !m_info->SupportsEOTF(KODI::UTILS::Eotf::PQ) ||
+      !connector->SupportsProperty("HDR_OUTPUT_METADATA"))
+    return false;
+  const bool yuv = IsYuvRequested();
+  const auto maxBpc = GetEffectiveMaxBpc(restoredBpc);
+  return (!maxBpc || maxBpc >= 10) &&
+         (!connector->GetType().starts_with("HDMI") || m_info->SupportsHDMI10Bit(yuv)) &&
+         connector->GetPropertyEnumValue("Colorspace", yuv ? "BT2020_YCC" : "BT2020_RGB") &&
+         connector->GetPropertyEnumValue("Colorspace", yuv ? "BT709_YCC" : "Default");
+}
+
+std::optional<uint64_t> CWinSystemGbm::StageGuiHDR10(bool hdr,
+                                                          unsigned whiteNits,
+                                                          NativeCurveHDR& packet)
+{
+  const auto drm = std::static_pointer_cast<CDRMAtomic>(m_DRM);
+  auto* connector = drm->GetConnector();
+  if (!connector || !connector->SupportsProperty("HDR_OUTPUT_METADATA"))
+    return {};
+  const bool yuv = IsYuvRequested();
+  const auto colorspace = connector->GetPropertyEnumValue(
+      "Colorspace", hdr ? (yuv ? "BT2020_YCC" : "BT2020_RGB") :
+                          (yuv ? "BT709_YCC" : "Default"));
+  if (!colorspace)
+    return {};
+  if (hdr)
+  {
+    auto& type1 = packet.wire.hdmi_metadata_type1;
+    type1.eotf = 2; // CTA-861 SMPTE ST 2084
+    type1.display_primaries[0] = {35400, 14600};
+    type1.display_primaries[1] = {8500, 39850};
+    type1.display_primaries[2] = {6550, 2300};
+    type1.white_point = {15635, 16450};
+    type1.max_display_mastering_luminance = whiteNits;
+    type1.max_cll = whiteNits;
+    type1.max_fall = whiteNits;
+    packet.blob = CDRMPropertyBlob(drm->GetFileDescriptor(), &packet.wire, sizeof(packet.wire));
+    if (!packet.blob.IsValid())
+      return {};
+  }
+  if (!drm->AddProperty(connector, "Colorspace", *colorspace) ||
+      !drm->StageFrameHDRMetadata(hdr ? packet.blob.Get() : 0))
+    return {};
+  drm->AllowModeset();
+  return colorspace;
+}
+
+void CWinSystemGbm::CompleteGuiHDR10(bool hdr, uint64_t colorspace, NativeCurveHDR& packet)
+{
+  const auto drm = std::static_pointer_cast<CDRMAtomic>(m_DRM);
+  const auto* connector = drm->GetConnector();
+  const auto ordinary = connector ? connector->GetPropertyEnumValue(
+      "Colorspace", IsYuvRequested() ? "BT709_YCC" : "Default") : std::nullopt;
+  drm->RecordGuiHDR(hdr ? packet.blob.Get() : 0, ordinary.value_or(0));
+  m_hdrBlob = std::move(packet.blob);
+  m_hdrWire = hdr ? std::optional{packet.wire} : std::nullopt;
+  m_queuedHdrMetadata = hdr ? m_hdrBlob.Get() : 0;
+  m_queuedColorspace = colorspace;
+  m_eotf = hdr ? KODI::UTILS::Eotf::PQ : KODI::UTILS::Eotf::TRADITIONAL_SDR;
+  m_colorimetry = hdr ? KODI::UTILS::Colorimetry::BT2020_YCC :
+                        KODI::UTILS::Colorimetry::DEFAULT;
+}
+
+void CWinSystemGbm::DetachGuiHDR10()
+{
+  // Leave the actual flip to the new owner. DV transport can acquire the same
+  // scanout without competing with an ordinary-video SDR restoration.
+  const auto drm = std::static_pointer_cast<CDRMAtomic>(m_DRM);
+  const auto* connector = drm->GetConnector();
+  m_queuedHdrMetadata = 0;
+  m_queuedColorspace.reset();
+  m_hdrWire.reset();
+  if (connector && drm->GuiHDRBaseline(connector, "HDR_OUTPUT_METADATA"))
+  {
+    m_queuedColorspace = drm->GuiHDRBaseline(connector, "Colorspace");
+    NativeCurveHDR packet;
+    if (const auto colorspace = StageGuiHDR10(false, 0, packet))
+      m_queuedColorspace = colorspace;
+  }
+  m_eotf = KODI::UTILS::Eotf::TRADITIONAL_SDR;
+  m_colorimetry = KODI::UTILS::Colorimetry::DEFAULT;
+}
+
+bool CWinSystemGbm::NativePQBlobCommitted(const CDRMConnector& connector) const
+{
+  return m_eotf == KODI::UTILS::Eotf::PQ && m_hdrWire && m_hdrBlob.IsValid() &&
+         connector.ReadPropertyValue("HDR_OUTPUT_METADATA") == m_hdrBlob.Get();
+}
+
+bool CWinSystemGbm::PrepareNativeCurveHDR(const VideoSourceSideData& source, bool pixelsChanged,
+                                          NativeCurveHDR& candidate) const
+{
+  if (!m_hdrWire || !m_hdrBlob.IsValid() || m_eotf != KODI::UTILS::Eotf::PQ)
+    return false;
+
+  // Kodi owns the native mastering packet. The post-curve image has unknown CLL/FALL.
+  candidate.wire = *m_hdrWire;
+  const auto* light = pixelsChanged ? nullptr : source.StaticLight();
+  auto& payload = candidate.wire.hdmi_metadata_type1;
+  payload.max_cll = light ? light->MaxCLL : 0;
+  payload.max_fall = light ? light->MaxFALL : 0;
+  if (std::memcmp(&candidate.wire, &*m_hdrWire, sizeof(candidate.wire)) != 0)
+  {
+    candidate.blob = CDRMPropertyBlob(m_DRM->GetFileDescriptor(), &candidate.wire, sizeof(candidate.wire));
+    if (!candidate.blob.IsValid())
+      return false;
+    candidate.id = candidate.blob.Get();
+  }
+  else if (auto* connector = m_DRM->GetConnector(); !connector ||
+           connector->GetPropertyValue("HDR_OUTPUT_METADATA") != m_hdrBlob.Get())
+    candidate.id = m_hdrBlob.Get();
+  return true;
+}
+
+void CWinSystemGbm::AcceptNativeCurveHDR(NativeCurveHDR& candidate)
+{
+  if (!candidate.blob.IsValid())
+    return;
+  m_hdrBlob = std::move(candidate.blob);
+  m_hdrWire = candidate.wire;
+  m_queuedHdrMetadata = m_hdrBlob.Get();
+}
+#endif
 
 bool CWinSystemGbm::RequeueOutputProperties()
 {
@@ -2054,18 +2505,22 @@ namespace
 // Five supported CTA timings, each with or without the optional 16:9 flag.
 int LldvTimingIndex(const drmModeModeInfo* mode, bool cta93FractionalOnly)
 {
-  if (!mode || mode->hdisplay != 3840 || mode->vdisplay != 2160 || mode->vtotal != 2250 ||
+  if (!mode)
+    return -1;
+
+  // A fractional CTA timing can be reported at 10 kHz clock precision.
+  const bool fractional = mode->clock == 296703 || mode->clock == 296700;
+  if (mode->hdisplay != 3840 || mode->vdisplay != 2160 || mode->vtotal != 2250 ||
       mode->vsync_start != 2168 || mode->vsync_end != 2178 || mode->hskew || mode->vscan ||
-      (mode->clock != 297000 && mode->clock != 296703) ||
+      (mode->clock != 297000 && !fractional) ||
       (mode->flags & ~DRM_MODE_FLAG_PIC_AR_16_9) !=
           (DRM_MODE_FLAG_PHSYNC | DRM_MODE_FLAG_PVSYNC))
     return -1;
 
-  if (cta93FractionalOnly && (mode->htotal != 5500 || mode->clock != 296703))
+  if (cta93FractionalOnly && (mode->htotal != 5500 || !fractional))
     return -1;
 
   const int aspect = (mode->flags & DRM_MODE_FLAG_PIC_AR_16_9) ? 5 : 0;
-  const int fractional = mode->clock == 296703 ? 1 : 0;
   if (mode->htotal == 5500 && mode->hsync_start == 5116 && mode->hsync_end == 5204)
     return aspect + fractional;
   if (mode->htotal == 5280 && mode->hsync_start == 4896 && mode->hsync_end == 4984 &&
@@ -2079,19 +2534,30 @@ int LldvTimingIndex(const drmModeModeInfo* mode, bool cta93FractionalOnly)
 
 bool CWinSystemGbm::FlipPlayerLedPage(CDVBridgeState& state,
                                      const DVBRIDGE::LldvTransport& packed, bool async,
-                                     gbm_bo* carrier, std::shared_ptr<void> lease)
+                                     gbm_bo* carrier, std::shared_ptr<void> lease, bool guiOutput)
 {
   using namespace DVBRIDGE;
-  if (!CompleteDVBridgePage()) return false;
+  if (!CompleteDVBridgePage())
+  {
+    if (guiOutput && carrier && m_GBM)
+      m_GBM->GetDevice().GetSurface().CompleteTransactionalBuffer(false);
+    return false;
+  }
   auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
   if (!drm) return false;
-  const auto reject = [&]() { return drm->FlipPageTransactional(nullptr); };
+  const auto reject = [&]() {
+    if (guiOutput && carrier && m_GBM)
+      m_GBM->GetDevice().GetSurface().CompleteTransactionalBuffer(false);
+    return drm->FlipPageTransactional(nullptr);
+  };
   if (!m_GBM || drm->IsSDRRestorePending()) return reject();
 
   const auto status = GetLldvConnectorStatus();
   const int preference = packed.forced ? LLDV_FORCE_422_10 :
       packed.experimentalPacked12 ? LLDV_PACKED_422_12 : static_cast<int>(packed.format);
-  if (!packed.connectorId || !(packed == SelectLldvTransport(status, preference)))
+  const auto admitted = guiOutput ? SelectGuiLldvTransport(status, packed.experimentalPacked12) :
+                                      SelectLldvTransport(status, preference);
+  if (!packed.connectorId || !(packed == admitted))
     return reject();
 
   const char* name = packed.rgbScanoutBits > 8 ? LldvNativeEnumName(packed.format) :
@@ -2105,8 +2571,8 @@ bool CWinSystemGbm::FlipPlayerLedPage(CDVBridgeState& state,
 
   // The caller has swapped the packed carrier into the existing GBM surface.
   auto& surface = m_GBM->GetDevice().GetSurface();
-  auto* bo = carrier ? surface.AdoptTransactionalBuffer(carrier, std::move(lease)) :
-                       surface.LockTransactionalBuffer();
+  auto* bo = guiOutput ? carrier : carrier ? surface.AdoptTransactionalBuffer(carrier, std::move(lease)) :
+                                        surface.LockTransactionalBuffer();
   if (!bo) return reject();
   const auto format = gbm_bo_get_format(bo);
   const bool validFormat = packed.rgbScanoutBits == 16 ? format == DRM_FORMAT_ABGR16161616 :
@@ -2116,7 +2582,8 @@ bool CWinSystemGbm::FlipPlayerLedPage(CDVBridgeState& state,
       (format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888);
   const bool ready = validFormat &&
       gbm_bo_get_width(bo) == 3840 && gbm_bo_get_height(bo) == 2160 &&
-      state.StagePlayerLed(*drm, *value, packed.rgbScanoutBits == 16 ? 12 : packed.rgbScanoutBits) && StageTransportPreferences();
+      state.StagePlayerLed(*drm, *value, packed.rgbScanoutBits == 16 ? 12 : packed.rgbScanoutBits) &&
+      (guiOutput || StageTransportPreferences());
   const bool stable = status.timingCommitted && status.active == packed.format &&
                       status.activeForced == packed.forced &&
                       status.activeRgbScanoutBits == packed.rgbScanoutBits &&
@@ -2134,7 +2601,7 @@ bool CWinSystemGbm::FlipPlayerLedPage(CDVBridgeState& state,
   bool formatRejected = false;
   const bool accepted = drm->FlipPageTransactional(ready ? bo : nullptr, false, async && stable,
       ready && !stable && timing >= 0 ? &formatRejected : nullptr);
-  if (formatRejected)
+  if (formatRejected && !guiOutput)
   {
     std::lock_guard lock(m_lldvEdidMutex);
     if (packed.connectorId == m_lldvEdidConnector && packed.edidGeneration == m_lldvEdidGeneration)
@@ -2179,7 +2646,9 @@ std::optional<uint64_t> CWinSystemGbm::ConvertedSDRBT2020Yuv422() const
 CWinSystemGbm::SDRBT2020Support CWinSystemGbm::GetSDRBT2020Support(bool nativeFormat) const
 {
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
-  const bool yuv = nativeFormat ? IsYuvRequested() : ConvertedSDRBT2020Yuv422().has_value();
+  const auto format = SDRHDMIOutputFormat(true);
+  const bool yuv = SDRHDMIYcbcr(format) || (!format &&
+      (nativeFormat ? IsYuvRequested() : ConvertedSDRBT2020Yuv422().has_value()));
   const auto target = yuv ? KODI::UTILS::Colorimetry::BT2020_YCC :
                             KODI::UTILS::Colorimetry::BT2020_RGB;
   if (!connector || !connector->IsConnected() || !connector->GetType().starts_with("HDMI") ||
@@ -2191,6 +2660,32 @@ CWinSystemGbm::SDRBT2020Support CWinSystemGbm::GetSDRBT2020Support(bool nativeFo
   if (!m_info || !m_info->SupportsColorimetry(target))
     return SDRBT2020Support::Display;
   return SDRBT2020Support::Available;
+}
+
+std::string CWinSystemGbm::GetStudioConnectorType() const
+{
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  if (!connector || !connector->IsConnected())
+    return {};
+  const auto type = connector->GetType();
+  return type.starts_with("HDMI") ? "HDMI" : type;
+}
+
+std::string CWinSystemGbm::GetStudioDisplayModel(uint32_t connector, uint64_t generation) const
+{
+  std::lock_guard lock(m_lldvEdidMutex);
+  return connector && connector == m_lldvEdidConnector && generation == m_lldvEdidGeneration ?
+      m_lldvModel : std::string{};
+}
+
+std::optional<CWinSystemGbm::StudioDisplayEdid> CWinSystemGbm::GetStudioDisplayEdid(
+    uint32_t connector, uint64_t generation) const
+{
+  std::lock_guard lock(m_lldvEdidMutex);
+  if (!m_info || !connector || connector != m_lldvEdidConnector ||
+      generation != m_lldvEdidGeneration || m_lldvEdid != m_displayEdid)
+    return std::nullopt;
+  return StudioDisplayEdid{GetDisplayHDRCapabilities(), m_info->Chromaticity()};
 }
 
 DVBRIDGE::LldvConnectorStatus CWinSystemGbm::GetLldvConnectorStatus(bool snapshot) const
@@ -2296,8 +2791,9 @@ DVBRIDGE::LldvConnectorStatus CWinSystemGbm::GetLldvConnectorStatus(bool snapsho
       status.availableRejected = rejectedInEveryMode;
     status.connectorId = *connector->GetConnectorId();
     const auto* atomic = dynamic_cast<const CDRMAtomic*>(m_DRM.get());
-    status.timingCommitted = status.currentTiming && atomic && atomic->IsActive() &&
-                             !atomic->HasPendingCB1Page() && atomic->IsSelectedModeCommitted();
+    status.modeCommitted = status.currentTiming && atomic && atomic->IsActive() &&
+                           atomic->IsSelectedModeCommitted();
+    status.timingCommitted = status.modeCommitted && !atomic->HasPendingCB1Page();
   }
   return status;
 }

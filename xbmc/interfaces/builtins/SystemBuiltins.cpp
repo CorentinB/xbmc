@@ -9,6 +9,9 @@
 #include "SystemBuiltins.h"
 
 #include "ServiceBroker.h"
+#if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+#include "dialogs/CB1BootTargets.h"
+#endif
 #include "messaging/ApplicationMessenger.h"
 #include "utils/StringUtils.h"
 
@@ -88,6 +91,14 @@ static int Reboot(const std::vector<std::string>& params)
 
   return 0;
 }
+
+#if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+static int RestartInto(const std::vector<std::string>&)
+{
+  CB1::BootTargets::OpenDialog();
+  return 0;
+}
+#endif
 
 /*! \brief Restart application.
  *  \param params (ignored)
@@ -262,6 +273,9 @@ CBuiltins::CommandMap CSystemBuiltins::GetOperations() const
           {"powerdown", {"Powerdown system", 0, Powerdown}},
           {"quit", {"Quit Kodi", 0, Quit}},
           {"reboot", {"Reboot the system", 0, Reboot}},
+#if defined(HAVE_DVBRIDGE) && defined(TARGET_LINUX) && !defined(TARGET_ANDROID)
+          {"restartinto", {"Restart into another UEFI boot entry once", 0, RestartInto}},
+#endif
           {"reset", {"Reset the system (same as reboot)", 0, Reboot}},
           {"restart", {"Restart the system (same as reboot)", 0, Reboot}},
           {"restartapp", {"Restart Kodi", 0, RestartApp}},

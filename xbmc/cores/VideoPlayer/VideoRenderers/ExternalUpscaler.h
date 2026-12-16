@@ -6,6 +6,7 @@
 #include <bitset>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -70,6 +71,30 @@ struct ExternalKey
   int method, signal, sourceWidth, sourceHeight, targetWidth, targetHeight;
   bool operator==(const ExternalKey&) const = default;
 };
+
+// Keep the last two NScale sizes when two video controls share a renderer.
+template<typename Scaler>
+bool ReuseShaderUpscaler(std::array<std::unique_ptr<Scaler>, 2>& slots,
+                        int preset,
+                        const std::optional<ExternalKey>& key)
+{
+  auto& [current, previous] = slots;
+  if (current && current->preset == preset && current->externalKey == key)
+    return true;
+
+  if (key && previous && previous->externalKey == key)
+  {
+    current.swap(previous);
+    return true;
+  }
+
+  if (key && current && current->preset == preset)
+    previous = std::move(current);
+  else
+    previous.reset();
+
+  return false;
+}
 
 struct ExternalRequest
 {
@@ -181,6 +206,7 @@ private:
 // The bundle is optional and immutable for the lifetime of this process.
 std::string ExternalLabel(int method);
 bool ExternalSkipsMinorUpscaling(int method);
+std::string ExternalNScaleVersion(int method);
 bool ExternalSupportsSignal(int method, int signal);
 std::string GenerateExternalShader(const ExternalRequest& request,
                                    unsigned maxTexture,

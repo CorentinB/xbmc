@@ -625,7 +625,8 @@ bool CDRMUtils::OpenDrm(bool needConnector)
         CLog::Log(LOGINFO, "DVBridge driver: name={} version={}.{}.{}", version->name,
             version->version_major,version->version_minor,version->version_patchlevel);
 #endif
-      if (strcmp(version->name, "amdgpu") == 0)
+      m_isAmdGpu = strcmp(version->name, "amdgpu") == 0;
+      if (m_isAmdGpu)
         m_drm_quirks |= QUIRK_NEEDSPRIMARY | QUIRK_AMD_HDR10_HDMI_AUTO_FORMAT;
       else if (strcmp(version->name, "nvidia-drm") == 0)
         m_drm_quirks |= QUIRK_NVIDIA_EGL_GBM;
@@ -982,22 +983,7 @@ RESOLUTION_INFO CDRMUtils::GetResolutionInfo(drmModeModeInfoPtr mode)
     }
   }
 
-  if (mode->htotal > 0 && mode->vtotal > 0)
-  {
-    double numerator = mode->clock * 1000.0;
-    double denominator = static_cast<double>(mode->vtotal) * mode->htotal;
-
-    if (mode->flags & DRM_MODE_FLAG_INTERLACE)
-      denominator /= 2;
-    if (mode->flags & DRM_MODE_FLAG_DBLSCAN)
-      denominator *= 2;
-    if (mode->vscan > 1)
-      denominator *= mode->vscan;
-
-    res.fRefreshRate = numerator / denominator;
-  }
-  else
-    res.fRefreshRate = mode->vrefresh;
+  res.fRefreshRate = ModeRefreshRate(*mode);
   res.iSubtitles = res.iHeight;
   res.fPixelRatio = 1.0f;
   res.bFullScreen = true;
@@ -1034,6 +1020,25 @@ RESOLUTION_INFO CDRMUtils::GetResolutionInfo(drmModeModeInfoPtr mode)
       StringUtils::Format("{}x{}{} @ {:.6f} Hz", res.iScreenWidth, res.iScreenHeight,
                           res.dwFlags & D3DPRESENTFLAG_INTERLACED ? "i" : "", res.fRefreshRate);
   return res;
+}
+
+float CDRMUtils::ModeRefreshRate(const drmModeModeInfo& mode)
+{
+  if (mode.htotal > 0 && mode.vtotal > 0)
+  {
+    double numerator = mode.clock * 1000.0;
+    double denominator = static_cast<double>(mode.vtotal) * mode.htotal;
+
+    if (mode.flags & DRM_MODE_FLAG_INTERLACE)
+      denominator /= 2;
+    if (mode.flags & DRM_MODE_FLAG_DBLSCAN)
+      denominator *= 2;
+    if (mode.vscan > 1)
+      denominator *= mode.vscan;
+
+    return numerator / denominator;
+  }
+  return mode.vrefresh;
 }
 
 RESOLUTION_INFO CDRMUtils::GetCurrentMode()

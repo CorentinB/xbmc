@@ -161,9 +161,12 @@ bool CGUIWindowSettingsScreenCalibration::OnMessage(CGUIMessage& message)
       CDisplaySettings::GetInstance().UpdateCalibrations();
       CServiceBroker::GetSettingsComponent()->GetSettings()->Save();
       CServiceBroker::GetWinSystem()->GetGfxContext().SetCalibrating(false);
-      // reset our screen resolution to what it was initially
-      CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(
-          CDisplaySettings::GetInstance().GetCurrentResolution(), false);
+      if (!CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()->IsPlayingVideo())
+      {
+        // reset our screen resolution to what it was initially
+        CServiceBroker::GetWinSystem()->GetGfxContext().SetVideoResolution(
+            CDisplaySettings::GetInstance().GetCurrentResolution(), false);
+      }
       CServiceBroker::GetGUI()->GetWindowManager().SendMessage(
           GUI_MSG_NOTIFY_ALL, WINDOW_SCREEN_CALIBRATION, 0, GUI_MSG_WINDOW_RESIZE);
     }

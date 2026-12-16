@@ -20,6 +20,7 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   accepted.sdrHDRInputUsed=output.sdrHDRInputUsed;
   accepted.sdrHDRInputValues=output.sdrHDRInputValues;
   accepted.revision=output.revision; accepted.stream=output.stream; accepted.picture=output.picture;
+  accepted.selectionRevision=output.selectionRevision;
   accepted.format=output.format; accepted.width=output.width; accepted.height=output.height;
   accepted.refresh=output.refresh; accepted.fallback=output.fallback;
   accepted.authoredLegacy=output.authoredLegacy;
@@ -29,9 +30,17 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   accepted.creativeKnown=output.creativeKnown; accepted.creativeApplied=output.creativeApplied;
   accepted.creativeEdited=output.creativeEdited; accepted.creativeStatus=output.creativeStatus;
   accepted.creativeReason=output.creativeReason;
+  accepted.creativeL2BypassedByProfile=output.creativeL2BypassedByProfile;
   accepted.iptTransport=output.iptTransport;
   accepted.felUpscaling=output.felUpscaling;
   accepted.lldv=output.lldv;
+  accepted.renderingCircuit=output.renderingCircuit;
+  accepted.toneCurve=output.toneCurve;
+  accepted.toneCurveId=output.toneCurveId;
+  accepted.toneCurveRevision=output.toneCurveRevision;
+  accepted.sdrSource=output.sdrSource;
+  accepted.nativeCurveGeometry=output.nativeCurveGeometry;
+  accepted.emittedL1Known=output.emittedL1Known; accepted.emittedL1=output.emittedL1;
 #ifdef CB1_HAS_HDR10_AI
   accepted.hdr10AI=output.hdr10AI; accepted.aiL1L3=output.aiL1L3;
   accepted.aiModel=output.aiModel; accepted.aiBaseline=output.aiBaseline;
@@ -40,7 +49,6 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   accepted.guidedEstimatedFields=output.guidedEstimatedFields;
   accepted.untranslatedCurve=output.untranslatedCurve;
   accepted.untranslatedSaturation=output.untranslatedSaturation;
-  accepted.emittedL1Known=output.emittedL1Known; accepted.emittedL1=output.emittedL1;
   if (output.flags) { accepted.engine=cb1_engine_version(); accepted.circuit=output.Circuit(); }
 #endif
   if (output.flags & CDVPlaybackInfo::HDMI) info.outputType=VideoOutputType::DolbyVision;
@@ -74,9 +82,10 @@ inline VideoProcessingInfo NativeProcessingInfo(const StreamSnapshot& source)
   info.transaction.reason=static_cast<VideoProcessingReason>(pending.reason);
   info.transaction.retryCount=pending.retryCount; info.transaction.restored=pending.restored;
   info.transaction.stage=pending.stage;
-  info.transaction.sdrExpanded=pending.capabilities.isSDR;
+  const bool playerLed = pending.effective == CDVPlaybackInfo::PlayerLedMode;
+  info.transaction.sdrExpanded=pending.capabilities.isSDR && !playerLed;
   info.transaction.hdr10AI=(pending.capabilities.isHDR10 || pending.capabilities.isHLG) &&
-      pending.effective!=8 && !pending.capabilities.isDV;
+      pending.effective!=8 && !playerLed && !pending.capabilities.isDV;
   info.referenceWarning=source.referenceWarning;
   return info;
 }

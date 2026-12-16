@@ -20,6 +20,7 @@
 #include <mutex>
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoPlayer/VideoRenderers/DVBridgeGLES.h"
+#include "StudioManagedCapture.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSelection.h"
 #include "drm/DVBridgeState.h"
 #include "ModeChangeHold.h"
@@ -94,16 +95,22 @@ public:
   static bool DVBridgeRequested(const VideoPicture* picture);
   bool CreateNewWindow(const std::string& name, bool fullScreen, RESOLUTION_INFO& res) override;
   void RefreshDVOutputCapabilities();
+  void RefreshNativeDVCapability();
   void BeginDVStartupEdidWait();
   bool PendingDVStartupEdid() const;
+  CTVLedEdidRecovery::Owner TVLedEdidOwner(const VideoPicture& picture) const;
+  bool WaitForCommittedTVLedEdid(const VideoPicture& picture);
+  CTVLedEdidRecovery::Result PollTVLedEdid();
   void RefreshHDR10LinkDepth();
   DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
       bool allowModeSwitch = false) const;
+  DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
+      const DVBRIDGE::OutputPreferences& preferences, bool allowModeSwitch = false) const;
   bool CanRetainDVSource() const;
   bool SupportsDVOutputTiming(const RESOLUTION_INFO& mode) const;
-  RESOLUTION ChooseHDR10FallbackResolution(RESOLUTION chosen) const;
+  RESOLUTION ChooseDVCompatibleResolution(RESOLUTION chosen) const;
   bool CompleteDVModeSwitch(const VideoPicture& picture);
-  std::optional<RESOLUTION> PlayerLedResolution(double fps, bool atStartup = false) const;
+  std::optional<RESOLUTION> PlayerLedResolution(double fps, bool atStartup, const VideoPicture* picture) const;
   int PlayerLedResolutionReason(RESOLUTION resolution, int preference) const;
   std::optional<RESOLUTION> PlayerLedStartupHDR10Resolution(RESOLUTION resolution,
                                                          int preference,
@@ -184,11 +191,30 @@ public:
   void EndDVPQSubtitle();
   bool DVPQSubtitlesReady() const { return m_dvPQSubtitleDraws != 0; }
   bool HasDVBridgeScreenshot() const { return m_dvState.Captured() || m_hdrConversion; }
+  float StudioInputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+  { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioInputPeak() : -1.0f; }
+  float StudioSourcePeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+  { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioSourcePeak() : -1.0f; }
+  std::array<float, 3> StudioDynamicPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+  { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ?
+      m_dvBridge->StudioDynamicPeak() : std::array<float, 3>{}; }
+  float StudioOutputPeak(const KODI::RENDERING::CAPTURE::StudioFrameIdentity& id) const
+  { return m_dvBridge && HasDVBridgeScreenshot() && m_dvBridge->StudioScreenshotIdentity() == id ? m_dvBridge->StudioOutputPeak() : -1.0f; }
   bool IsDVBridgeScreenshotSDR() const
   {
     return HasDVBridgeScreenshot() && m_sdrConversion;
   }
   bool ReadDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out, bool videoOnly = false);
+  bool ReadScaledDVBridgeScreenshot(KODI::RENDERING::CAPTURE::ReadbackBuffer& out,
+                                    unsigned int width, unsigned int height);
+  KODI::RENDERING::CAPTURE::StudioFrameIdentity StudioScreenshotIdentity();
+  bool StudioScreenshotConfirmed()
+  {
+    const bool accepted = m_studioCapturePending && m_studioCaptureAccepted;
+    m_studioCapturePending = m_studioCaptureAccepted = false;
+    return accepted;
+  }
+
   bool RenderDVBridge(const CDVBridgeGLES::Layer& layer, std::shared_ptr<AVFrame> enhancement,
                        DVBRIDGE::SourceBinding enhancementBinding,
                        const CDVMetadataBuffer& metadata,
@@ -234,6 +260,10 @@ private:
   void PublishVideoSource(bool accepted, const std::shared_ptr<const VideoSourceSideData>& source);
   std::shared_ptr<const VideoSourceSideData> m_videoSourceSideData;
 #ifdef HAVE_DVBRIDGE
+  bool m_studioCapturePending{}, m_studioCaptureAccepted{};
+  StudioManagedCapture m_managedStudio;
+#endif
+#ifdef HAVE_DVBRIDGE
   bool PresentPlayerLedFrame();
   void PresentPlayerLedCpu(const DVBRIDGE::LldvTransport& transport);
   void RefreshPlayerLedRejection(const DVBRIDGE::LldvTransport& transport);
@@ -250,6 +280,13 @@ private:
   bool m_hdr10HandoffPending{false};
   unsigned m_hdr10HandoffFailures{0};
   std::unique_ptr<VideoPicture> m_hdr10HandoffPicture;
+#endif
+#ifdef HAVE_DVBRIDGE
+  bool VideoOwnsOutput() const override
+  {
+    return HasPendingDVBridgeRestore() || m_dvEndPending || m_dvOrdinaryFrame ||
+           m_dvOutputRetiring || m_modeHold.Holding() != CModeChangeHold::Kind::NONE;
+  }
 #endif
   void PresentFrame(bool rendered, bool videoLayer);
   bool m_guiCompositing{false};
@@ -269,8 +306,6 @@ private:
   float m_guiSDRGamma{2.4f};
   bool ConfigureGuiCompositing(int colorTransfer, float gamma);
 #ifdef HAVE_DVBRIDGE
-  DVBRIDGE::OutputCapabilities GetDVOutputCapabilities(const VideoPicture* picture,
-      const DVBRIDGE::OutputPreferences& preferences, bool allowModeSwitch = false) const;
   DVBRIDGE::OutputSelection SelectedDVOutput(const VideoPicture* picture,
       const DVBRIDGE::OutputPreferences& preferences, DVBRIDGE::OutputCapabilities& capabilities) const;
   std::unique_ptr<CDVBridgeGLES> m_dvBridge;
@@ -328,6 +363,7 @@ private:
   uint32_t m_lastMasterConnector{};
   uint64_t m_lastMasterPresentationMs{};
   std::atomic<uint64_t> m_dvStartupEdidUntil{};
+
   DVBRIDGE::SourceBinding m_dvImportBinding{};
   dvbridge_geometry m_dvImportGeometry{};
   bool m_dvImportUsable{};
@@ -351,7 +387,7 @@ private:
   CDVBridgeState m_cb1ConnectorState;
   bool m_cb1RestoringPreferences{};
   std::optional<bool> m_cb1LimitedRange, m_cb1OrdinaryLimitedRange;
-  std::optional<uint64_t> m_cb1LimitedBroadcastRange;
+  std::optional<uint64_t> m_cb1BroadcastRange;
   std::optional<uint64_t> m_hdr10AutoColorFormat;
   DVBRIDGE::DiagnosticFailures m_dvSetupFailures;
   DVBRIDGE::DiagnosticFailures m_dvScreenshotFailures;

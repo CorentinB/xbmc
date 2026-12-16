@@ -2073,7 +2073,7 @@ constexpr std::array<InfoMap, 10> weather = {{
 ///     <p>
 ///   }
 // clang-format off
-constexpr std::array<InfoMap, 76> system_labels = {{
+constexpr std::array<InfoMap, 77> system_labels = {{
     {"hasnetwork",              SYSTEM_ETHERNET_LINK_ACTIVE},
     {"hasmediadvd",             SYSTEM_MEDIA_DVD},
     {"hasmediaaudiocd",         SYSTEM_MEDIA_AUDIO_CD},
@@ -2094,6 +2094,7 @@ constexpr std::array<InfoMap, 76> system_labels = {{
     {"cansuspend",              SYSTEM_CAN_SUSPEND},
     {"canhibernate",            SYSTEM_CAN_HIBERNATE},
     {"canreboot",               SYSTEM_CAN_REBOOT},
+    {"canrestartinto",          SYSTEM_CAN_RESTART_INTO},
     {"screensaveractive",       SYSTEM_SCREENSAVER_ACTIVE},
     {"dpmsactive",              SYSTEM_DPMS_ACTIVE},
     {"cputemperature",          SYSTEM_CPU_TEMPERATURE}, // labels from here

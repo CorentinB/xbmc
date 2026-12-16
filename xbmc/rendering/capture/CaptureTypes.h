@@ -11,6 +11,7 @@
 #include "guilib/iimage.h"
 #include "rendering/capture/CapturePixels.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 
@@ -26,6 +27,9 @@ namespace RENDERING
 {
 namespace CAPTURE
 {
+
+inline constexpr unsigned StudioCaptureWidth = 960;
+inline constexpr unsigned StudioCaptureHeight = 540;
 
 //! \brief What a capture request wants copied out.
 //!
@@ -66,6 +70,51 @@ struct CaptureSpec
   unsigned int width{0};
   unsigned int height{0};
   CaptureFormat format{CaptureFormat::BGRA8};
+  //! Studio is strictly background priority; ordinary screenshots win.
+  bool studio{false};
+  bool studioPeak{false};
+};
+
+struct StudioFrameIdentity
+{
+  uint64_t generation{}, stream{}, picture{}, selectionRevision{}, profileId{}, profileRevision{};
+  bool Valid() const { return generation && stream && picture && selectionRevision; }
+  bool operator==(const StudioFrameIdentity&) const = default;
+};
+
+// A capture may repaint the same scanout picture without a fresh DTM sample.
+struct StudioPresentedDynamicPeak
+{
+  void Remember(const StudioFrameIdentity& id, const std::array<float, 3>& measurement)
+  {
+    if (identity != id || measurement[0] != 0 || measurement[1] <= 0)
+    {
+      identity = id;
+      peak = measurement;
+    }
+  }
+
+  std::array<float, 3> Resolve(const StudioFrameIdentity& id,
+                               const std::array<float, 3>& measurement) const
+  {
+    return id.Valid() && id == identity && measurement[0] == 0 &&
+                   peak[0] > 0 && measurement[1] == peak[1]
+               ? peak
+               : measurement;
+  }
+
+private:
+  StudioFrameIdentity identity{};
+  std::array<float, 3> peak{};
+};
+
+// Studio can deliver a confirmed raw DV carrier to its consumer without
+// doing the CPU color conversion on the presentation thread.
+struct StudioReferenceCarrier
+{
+  std::array<float, 12> decode{};
+  std::array<float, 9> linear{};
+  bool pending{false};
 };
 
 struct CaptureResult
@@ -89,6 +138,13 @@ struct CaptureResult
   AVMasteringDisplayMetadata displayMetadata{};
   bool hasLightMetadata{false};
   AVContentLightMetadata lightMetadata{};
+  StudioFrameIdentity identity;
+  float frameSourcePeakNits{-1.0f}; // Before the native circuit mapping, negative if unavailable.
+  float frameInputPeakNits{-1.0f}; // Same picture, post-circuit input, negative if unavailable.
+  float frameOutputPeakNits{-1.0f}; // Sampled film luminance after display processing, before overlays.
+  std::array<float, 3> dynamicPeak{}; // Applied scene peak, fallback mastering peak and scene mean.
+  StudioReferenceCarrier referenceCarrier;
+  bool studioSrgb{false};
 };
 
 } // namespace CAPTURE

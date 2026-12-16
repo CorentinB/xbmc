@@ -6,6 +6,8 @@
 #include "cb1_master_reference.h"
 #include "dvbridge_creative.h"
 
+#include <algorithm>
+
 namespace DVBRIDGE
 {
 // Call after confirmed presentation with the packed framebuffer's binding and transport.
@@ -23,6 +25,7 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
       !connector.timingCommitted || packed.format != format ||
       packed.forced != connector.activeForced ||
       packed.rgbScanoutBits != connector.activeRgbScanoutBits ||
+      packed.experimentalPacked12 != connector.activeExperimentalPacked12 ||
       plan.status == DVBRIDGE_CREATIVE_INVALID || plan.status == DVBRIDGE_CREATIVE_UNSUPPORTED ||
       !(LldvBit(format) & LLDV_IMPLEMENTED) ||
       (connector.activeForced && format != LldvFormat::Y422_10) ||
@@ -41,21 +44,33 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
   unsigned groups = 0;
   if (family == l8)
   {
+    const unsigned applied = plan.l8_coverage.applied;
+    if (applied & (1u << 5))
+      groups |= Trims::Detail;
+
     dvbridge_cm4_coefficients cm4{};
     if (dvbridge_creative_cm4_coefficients(&cm4, &plan))
     {
-      if (cm4.sop[0] != 1 || cm4.sop[1] != 0 || cm4.sop[2] != 1) groups |= Trims::SOP;
-      if (cm4.chroma_base != 1 || cm4.saturation_gain != 1) groups |= Trims::Colour;
-      if (cm4.mid_exponent != 1) groups |= Trims::Mid;
-      if (cm4.clip_strength != 0) groups |= Trims::Clip;
+      if (((applied & (1u << 0)) && cm4.sop[0] != 1) ||
+          ((applied & (1u << 1)) && cm4.sop[1] != 0) ||
+          ((applied & (1u << 2)) && cm4.sop[2] != 1))
+        groups |= Trims::SOP;
+      if (((applied & (1u << 3)) && cm4.chroma_base != 1) ||
+          ((applied & (1u << 4)) && cm4.saturation_gain != 1))
+        groups |= Trims::Colour;
+      if ((applied & (1u << 6)) && cm4.mid_exponent != 1)
+        groups |= Trims::Mid;
+      if ((applied & (1u << 7)) && cm4.clip_strength != 0)
+        groups |= Trims::Clip;
     }
   }
   else if (family == l2)
   {
-    if (plan.codes[0] != 2048 || plan.codes[1] != 2048 || plan.codes[2] != 2048)
+    if ((plan.l2_coverage.applied & 0x07u) &&
+        (plan.codes[0] != 2048 || plan.codes[1] != 2048 || plan.codes[2] != 2048))
       groups |= Trims::SOP;
     // The Expert L2 colour shader gates both controls on non-neutral saturation.
-    if (plan.codes[4] != 2048) groups |= Trims::Colour;
+    if ((plan.l2_coverage.applied & 0x18u) && plan.codes[4] != 2048) groups |= Trims::Colour;
   }
 
   StreamSnapshot::Output output;
@@ -77,10 +92,13 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
   output.creativeStatus = plan.status;
   output.creativeReason = plan.reason;
   output.felUpscaling = fel && felUpscaled ? 2 : -1;
+  std::array<double, 6> primaries;
+  std::ranges::copy(plan.policy.lldv_primaries, primaries.begin());
   output.lldv = Trims{{plan.analysis[1], plan.analysis[2]}, groups,
                       plan.cmv40_status == CB1_CMV40_APPEND, plan.policy.lldv_edid_version,
-                      connector.display.primaries,
-                      connector.display.reported, connector.activeForced, encoding};
+                      primaries,
+                      connector.display.reported, connector.activeForced, encoding,
+                      packed.connectorId, packed.edidGeneration, LldvTransportBit(packed)};
   return output;
 }
 } // namespace DVBRIDGE

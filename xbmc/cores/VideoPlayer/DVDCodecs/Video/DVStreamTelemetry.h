@@ -6,7 +6,7 @@
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
 #include "cores/VideoProcessingInfo.h"
-#ifdef CB1_HAS_HDR10_AI
+#ifdef HAVE_DVBRIDGE
 #include "cb1_circuit.h"
 #endif
 
@@ -52,6 +52,7 @@ struct StreamSnapshot
     unsigned sdrHDRInputUsed{}; // MDCV min/max, MaxCLL fallback, HDR10+ max/avg: bits 1/2/4/8/16.
     std::array<float,4> sdrHDRInputValues{}; // Imported scene_max RGB and scene_avg, in nits.
     uint64_t revision{};
+    uint64_t selectionRevision{};
     bool fallback{};
     uint64_t stream{}, picture{};
     uint32_t format{};
@@ -64,7 +65,7 @@ struct StreamSnapshot
     uint32_t sampleCount{};
     OutputReason reason{OutputReason::None};
     unsigned minimumLinkBits{};
-    bool creativeKnown{};
+    bool creativeKnown{}, creativeL2BypassedByProfile{};
     uint32_t creativeApplied{}, creativeEdited{};
     int creativeStatus{}, creativeReason{};
     bool iptTransport{};
@@ -73,6 +74,15 @@ struct StreamSnapshot
     bool cmv40Appended{};
     int felUpscaling{-1};
     std::optional<VideoProcessingInfo::PlayerLed> lldv{};
+    int renderingCircuit{};
+#ifdef HAVE_DVBRIDGE
+    cb1_circuit playerLedCircuit{CB1_DV_DV_LLDV};
+#endif
+    std::string toneCurve{};
+    uint64_t toneCurveId{}, toneCurveRevision{};
+    std::optional<bool> nativeCurveGeometry{};
+    bool emittedL1Known{};
+    std::array<unsigned,3> emittedL1{};
 #ifdef CB1_HAS_HDR10_AI
     bool hdr10AI{};
     bool hlgAI{}, sdrHDRSource{}, sdrHLGSource{};
@@ -81,12 +91,10 @@ struct StreamSnapshot
     std::array<unsigned,6> aiL1L3{};
     std::string aiModel{};
     std::array<unsigned,3> aiBaseline{};
-    bool emittedL1Known{};
-    std::array<unsigned,3> emittedL1{};
     const char* Circuit() const
     {
       if (!flags) return "";
-      if (lldv) return cb1_circuit_version(CB1_DV_DV_LLDV);
+      if (lldv) return cb1_circuit_version(playerLedCircuit);
       if (sdrExpanded) return cb1_circuit_version(effective==1 ? CB1_SDR_DV : CB1_SDR_HDR10);
       if (effective==8)
         return cb1_circuit_version(sdrHLGSource ? CB1_HLG_SDR : sdrHDRSource ? CB1_HDR10_SDR : CB1_DV_SDR);
@@ -110,6 +118,7 @@ struct StreamSnapshot
       return "";
     }
 #endif
+    VideoSdrSource sdrSource{VideoSdrSource::Unknown};
   } output;
   unsigned profile{}, level{}, major{}, minor{}, compatibility{};
   bool bl{}, el{}, rpu{}, metadata{}, cm4{}, fel{};
@@ -136,7 +145,7 @@ struct StreamSnapshot
     for(unsigned level=0;level<32;++level)
       if (output.creativeApplied & (1u<<level)) result[level]=blocks[level];
     if ((((output.flags & CDVPlaybackInfo::HDR10) && output.effective!=7) ||
-         (output.flags & CDVPlaybackInfo::SDR)) || output.authoredLegacy)
+         (output.flags & CDVPlaybackInfo::SDR)) || (output.authoredLegacy && !output.toneCurveRevision))
     {
       const bool cieY = (output.flags & CDVPlaybackInfo::SDR) ||
           ((output.flags & CDVPlaybackInfo::HDR10) && output.effective==2);
@@ -165,7 +174,7 @@ struct StreamSnapshot
 class StreamTelemetry
 {
 public:
-  static void PublishNativeInfo(uint64_t generation);
+  static void PublishNativeInfo(uint64_t generation, bool force = false);
   static void PublishNativePending(uint64_t generation);
 
   // The adapter session fixes target/precision. Only flag transitions publish.
@@ -265,9 +274,16 @@ public:
                               SourceBinding decoded = {})
   {
     const SourceBinding identity{output.stream,output.picture,output.revision};
+#ifdef HAVE_DVBRIDGE
+    const bool convertedPlayerLed = output.lldv && output.playerLedCircuit != CB1_DV_DV_LLDV;
+#else
+    constexpr bool convertedPlayerLed = false;
+#endif
+    if (convertedPlayerLed && (!decoded.Valid() || source.profile || metadata.Data()))
+      return;
     if (!decoded.Valid()) decoded = identity;
-    if (output.lldv && (!metadata.Data() || metadata.Binding()!=decoded ||
-        decoded.stream!=identity.stream || decoded.picture!=identity.picture))
+    if (output.lldv && (decoded.stream!=identity.stream || decoded.picture!=identity.picture ||
+        (!convertedPlayerLed && (!metadata.Data() || metadata.Binding()!=decoded))))
       return;
     std::lock_guard<std::mutex> lock(m_mutex);
     m_nativeActive = true;
@@ -289,8 +305,8 @@ public:
         m_snapshot.output.reason=m_snapshot.transaction.reason;
       m_snapshot.output.fallback |= m_snapshot.output.reason!=OutputReason::None;
       m_snapshot.output.requested=m_snapshot.transaction.requested;
-      if (!output.lldv)
-        m_snapshot.output.minimumLinkBits=(output.flags & CDVPlaybackInfo::HDR10) ? 10 : 0;
+      if (!output.lldv && !output.minimumLinkBits && (output.flags & CDVPlaybackInfo::HDR10))
+        m_snapshot.output.minimumLinkBits = 10;
     }
     m_snapshot.referenceWarning=false;
     if (m_snapshot.transaction.identity==identity)
@@ -467,18 +483,19 @@ private:
 } // namespace DVBRIDGE
 
 #include "DVProcessingInfo.h"
-inline void DVBRIDGE::StreamTelemetry::PublishNativeInfo(uint64_t generation)
+inline void DVBRIDGE::StreamTelemetry::PublishNativeInfo(uint64_t generation, bool force)
 {
   // Bounded summaries refresh at 2 Hz; accepted mode/format changes publish immediately.
-  using Key=std::tuple<uint64_t,uint64_t,uint64_t,unsigned,int,uint32_t,unsigned,bool,int>;
+  using Key=std::tuple<uint64_t,uint64_t,uint64_t,uint64_t,unsigned,int,uint32_t,unsigned,unsigned,bool,int>;
   static Key previous{};
   static std::chrono::steady_clock::time_point next;
   const auto source=Read();
   const auto& output=source.output;
-  const Key key{generation,output.stream,output.revision,output.flags,output.effective,
-      output.format,output.bits,output.fallback,int(output.reason)};
+  const Key key{generation,output.stream,output.revision,output.selectionRevision,output.flags,output.effective,
+      output.format,output.bits,output.minimumLinkBits,output.fallback,int(output.reason)};
   const auto now=std::chrono::steady_clock::now();
-  if (now<next && key==previous) return;
+  // Studio's already accepted one-shot must identify this exact picture.
+  if (!force && now<next && key==previous) return;
   if (CServiceBroker::GetDataCacheCore().SetVideoProcessingInfo(generation,NativeProcessingInfo(source)))
   {
     previous=key;

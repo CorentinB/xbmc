@@ -44,6 +44,7 @@
 #ifdef HAVE_DVBRIDGE
 #include "DVPlaybackPolicy.h"
 #include "DVOutputSettings.h"
+#include "HDR10SourceType.h"
 #include <cstdlib>
 #include <cmath>
 extern "C"
@@ -313,6 +314,16 @@ enum AVPixelFormat CDVDVideoCodecFFmpeg::GetFormat(struct AVCodecContext * avctx
     return defaultFmt;
   }
 
+  // FFmpeg asks again on every SPS change, even if the decoder could carry on
+  if (ctx->HasHardware())
+  {
+    for (const AVPixelFormat* cur = fmt; *cur != AV_PIX_FMT_NONE; cur++)
+    {
+      if (ctx->m_pHardware->Reuse(avctx, *cur))
+        return *cur;
+    }
+  }
+
   // hardware decoder de-selected, restore standard ffmpeg
   if (ctx->HasHardware())
   {
@@ -495,12 +506,14 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 
   m_multiview = false;
   m_multiviewPairer.Reset();
+  m_mvHevcPacker.Reset();
+  m_mvHevcBaseView = -1;
   m_stereoMode.clear();
   if (hints.multiview)
   {
     // Ask for every coded view rather than just the base layer. The views come
-    // out as separate frames sharing one pts; the filter graph packs them side
-    // by side into the layout the demuxer already advertised.
+    // out as separate frames sharing one PTS. MV-HEVC packing preserves the
+    // base view's Dolby Vision side data.
     if (av_opt_set(m_pCodecContext, "view_ids", "-1", AV_OPT_SEARCH_CHILDREN) < 0)
     {
       CLog::Log(LOGWARNING,
@@ -517,17 +530,13 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
       m_multiview = true;
       m_stereoMode = hints.stereo_mode;
 
-      // A multiview stream never reaches a hardware accelerator, so it would
-      // otherwise decode on the single thread the hardware path leaves it with.
-      // Thread it, but by slice only: frame threading overlaps consecutive
-      // frames, which multiview coding does not allow, because the dependent
-      // view of an access unit predicts from the base view of that same access
-      // unit. Measured on an H.264 MVC stream frame threading is about a
-      // quarter slower than slice threading alone. A stream this decoder plays
-      // as 2D keeps the threading it has today.
+      // FFmpeg can decode consecutive HEVC pictures in parallel while preserving
+      // the dependency between views of the same access unit. Slice threading
+      // alone cannot parallelise titles with only one slice per eye.
       m_pCodecContext->thread_count =
           std::max(1, std::min(CServiceBroker::GetCPUInfo()->GetCPUCount(), 16));
-      m_pCodecContext->thread_type = FF_THREAD_SLICE;
+      m_pCodecContext->thread_type =
+          hints.codec == AV_CODEC_ID_HEVC ? FF_THREAD_FRAME : FF_THREAD_SLICE;
     }
   }
 
@@ -624,6 +633,7 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 
 void CDVDVideoCodecFFmpeg::Dispose()
 {
+  m_mvHevcPacker.Reset();
 #ifdef HAVE_DVBRIDGE
   m_dvPending.clear();
   m_dvFel.reset();
@@ -1209,6 +1219,15 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetBasePicture(VideoPicture* pVid
 
   if (ret == AVERROR_EOF)
   {
+    if (PacksMVHEVC())
+    {
+      const auto result = GetMVHEVCPicture(nullptr, pVideoPicture);
+      if (result != VC_NONE)
+        return result;
+      m_eof = true;
+      return VC_EOF;
+    }
+
     // next drain hw accel or filter
     if (m_pHardware)
     {
@@ -1274,13 +1293,14 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetBasePicture(VideoPicture* pVid
     return VC_ERROR;
   }
 
-  // The base advanced. During terminal drain an empty VAAPI output slot
-  // must not end playback before the remaining BL pictures are classified.
+  // FFmpeg produced a decoded frame. During terminal drain the hardware
+  // may consume it without producing a picture until it sees more frames.
+  const bool terminalDrain = (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN) &&
+                             !(m_codecControlFlags & DVD_CODEC_CTRL_POLL);
 #ifdef HAVE_DVBRIDGE
-  const bool continueBaseDrain = m_dvFel && (m_codecControlFlags & DVD_CODEC_CTRL_DRAIN) &&
-                                 !(m_codecControlFlags & DVD_CODEC_CTRL_POLL);
+  const bool continueBaseDrain = terminalDrain && (m_pHardware || m_dvFel);
 #else
-  constexpr bool continueBaseDrain = false;
+  const bool continueBaseDrain = terminalDrain && m_pHardware;
 #endif
   if (!m_multiview)
     UpdateDropControl(m_pDecodedFrame->best_effort_timestamp);
@@ -1353,6 +1373,10 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetBasePicture(VideoPicture* pVid
 
     return ret == VC_BUFFER && continueBaseDrain ? VC_NONE : ret;
   }
+  else if (PacksMVHEVC())
+  {
+    return GetMVHEVCPicture(m_pDecodedFrame, pVideoPicture);
+  }
   // process filters for sw decoding
   else
   {
@@ -1408,6 +1432,48 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetBasePicture(VideoPicture* pVid
   }
 
   return VC_NONE;
+}
+
+bool CDVDVideoCodecFFmpeg::PacksMVHEVC() const
+{
+  return m_multiview && m_hints.codec == AV_CODEC_ID_HEVC;
+}
+
+CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::GetMVHEVCPicture(AVFrame* frame,
+                                                            VideoPicture* picture)
+{
+#if FFMPEG_HAVE_MULTIVIEW
+  if (frame && m_mvHevcBaseView < 0)
+  {
+    unsigned count{0};
+    int64_t first{-1};
+    if (av_opt_get_array_size(m_pCodecContext, "view_ids_available", AV_OPT_SEARCH_CHILDREN,
+                              &count) >= 0 &&
+        count > 0 &&
+        av_opt_get_array(m_pCodecContext, "view_ids_available", AV_OPT_SEARCH_CHILDREN, 0, 1,
+                         AV_OPT_TYPE_INT64, &first) >= 0)
+      m_mvHevcBaseView = static_cast<int>(first);
+  }
+#endif
+
+  const bool baseOnRight = m_hints.stereo_mode == "right_left";
+  const int result = frame ? m_mvHevcPacker.Push(frame, m_pFrame, m_mvHevcBaseView, baseOnRight)
+                           : m_mvHevcPacker.Drain(m_pFrame, baseOnRight);
+  if (result < 0)
+  {
+    CLog::Log(LOGERROR, "MV-HEVC: could not pack the decoded views ({})", result);
+    return VC_ERROR;
+  }
+  if (result == 0)
+    return VC_NONE;
+
+  if (m_pFrame->pts != AV_NOPTS_VALUE)
+  {
+    if (m_dropCtrl.m_lastPTS == AV_NOPTS_VALUE)
+      m_dropCtrl.Reset(true);
+    UpdateDropControl(m_pFrame->pts);
+  }
+  return SetPictureParams(picture) ? VC_PICTURE : VC_ERROR;
 }
 
 void CDVDVideoCodecFFmpeg::UpdateDropControl(int64_t pts)
@@ -1482,6 +1548,8 @@ void CDVDVideoCodecFFmpeg::Reset()
 
   m_filters = "";
   m_multiviewPairer.Reset();
+  m_mvHevcPacker.Reset();
+  m_mvHevcBaseView = -1;
   FilterClose();
   m_dropCtrl.Reset(false);
 }
@@ -1727,6 +1795,17 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
   pVideoPicture->qscale_type = 0;
 
   pVideoPicture->hdrType = m_hints.hdrType;
+  if (m_hints.codec == AV_CODEC_ID_HEVC && m_hints.dovi.dv_profile == 20 &&
+      m_hints.dovi.dv_bl_signal_compatibility_id == 4)
+  {
+    // Preserve the Dolby configuration for diagnostics, while presenting the
+    // compatible base layer through the ordinary HLG output.
+    pVideoPicture->hdrType = StreamHdrType::HDR_TYPE_HLG;
+    pVideoPicture->color_primaries = AVCOL_PRI_BT2020;
+    pVideoPicture->m_originalColorPrimaries = AVCOL_PRI_BT2020;
+    pVideoPicture->color_transfer = AVCOL_TRC_ARIB_STD_B67;
+    pVideoPicture->color_space = AVCOL_SPC_BT2020_NCL;
+  }
 #ifdef HAVE_DVBRIDGE
   bool retainStaticDV = m_dvNativeOutput;
 #endif
@@ -1988,6 +2067,13 @@ bool CDVDVideoCodecFFmpeg::GetPictureCommon(VideoPicture* pVideoPicture)
 
 #ifdef CB1_HAS_HDR10_AI
   BindHDR10AISource(*pVideoPicture);
+#endif
+#if defined(HAVE_DVBRIDGE) && !defined(CB1_HAS_HDR10_AI)
+  const bool curveSource = pVideoPicture->hdrType == StreamHdrType::HDR_TYPE_NONE ||
+      DVBRIDGE::IsHDR10Family(pVideoPicture->hdrType);
+  if (curveSource && !pVideoPicture->doviSourceInfo.profile &&
+      pVideoPicture->doviSourcePts != AV_NOPTS_VALUE)
+    pVideoPicture->doviSourceBinding = m_dvSourceOwner.NextPicture();
 #endif
   if (pVideoPicture->iRepeatPicture)
     pVideoPicture->dts = DVD_NOPTS_VALUE;

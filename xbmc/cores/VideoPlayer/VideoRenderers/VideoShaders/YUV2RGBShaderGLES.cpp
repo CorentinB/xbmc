@@ -22,6 +22,10 @@
 #include "windowing/gbm/WinSystemGbm.h"
 #endif
 
+#ifdef HAVE_DVBRIDGE
+#include <libplacebo/cb1_processing.h>
+#endif
+
 #include <sstream>
 #include <string>
 
@@ -326,15 +330,34 @@ void BaseYUV2RGBGLSLShader::SetDisplayMetadata(bool hasDisplayMetadata,
 // Use for weave deinterlacing / progressive
 //////////////////////////////////////////////////////////////////////
 
+static void AddNativeCurveDefines(std::string& defines, NativeCurveDomain nativeCurve)
+{
+  if (nativeCurve != NativeCurveDomain::None)
+  {
+    defines += "#define CB1_NATIVE_CURVE\n";
+#ifdef HAVE_DVBRIDGE
+    defines += "#define CB1_NATIVE_PROCESSING\nprecision highp float;\n" PL_CB1_COLOR_GLSL PL_CB1_CALIBRATION_GLSL;
+#endif
+  }
+  if (nativeCurve == NativeCurveDomain::Pq2020)
+    defines += "#define CB1_NATIVE_PQ\n";
+  if (nativeCurve == NativeCurveDomain::Hlg2020)
+    defines += "#define CB1_NATIVE_HLG\n";
+}
+
 YUV2RGBProgressiveShader::YUV2RGBProgressiveShader(EShaderFormat format,
                                                    AVColorPrimaries dstPrimaries,
                                                    AVColorPrimaries srcPrimaries,
                                                    bool toneMap,
                                                    ETONEMAPMETHOD toneMapMethod,
-                                                   bool dither)
+                                                   bool dither,
+                                                   NativeCurveDomain nativeCurve)
   : BaseYUV2RGBGLSLShader(format, dstPrimaries, srcPrimaries, toneMap, toneMapMethod, dither)
 {
+  AddNativeCurveDefines(m_defines, nativeCurve);
   PixelShader()->LoadSource("gles_yuv2rgb_basic.frag", m_defines);
+  if (nativeCurve != NativeCurveDomain::None)
+    PixelShader()->InsertSource("gles_native_display_curve.frag", "void main()");
   PixelShader()->InsertSource("gles_tonemap.frag", "void main()");
   PixelShader()->InsertSource("gles_sdr_output.frag", "void main()");
   PixelShader()->InsertSource("gles_dither_uniforms.frag", "void main()");
@@ -392,12 +415,16 @@ YUV2RGBFilterShader::YUV2RGBFilterShader(EShaderFormat format,
                                          bool toneMap,
                                          ETONEMAPMETHOD toneMapMethod,
                                          ESCALINGMETHOD method,
-                                         bool dither)
+                                         bool dither,
+                                         NativeCurveDomain nativeCurve)
   : BaseYUV2RGBGLSLShader(format, dstPrimaries, srcPrimaries, toneMap, toneMapMethod, dither)
 {
   m_scaling = method;
+  AddNativeCurveDefines(m_defines, nativeCurve);
   PixelShader()->LoadSource("gles310_yuv2rgb_filter.frag", m_defines);
   VertexShader()->LoadSource("gles310_yuv2rgb.vert");
+  if (nativeCurve != NativeCurveDomain::None)
+    PixelShader()->InsertSource("gles_native_display_curve.frag", "void main()");
   PixelShader()->InsertSource("gles_tonemap.frag", "void main()");
   PixelShader()->InsertSource("gles_sdr_output.frag", "void main()");
   PixelShader()->InsertSource("gles_dither_uniforms.frag", "void main()");

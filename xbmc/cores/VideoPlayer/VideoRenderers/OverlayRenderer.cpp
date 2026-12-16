@@ -18,6 +18,8 @@
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayLibass.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlaySpu.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayStereoUtils.h"
+#include "cores/VideoPlayer/DVDOverlayContainer.h"
+#include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "settings/DisplaySettings.h"
@@ -77,6 +79,65 @@ void CRenderer::AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts, int index
   m_buffers[index].push_back(e);
 }
 
+void CRenderer::UpdateOverlays(CDVDOverlayContainer& container, double pts, int index)
+{
+  const bool enabled = m_subtitlesEnabled;
+  const double delay = m_subtitleDelay;
+  std::vector<SElement> overlays;
+  {
+    std::unique_lock lock(container);
+
+    // Keep cues until they expire on screen, not when a future frame is decoded.
+    if (pts != DVD_NOPTS_VALUE)
+      container.CleanUp(pts - delay);
+
+    const double fileOffset = container.GetSubtitleFileTimeOffset();
+    const auto overlayTime = [&](const CDVDOverlay& overlay) {
+      return overlay.ToOverlayPts(overlay.bForced ? pts : pts - delay, fileOffset);
+    };
+
+    for (const auto& overlay : *container.GetOverlays())
+    {
+      if (!overlay->bForced && !enabled)
+        continue;
+
+      const double overlayPts = overlayTime(*overlay);
+      if (pts == DVD_NOPTS_VALUE || overlay->iPTSStartTime > overlayPts ||
+          (overlay->iPTSStopTime != 0 && overlay->iPTSStopTime <= overlayPts))
+        continue;
+
+      const auto add = [&](const std::shared_ptr<CDVDOverlay>& item)
+      {
+        SElement element;
+        element.pts = overlayTime(*item);
+        element.overlay_dvd = item;
+        overlays.push_back(std::move(element));
+      };
+      if (overlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
+      {
+        for (const auto& item : static_cast<const CDVDOverlayGroup&>(*overlay).m_overlays)
+          add(item);
+      }
+      else
+        add(overlay);
+    }
+  }
+
+  std::unique_lock lock(m_section);
+  if (!std::equal(overlays.begin(), overlays.end(), m_lastOverlaySelection.begin(),
+                  m_lastOverlaySelection.end(),
+                  [](const SElement& next, const std::weak_ptr<CDVDOverlay>& last) {
+                    return next.overlay_dvd == last.lock();
+                  }))
+  {
+    m_lastOverlaySelection.clear();
+    for (const auto& element : overlays)
+      m_lastOverlaySelection.emplace_back(element.overlay_dvd);
+    MarkDirty();
+  }
+  m_buffers[index] = std::move(overlays);
+}
+
 void CRenderer::Release(std::vector<SElement>& list)
 {
   list.clear();
@@ -101,12 +162,12 @@ void CRenderer::Flush()
   for(std::vector<SElement>& buffer : m_buffers)
     Release(buffer);
 
-  ReleaseCache();
   Reset();
 }
 
 void CRenderer::Reset()
 {
+  ReleaseCache();
   m_subtitlePosition = 0;
   m_subtitlePosResInfo = -1;
 }
@@ -306,13 +367,15 @@ SRenderState CRenderer::ComputeBaseState(const COverlay* o) const
       float scale_x = m_rd.Width() / m_rs.Width();
       float scale_y = m_rd.Height() / m_rs.Height();
 
-      state.x *= scale_x;
-      state.y *= scale_y;
+      if (o->m_pos == COverlay::POSITION_ABSOLUTE)
+      {
+        state.x -= m_rs.x1;
+        state.y -= m_rs.y1;
+      }
+      state.x = m_rd.x1 + state.x * scale_x;
+      state.y = m_rd.y1 + state.y * scale_y;
       state.width *= scale_x;
       state.height *= scale_y;
-
-      state.x += m_rd.x1;
-      state.y += m_rd.y1;
     }
   }
 

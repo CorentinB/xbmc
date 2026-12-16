@@ -62,6 +62,38 @@ struct LldvDisplay
   }
 };
 
+struct DisplayTarget
+{
+  double peak{}, black{};
+  int gamut{};
+
+  bool Valid() const
+  {
+    return peak >= 50 && peak <= 10000 && black >= 0 && black <= .5 && gamut >= 1 && gamut <= 3;
+  }
+  bool operator==(const DisplayTarget& other) const
+  {
+    return peak == other.peak && black == other.black && gamut == other.gamut;
+  }
+};
+
+inline LldvDisplay LldvRenderingTarget(const LldvDisplay& edid, const DisplayTarget& target)
+{
+  if (!target.Valid())
+    return edid;
+
+  constexpr std::array<std::array<double, 6>, 3> gamuts{{
+      {{.640, .330, .300, .600, .150, .060}}, // BT.709
+      {{.680, .320, .265, .690, .150, .060}}, // P3-D65
+      {{.708, .292, .170, .797, .131, .046}}, // BT.2020
+  }};
+  auto display = edid;
+  display.peak = target.peak;
+  display.black = target.black;
+  display.reported = display.primaries = gamuts[target.gamut - 1];
+  return display;
+}
+
 inline double LldvPqNits(unsigned code)
 {
   const double value = std::pow(code / 4095.0, 32.0 / 2523);
@@ -341,6 +373,7 @@ struct LldvConnectorStatus
   bool output42212{};
   bool activeExperimentalPacked12{};
   bool rgb16Scanout{};
+  bool modeCommitted{}; // Active mode, excluding ordinary queued page flips.
 };
 
 inline unsigned LldvScanoutBits(const LldvConnectorStatus& status, LldvFormat format)
@@ -419,6 +452,22 @@ inline LldvChoice ResolveLldvTransport(const LldvConnectorStatus& status, int pr
       unavailable = choice.unavailable;
   }
   return {{}, unavailable};
+}
+
+inline LldvTransport SelectGuiLldvTransport(const LldvConnectorStatus& status,
+                                            bool experimentalPacked12 = false)
+{
+  // The idle menu retains its current timing. An experimental carrier
+  // requires its own selection and is offered when native output is unavailable.
+  if (!status.currentTiming || !status.timingCommitted)
+    return {};
+  const auto native = ResolveLldvTransport(status, 0, false).transport;
+  if (!experimentalPacked12)
+    return native;
+  if (native.connectorId)
+    return {};
+  const auto packed = ResolveLldvTransport(status, LLDV_PACKED_422_12, false).transport;
+  return packed.experimentalPacked12 ? packed : LldvTransport{};
 }
 
 inline int LldvUnavailableLabel(const LldvConnectorStatus& status, int preference,

@@ -48,7 +48,9 @@ static inline bool dvbridge_lldv_422(struct dvbridge_sink_caps caps)
 
 static inline bool dvbridge_lldv_422_12(struct dvbridge_sink_caps caps)
 {
-	return dvbridge_lldv_422(caps) && caps.lldv_422_12;
+	/* The Low Latency interface carries 12-bit YCbCr 4:2:2. The
+	 * explicit YCbCr 4:2:2 bit describes standard Dolby Vision. */
+	return dvbridge_lldv_422(caps);
 }
 
 static inline unsigned int dvbridge_lldv_444_bits(struct dvbridge_sink_caps caps)
@@ -132,7 +134,7 @@ dvbridge_parse_edid(const unsigned char *edid, size_t size)
 						return result;
 					/* Long V1 and short V1 without LL use HDMI-1.4b
 					 * signaling, not the modern Dolby-OUI packet. */
-					result.lldv_422 = len == 11 && (data[7] & 1);
+					result.lldv_422 = len == 11 && (data[7] & 3) == 1;
 					result.legacy_vsif = !result.lldv_422;
 					result.supports_2160p60 = (data[4] & 2) != 0;
 					break;

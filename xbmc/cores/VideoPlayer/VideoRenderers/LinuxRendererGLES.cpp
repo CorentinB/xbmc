@@ -8,7 +8,10 @@
 
 #include "LinuxRendererGLES.h"
 #ifdef HAVE_DVBRIDGE
+#include "cores/VideoPlayer/CB1ToneCurveColor.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackNotification.h"
+#include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackPolicy.h"
+#include "P20GLESRenderer.h"
 #endif
 
 #include "RenderFactory.h"
@@ -36,6 +39,8 @@
 #include "windowing/WinSystem.h"
 #ifdef HAVE_DVBRIDGE
 #include "cores/VideoSourceSideData.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
 #include "cores/DataCacheCore.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/HDR10SourceType.h"
@@ -45,6 +50,17 @@
 #endif
 #include "UpscalerSettings.h"
 #include "ShaderUpscalerPresets.h"
+#include "ShaderUpscalerRedraw.h"
+#include "windowing/GraphicContext.h"
+#include "NativeToneCurve.h"
+#include "NativeStudioPeak.h"
+#include "rendering/capture/CaptureService.h"
+#include "windowing/gbm/SDROutputGamut.h"
+#include "cores/VideoPlayer/CB1ToneCurveChoices.h"
+#include "cores/VideoPlayer/CB1ToneCurveRuntime.h"
+#include "dialogs/GUIDialogKaiToast.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
 #include "windowing/gbm/WinSystemGbmGLESContext.h"
 
 extern "C"
@@ -80,6 +96,7 @@ struct CLinuxRendererGLES::ShaderUpscaler
   bool ready{};
   std::optional<KODI::VIDEO::UPSCALER::ExternalKey> externalKey;
   KODI::VIDEO::UPSCALER::ExternalPasses externalPasses;
+  KODI::VIDEO::UPSCALER::ShaderUpscalerRedraw redraw;
   std::array<pl_tex, 2> adaptedInput{};
   bool reported{};
 
@@ -101,20 +118,20 @@ struct CLinuxRendererGLES::ShaderUpscaler
   bool Load(int method, const std::optional<KODI::VIDEO::UPSCALER::ExternalRequest>& request)
   {
     preset = method;
+    const bool compute = KODI::VIDEO::UPSCALER::UsesComputeHooks(method);
     if (request)
-    {
       externalKey = request->key;
+    if (compute)
       log = KODI::VIDEO::UPSCALER::ExternalBackendLog(backendMessages);
-    }
     pl_opengl_params context{};
     context.get_proc_addr = reinterpret_cast<pl_voidfunc_t (*)(const char*)>(eglGetProcAddress);
     context.egl_display = eglGetCurrentDisplay();
     context.egl_context = eglGetCurrentContext();
-    gl = request ? pl_opengl_create_with_gles_compute(log, &context)
+    gl = compute ? pl_opengl_create_with_gles_compute(log, &context)
                  : pl_opengl_create(log, &context);
     if (!gl)
       return false;
-    if (request)
+    if (compute)
     {
       const auto gpu = gl->gpu;
       CLog::Log(LOGDEBUG, "External upscaler graphics: GLSL={} GLES={} compute={} threads={} "
@@ -126,7 +143,8 @@ struct CLinuxRendererGLES::ShaderUpscaler
     if (!renderer)
       return false;
     return request ? KODI::VIDEO::UPSCALER::LoadExternalHooks(gl->gpu, *request, hooks, externalPasses)
-                   : KODI::VIDEO::UPSCALER::LoadHooks(gl->gpu, method, hooks);
+                   : KODI::VIDEO::UPSCALER::LoadHooks(gl->gpu, method, hooks, false,
+                                                      &externalPasses);
   }
 };
 #endif
@@ -292,7 +310,8 @@ unsigned SoftwareHDR10AIBufferCount(const VideoPicture& picture, float fps, unsi
       picture.stereoMode.empty() && picture.iWidth <= 3840 && picture.iHeight <= 2160;
   const auto mode = SoftwareHDR10AIMode(picture.hdrType);
   const bool source = supported &&
-      DVBRIDGE::IsHDR10AIInput(picture.hdrType, mode == DVBRIDGE::HDR10SourceMode::HDR10PlusDV);
+      DVBRIDGE::IsHDR10AIInput(picture.hdrType, mode == DVBRIDGE::HDR10SourceMode::HDR10PlusDV) &&
+      !KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::ToneCurvePreviewActive();
   return DVBRIDGE::HDR10AIBuffers::Count(source, mode, fps, picture.iFlags & DVP_FLAG_INTERLACED);
 }
 }
@@ -306,6 +325,7 @@ bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps, unsig
 bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps,
                                    unsigned int orientation, RetainedOutput retainedOutput)
 {
+  SnapshotProcessingTweaks();
   auto colorimetry = KODI::UTILS::GetColorimetry(picture);
   bool inferred = (picture.color_space == AVCOL_SPC_UNSPECIFIED);
   CLog::Log(LOGDEBUG,
@@ -338,6 +358,9 @@ bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps,
   m_srcColorBits = picture.colorBits;
   m_srcFullRange = picture.color_range == 1;
   m_toneMap = false;
+#ifdef HAVE_DVBRIDGE
+  m_p20IPT = DVBRIDGE::P20IPT(picture.doviSourceInfo.profile, picture.doviSourceInfo.compatibility);
+#endif
 
   // Calculate the input frame aspect ratio.
   CalculateFrameAspectRatio(picture.iDisplayWidth, picture.iDisplayHeight);
@@ -346,7 +369,7 @@ bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps,
 
   m_bConfigured = true;
   m_scalingMethodGui = VS_SCALINGMETHOD_MAX;
-  m_scalingMethod = m_videoSettings.m_ScalingMethod;
+  m_scalingMethod = EffectiveScalingMethod();
 #ifdef HAVE_DVBRIDGE
   m_pendingHdrFbo.reset();
   m_reportedUpscaler = -2;
@@ -355,6 +378,11 @@ bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps,
   // Ensure that textures are recreated and rendering starts only after the 1st
   // frame is loaded after every call to Configure().
   m_bValidated = false;
+#ifdef HAVE_DVBRIDGE
+  if (m_p20IPT)
+    return ConfigureP20Output(picture);
+  m_p20Renderer.reset();
+#endif
 
 #ifdef CB1_HAS_HDR10_AI
   if (retainedOutput == RetainedOutput::HDR10)
@@ -394,15 +422,82 @@ bool CLinuxRendererGLES::Configure(const VideoPicture& picture, float fps,
   return ConfigureVideoOutput(picture);
 }
 
+#ifdef HAVE_DVBRIDGE
+namespace
+{
+void P20Signal(VideoPicture& picture, bool hdr)
+{
+  picture.hdrType = hdr ? StreamHdrType::HDR_TYPE_HDR10 : StreamHdrType::HDR_TYPE_NONE;
+  picture.colorBits = hdr ? 10 : 8;
+  picture.color_primaries = hdr ? AVCOL_PRI_BT2020 : AVCOL_PRI_BT709;
+  picture.color_transfer = hdr ? AVCOL_TRC_SMPTE2084 : AVCOL_TRC_BT709;
+  picture.color_space = hdr ? AVCOL_SPC_BT2020_NCL : AVCOL_SPC_BT709;
+  // Content-light metadata describes the encoded source, not a reconstruction.
+  picture.hasLightMetadata = false;
+}
+} // namespace
+
+bool CLinuxRendererGLES::ConfigureP20Output(const VideoPicture& picture)
+{
+  auto* window = CServiceBroker::GetWinSystem();
+  m_bConfigured = m_dvRequested = m_passthroughHDR = m_hdrFboActive = false;
+  if (!window->SupportsP20Compatibility() || m_renderOrientation ||
+      (m_format != AV_PIX_FMT_YUV420P10LE && m_format != AV_PIX_FMT_YUV444P10LE) ||
+      (picture.iFlags & DVP_FLAG_INTERLACED))
+  {
+    CLog::Log(LOGERROR, "Dolby Vision P20.0 requires progressive 10-bit GLES reconstruction");
+    return false;
+  }
+
+  VideoPicture signal{};
+  signal.SetParams(picture);
+  if (window->IsHDRDisplay() && window->GetDisplayHDRCapabilities().SupportsHDR10() &&
+      DVBRIDGE::FrameOutputSettings().output != DVBRIDGE::OutputMode::SDR)
+  {
+    P20Signal(signal, true);
+    if (window->SetVideoOutput(&signal) && window->GetOutputBitDepth() >= 10 &&
+        window->SetHDR(&signal))
+    {
+      window->SetColorimetry(&signal);
+      m_passthroughHDR = true;
+      m_hdrFboActive = window->SetGuiCompositing(AVCOL_TRC_SMPTE2084);
+    }
+  }
+
+  if (!m_passthroughHDR)
+  {
+    P20Signal(signal, false);
+    if (!window->SetVideoOutput(&signal))
+      return false;
+    window->SetColorimetry(&signal);
+    window->SetHDR(nullptr);
+    window->SetGuiCompositing(0);
+  }
+  m_reloadShaders = true;
+  m_bConfigured = true;
+  return true;
+}
+#endif
+
 bool CLinuxRendererGLES::ConfigureVideoOutput(const VideoPicture& picture)
 {
+#ifdef HAVE_DVBRIDGE
+  auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
+      CServiceBroker::GetWinSystem());
+  if (window && window->SelectedDVOutput(&picture).curve)
+  {
+    // The imported frame owns the target drawable and colorimetry transaction.
+    // Renderer Configure must not restart while scanout is still retiring it.
+    m_dvRequested = m_hdrFboActive = m_bConfigured = true;
+    m_passthroughHDR = false;
+    return true;
+  }
+#endif
 #ifdef CB1_HAS_HDR10_AI
   if (m_aiOutputPending &&
       KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::DVBridgeRequested(&picture))
   {
     // Queue preparation already owns the final surface and its first DV frame.
-    auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
-        CServiceBroker::GetWinSystem());
     m_dvRequested = true;
     m_passthroughHDR = false;
     m_hdrFboActive = window && window->BeginDVBridge();
@@ -414,8 +509,6 @@ bool CLinuxRendererGLES::ConfigureVideoOutput(const VideoPicture& picture)
   {
     CLog::Log(LOGWARNING, "LinuxRendererGLES::Configure: SetVideoOutput failed");
 #ifdef HAVE_DVBRIDGE
-    auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
-        CServiceBroker::GetWinSystem());
     if (KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::DVBridgeRequested(&picture) ||
         (window && window->HasPendingDVBridgeRestore()))
     {
@@ -430,16 +523,12 @@ bool CLinuxRendererGLES::ConfigureVideoOutput(const VideoPicture& picture)
   m_dvRequested = KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::DVBridgeRequested(&picture);
   if (m_dvRequested)
   {
-    auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
-        CServiceBroker::GetWinSystem());
-    const auto route = window ? window->SelectedDVOutput(&picture).route
-                              : DVBRIDGE::OutputRoute::Vanilla;
-    // The TV-led transport publishes its own HDMI colour state in the first
-    // DV commit. Staging the base layer here can switch the connector twice.
-    if (route != DVBRIDGE::OutputRoute::NativeDV)
+    const auto route = window ? window->SelectedDVOutput(&picture).route : DVBRIDGE::OutputRoute::Vanilla;
+    const bool refusedPreview = window && route == DVBRIDGE::OutputRoute::Vanilla &&
+        window->ToneCurvePreviewActive();
+    if (route != DVBRIDGE::OutputRoute::NativeDV && route != DVBRIDGE::OutputRoute::SDR && !refusedPreview)
       CServiceBroker::GetWinSystem()->SetColorimetry(&picture);
     m_passthroughHDR = false;
-    // Native activation follows source import and its output-surface transaction.
     m_hdrFboActive = window &&
         (route != DVBRIDGE::OutputRoute::HDR10 || window->ConfigureHDR10Conversion(picture));
     if (!m_hdrFboActive)
@@ -486,6 +575,11 @@ bool CLinuxRendererGLES::ConfigChanged(const VideoPicture &picture)
   {
     return true;
   }
+#ifdef HAVE_DVBRIDGE
+  if (m_p20IPT != DVBRIDGE::P20IPT(picture.doviSourceInfo.profile,
+                                   picture.doviSourceInfo.compatibility))
+    return true;
+#endif
 
 #ifdef CB1_HAS_HDR10_AI
   // Kodi can rebuild the queue when Quick Switch first enables analysis.
@@ -514,7 +608,20 @@ void CLinuxRendererGLES::AddVideoPicture(const VideoPicture &picture, int index)
   buf.loaded = false;
   buf.doviMetadata = picture.doviMetadata;
 #ifdef HAVE_DVBRIDGE
+  buf.shaderPicture = ++m_shaderPicture;
   buf.informationGeneration = picture.sourceSideData ? picture.sourceSideData->Generation() : 0;
+  buf.sourceSerial = picture.sourceSideData ? picture.sourceSideData->Serial() : 0;
+  buf.captureEligible = picture.sourceSideData && !picture.doviSourceInfo.profile &&
+      !picture.sourceSideData->HasDolbyVision() && !picture.sourceSideData->HDR10Plus() &&
+      (picture.hdrType == StreamHdrType::HDR_TYPE_NONE || picture.hdrType == StreamHdrType::HDR_TYPE_HDR10);
+  buf.curveSource = picture.sourceSideData ? picture.sourceSideData->PrimaryType(picture.hdrType) : picture.hdrType;
+  buf.hdr10PlusCurveSource=buf.curveSource==StreamHdrType::HDR_TYPE_HDR10PLUS ? picture.sourceSideData : nullptr;
+  buf.hdr10PlusCurvePts=picture.pts;
+  const bool dolby = buf.curveSource == StreamHdrType::HDR_TYPE_DOLBYVISION;
+  buf.staticPQBase = (dolby || buf.curveSource == StreamHdrType::HDR_TYPE_HDR10PLUS) &&
+      !picture.colorPrimariesGuessed && picture.colorBits >= 10 && picture.sourceSideData &&
+      picture.doviSourceInfo.informationGeneration == buf.informationGeneration &&
+      picture.sourceSideData->StaticPQBase(dolby);
   buf.doviEnhancement = picture.doviEnhancement;
   buf.doviEnhancementBinding = picture.doviEnhancementBinding;
   if (picture.doviSourceBinding.Valid() || picture.doviMetadata.Data())
@@ -527,6 +634,8 @@ void CLinuxRendererGLES::AddVideoPicture(const VideoPicture &picture, int index)
       buf.doviSourcePicture = std::make_shared<VideoPicture>();
     }
     buf.doviSourcePicture->CopyRef(picture);
+    if (m_p20IPT)
+      P20Signal(*buf.doviSourcePicture, m_passthroughHDR);
   }
   else buf.doviSourcePicture.reset();
 #endif
@@ -711,6 +820,10 @@ void CLinuxRendererGLES::LoadPlane(CYuvPlane& plane, int type,
 bool CLinuxRendererGLES::Flush(bool saveBuffers)
 {
   glFinish();
+#ifdef HAVE_DVBRIDGE
+  m_nativePeakLookaheadSlot = -1;
+  m_nativeDynamicPeak.reset();
+#endif
 
   // When asked to save buffers, leave the currently held textures/picture
   // references alone so the renderer can keep presenting the last frame.
@@ -898,6 +1011,7 @@ void CLinuxRendererGLES::DrawBlackBars()
 
 void CLinuxRendererGLES::RenderUpdate(int index, int index2, bool clear, unsigned int flags, unsigned int alpha)
 {
+  SnapshotProcessingTweaks();
 #ifdef HAVE_DVBRIDGE
   if (const auto& picture = m_buffers[index].doviSourcePicture)
     if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
@@ -966,6 +1080,9 @@ void CLinuxRendererGLES::RenderUpdate(int index, int index2, bool clear, unsigne
     }
   }
 
+#ifdef HAVE_DVBRIDGE
+  m_nativeCurveAlpha = alpha / 255.0f;
+#endif
   if (alpha < 255)
   {
     glEnable(GL_BLEND);
@@ -1040,6 +1157,9 @@ void CLinuxRendererGLES::RenderUpdateVideo(bool clear, unsigned int flags, unsig
       ClearBackBuffer();
   }
 
+#ifdef HAVE_DVBRIDGE
+  m_nativeCurveAlpha = alpha / 255.0f;
+#endif
   if (alpha < 255)
   {
     glEnable(GL_BLEND);
@@ -1072,7 +1192,7 @@ void CLinuxRendererGLES::RenderUpdateVideo(bool clear, unsigned int flags, unsig
 
 ESCALINGMETHOD CLinuxRendererGLES::SelectScalingMethod() const
 {
-  return ResolveScalingMethod(m_videoSettings.m_ScalingMethod);
+  return ResolveScalingMethod(EffectiveScalingMethod());
 }
 
 ESCALINGMETHOD CLinuxRendererGLES::ResolveScalingMethod(ESCALINGMETHOD method) const
@@ -1103,7 +1223,10 @@ ESCALINGMETHOD CLinuxRendererGLES::ResolveScalingMethod(ESCALINGMETHOD method) c
 ESCALINGMETHOD CLinuxRendererGLES::AutoUpscalingOverride() const
 {
   using namespace KODI::VIDEO::UPSCALER;
-  if (Get(m_sourceWidth, m_sourceHeight, KODI_DEFAULT) == VS_SCALINGMETHOD_AUTO)
+  const auto rule = RuleMethod(m_sourceWidth, m_sourceHeight);
+  if (Get(KODI_DEFAULT) == VS_SCALINGMETHOD_AUTO ||
+      rule == VS_SCALINGMETHOD_AUTO ||
+      (rule == KODI_DEFAULT && EffectiveScalingMethod() == VS_SCALINGMETHOD_AUTO))
     return ResolveScalingMethod(VS_SCALINGMETHOD_AUTO);
   return VS_SCALINGMETHOD_LINEAR;
 }
@@ -1125,14 +1248,19 @@ void CLinuxRendererGLES::UpdateVideoFilter()
 
   // TODO: GL also checks nonLinStretchChanged and cmsChanged in the early exit
   // and the reload check below. Add when non-linear stretch and CMS are ported to GLES.
-  auto requested = m_videoSettings.m_ScalingMethod;
+  auto requested = EffectiveScalingMethod();
 #ifdef HAVE_DVBRIDGE
   if (!m_dvRequested && KODI::VIDEO::UPSCALER::Enlarges(
           srcRect.Width(), srcRect.Height(), dstRect.Width(), dstRect.Height()))
   {
+    using namespace KODI::VIDEO::UPSCALER;
+    const auto rule = RuleMethod(m_sourceWidth, m_sourceHeight);
+    const auto preferred = static_cast<ESCALINGMETHOD>(Select(rule.value_or(KODI_DEFAULT), requested));
     const auto override = static_cast<ESCALINGMETHOD>(
-        KODI::VIDEO::UPSCALER::Get(m_sourceWidth, m_sourceHeight, requested));
-    if (override == requested || Supports(override))
+        KODI::VIDEO::UPSCALER::Get(requested));
+    if (rule && !UsesShaderHooks(preferred) && (preferred == requested || Supports(preferred)))
+      requested = preferred;
+    else if (override == requested || Supports(override))
       requested = override;
   }
 #endif
@@ -1309,6 +1437,8 @@ void CLinuxRendererGLES::UpdateVideoFilter()
   }
   case VS_SCALINGMETHOD_FSRCNNX:
   case VS_SCALINGMETHOD_ANIME4K:
+  case VS_SCALINGMETHOD_ANIME4K_HQ:
+  case VS_SCALINGMETHOD_ARTCNN:
   case VS_SCALINGMETHOD_BICUBIC_SOFTWARE:
   case VS_SCALINGMETHOD_LANCZOS_SOFTWARE:
   case VS_SCALINGMETHOD_SINC_SOFTWARE:
@@ -1340,6 +1470,13 @@ void CLinuxRendererGLES::UpdateVideoFilter()
 
   SetTextureFilter(GL_LINEAR);
   m_renderQuality = RQ_SINGLEPASS;
+}
+
+bool CLinuxRendererGLES::UsesSinglePassConvolution() const
+{
+  return m_renderQuality == RQ_SINGLEPASS &&
+      (m_scalingMethod == VS_SCALINGMETHOD_LANCZOS3_FAST ||
+       m_scalingMethod == VS_SCALINGMETHOD_SPLINE36_FAST);
 }
 
 void CLinuxRendererGLES::LoadShaders(int field)
@@ -1395,9 +1532,7 @@ void CLinuxRendererGLES::LoadShaders(int field)
           m_toneMapMethod = m_videoSettings.m_ToneMapMethod;
 
           // Try single-pass filter shader for FAST scalers on GLES 3.1+
-          if (m_renderQuality == RQ_SINGLEPASS &&
-              (m_scalingMethod == VS_SCALINGMETHOD_LANCZOS3_FAST ||
-               m_scalingMethod == VS_SCALINGMETHOD_SPLINE36_FAST))
+          if (UsesSinglePassConvolution())
           {
             m_pYUVProgShader = new YUV2RGBFilterShader(
                 shaderFormat, dstPrimaries,
@@ -1474,6 +1609,11 @@ void CLinuxRendererGLES::LoadShaders(int field)
 
 void CLinuxRendererGLES::ReleaseShaders()
 {
+#ifdef HAVE_DVBRIDGE
+  m_nativeCurveShader.reset();
+  m_nativeCurveCompiledDomain = 0;
+  m_nativeCurveProgram = 0;
+#endif
   if (m_pYUVProgShader)
   {
     delete m_pYUVProgShader;
@@ -1500,7 +1640,17 @@ void CLinuxRendererGLES::UnInit()
   if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
           CServiceBroker::GetWinSystem()))
     outputStopped = window->CancelDeferredOrdinaryVideo();
-  m_shaderUpscaler.reset();
+  m_p20Renderer.reset();
+  m_nativeCurveDomain = 0;
+  m_nativeToneCurve.reset();
+  m_nativeDynamicPeak.reset();
+  m_nativeDtmGpuTrace.reset();
+  m_acceptedNativeToneCurve.reset();
+  m_nativeCurveKey = m_acceptedNativeCurveKey = m_linkedNativeCurveKey = {};
+  m_scaledCurveKey = {};
+  m_scaledCurveRevision = m_scaledRedrawRevision = 0;
+  m_shaderUpscaler = {};
+  m_ruleShaderUpscaler = {};
   m_rcasShader.reset();
   m_rcasInput.Cleanup();
   if (m_dvRequested)
@@ -1629,9 +1779,14 @@ bool CLinuxRendererGLES::BuildDVBridgeLayer(int index, CDVBridgeGLES::Layer& lay
   if (!buffer.doviSourcePicture || m_textureTarget!=GL_TEXTURE_2D || m_renderOrientation!=0)
     return false;
   const auto& source=*buffer.doviSourcePicture;
+  if (source.doviSourceInfo.profile == 20)
+    return false;
   const bool hdr10 = !source.doviSourceInfo.profile && source.doviSourceBinding.Valid() &&
       DVBRIDGE::IsHDR10Family(source.hdrType);
-  const bool sdr = DVBRIDGE::IsSDRExpansionSource(source) && source.doviSourceBinding.Valid();
+  const bool sdr = source.doviSourceBinding.Valid() && !source.doviSourceInfo.profile &&
+      source.hdrType == StreamHdrType::HDR_TYPE_NONE &&
+      CB1::ToneCurves::ResolveSDRSourceColor(source.color_space, source.color_primaries,
+                                            source.color_transfer, m_sourceHeight <= 576).has_value();
   const bool plain = hdr10 || sdr;
   if (!plain && (!buffer.doviMetadata.Data() || buffer.doviPts==DVD_NOPTS_VALUE ||
       !std::isfinite(buffer.doviPts))) return false;
@@ -1639,12 +1794,22 @@ bool CLinuxRendererGLES::BuildDVBridgeLayer(int index, CDVBridgeGLES::Layer& lay
     return false;
   switch (m_format)
   {
-#ifdef CB1_HAS_HDR10_AI
     case AV_PIX_FMT_YUV420P:
-      if (!m_planarRed8 || !(sdr || (hdr10 && source.IsLimitedHLG8()))) return false;
+      if (sdr)
+      {
+        if (!buffer.cb1PlanarRed
+#ifdef CB1_HAS_HDR10_AI
+            && !m_planarRed8
+#endif
+            ) return false;
+      }
+#ifdef CB1_HAS_HDR10_AI
+      else if (!hdr10 || !m_planarRed8 || !source.IsLimitedHLG8()) return false;
+#else
+      else return false;
+#endif
       layer.layout=DVBRIDGE_YUV420P8;
       break;
-#endif
     case AV_PIX_FMT_YUV420P10LE: layer.layout=DVBRIDGE_YUV420P10; break;
     case AV_PIX_FMT_YUV444P10LE: layer.layout=DVBRIDGE_YUV444P10; break;
     default: return false;
@@ -1670,7 +1835,16 @@ bool CLinuxRendererGLES::BuildDVBridgeLayer(int index, CDVBridgeGLES::Layer& lay
   layer.lease=buffer.doviSourcePicture;
   layer.sourceInfo=buffer.doviSourcePicture->doviSourceInfo;
   layer.sourceSideData=buffer.doviSourcePicture->sourceSideData;
+  layer.testImage = ReferenceTestImage(index);
   layer.sourceSerial=layer.sourceSideData ? layer.sourceSideData->Serial() : 0;
+  const bool highDepth = layer.layout==DVBRIDGE_YUV420P10 || layer.layout==DVBRIDGE_YUV444P10;
+  layer.generatedCurveSource = hdr10 && source.color_primaries==AVCOL_PRI_BT2020 &&
+      source.color_space==AVCOL_SPC_BT2020_NCL && !source.color_range &&
+      ((highDepth && (source.hdrType==StreamHdrType::HDR_TYPE_HDR10 ||
+                      source.hdrType==StreamHdrType::HDR_TYPE_HDR10PLUS) &&
+        source.color_transfer==AVCOL_TRC_SMPTE2084) ||
+       ((highDepth || layer.layout==DVBRIDGE_YUV420P8) &&
+        source.hdrType==StreamHdrType::HDR_TYPE_HLG && source.color_transfer==AVCOL_TRC_ARIB_STD_B67));
   layer.hdr10PlusSource = source.hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS;
   layer.sdrInput = sdr;
   layer.sdrMatrix = source.color_space;
@@ -1712,7 +1886,12 @@ HDR10AIQueuePreparation CLinuxRendererGLES::CaptureHDR10AIQueue(
   const auto head = m_buffers[queue.front()].doviSourcePicture;
   if (!head) return {};
   const auto horizon = head->pts / DVD_TIME_BASE + 1.0;
-  const bool metadataOnly = window->HDR10AIMetadataOnly();
+  const auto preferences = DVBRIDGE::FrameOutputSettings(head->hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS, head->hdrType == StreamHdrType::HDR_TYPE_HLG);
+  const auto guidedCircuit = head->hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS
+                                 ? CB1::ToneCurves::GeneratedDVCircuit(true, false, preferences.hdr10Source)
+                                 : std::nullopt;
+  const bool metadataOnly = window->HDR10AIMetadataOnly() &&
+      !(guidedCircuit && CB1::ToneCurves::HasCurveChoice(*guidedCircuit, preferences));
   for (const auto idx : queue)
   {
     if (!HDR10AITextureReady(idx) && !UploadTexture(idx)) break;
@@ -1732,7 +1911,6 @@ HDR10AIQueuePreparation CLinuxRendererGLES::CaptureHDR10AIQueue(
             layer.binding.stream == binding.stream && layer.binding.revision == binding.revision;
       }) && ((end && layers.size() == queue.size()) ||
              layers.back().pts >= layers.front().pts + 1.0 - 1e-9);
-  const auto preferences = DVBRIDGE::FrameOutputSettings(head->hdrType == StreamHdrType::HDR_TYPE_HDR10PLUS, head->hdrType == StreamHdrType::HDR_TYPE_HLG);
   if (preferences.hdr10Source == DVBRIDGE::HDR10SourceMode::Native ||
       preferences.hdr10Source == DVBRIDGE::HDR10SourceMode::SDR)
   {
@@ -1777,6 +1955,74 @@ bool CLinuxRendererGLES::HDR10AIFrameCommitted() const
 }
 #endif
 
+bool CLinuxRendererGLES::RenderP20(int index)
+{
+  const auto& buffer = m_buffers[index];
+  if (!buffer.doviSourcePicture || m_currentField != FIELD_FULL ||
+      !buffer.doviMetadata.Data() || m_textureTarget != GL_TEXTURE_2D)
+    return false;
+
+  auto* window = CServiceBroker::GetWinSystem();
+  auto& gfx = window->GetGfxContext();
+  const auto mode = gfx.GetStereoMode();
+  const auto view = gfx.GetStereoView();
+  const bool split = mode == RenderStereoMode::SPLIT_HORIZONTAL ||
+                     mode == RenderStereoMode::SPLIT_VERTICAL;
+  const bool monoFallback = !split && mode != RenderStereoMode::MONO &&
+                            mode != RenderStereoMode::OFF;
+  if (monoFallback)
+  {
+    // GLES cannot mix eye channels. Preserve a correct left-eye picture as
+    // Kodi switches modes, including when a stored mode isn't offered now.
+    gfx.SetStereoMode(RenderStereoMode::MONO);
+    if (view == RenderStereoView::RIGHT)
+      return true;
+  }
+
+  const auto& stereo = buffer.doviSourcePicture->stereoMode;
+  if (!stereo.empty() && stereo != "mono" && stereo != "left_right" && stereo != "right_left")
+    return false;
+  const bool packed = stereo == "left_right" || stereo == "right_left";
+  const auto layout = m_format == AV_PIX_FMT_YUV420P10LE ?
+      DVBRIDGE_YUV420P10 : DVBRIDGE_YUV444P10;
+  dvbridge_gl_plane planes[3]{};
+  for (unsigned i = 0; i < 3; ++i)
+  {
+    const auto& source = buffer.fields[FIELD_FULL][i];
+    planes[i] = {source.id, static_cast<int>(source.texwidth), static_cast<int>(source.texheight)};
+  }
+
+  if (!m_p20Renderer)
+    m_p20Renderer = std::make_unique<CP20GLESRenderer>();
+  const auto draw = [&]() {
+    CRect source, dest, windowRect;
+    GetVideoRect(source, dest, windowRect);
+    return m_p20Renderer->Render(layout, planes, m_sourceWidth, m_sourceHeight, packed,
+                                source, gfx.StereoCorrection(dest), window->GetWidth(),
+                                window->GetHeight(), m_passthroughHDR, !m_fullRange,
+                                buffer.doviSourcePicture->chroma_position, buffer.doviMetadata);
+  };
+  if (view != RenderStereoView::OFF || (!split && !monoFallback &&
+                                        mode != RenderStereoMode::MONO))
+    return draw();
+
+  // The HDR GUI compositor draws movie video after the GUI's two eye passes.
+  // At that point Kodi has set its view back to OFF, but the HDMI raster still
+  // has two eye slots (and may have an active-space gap between them).
+  gfx.SetStereoView(RenderStereoView::LEFT);
+  ManageRenderArea();
+  bool rendered = draw();
+  if (split && rendered)
+  {
+    gfx.SetStereoView(RenderStereoView::RIGHT);
+    ManageRenderArea();
+    rendered = draw();
+  }
+  gfx.SetStereoView(view);
+  ManageRenderArea();
+  return rendered;
+}
+
 bool CLinuxRendererGLES::RenderDVBridge(int index)
 {
   auto* window=dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(CServiceBroker::GetWinSystem());
@@ -1796,6 +2042,27 @@ dvbridge_geometry CLinuxRendererGLES::DVBridgeGeometry()
   const auto& context = window->GetGfxContext();
   if (width <= 0 || height <= 0 || context.GetWidth() <= 0 || context.GetHeight() <= 0)
     return {};
+  if (view.Width() > 0 && view.Height() > 0 && m_sourceWidth > 0 && m_sourceHeight > 0 &&
+      KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::ToneCurvePreviewActive())
+  {
+    constexpr int editor = 12991, comparison = 12994;
+    const auto& windows = CServiceBroker::GetGUI()->GetWindowManager();
+    if (windows.IsWindowActive(editor) && !windows.IsWindowActive(comparison))
+    {
+      // Fit the full width and crop vertically around the center of the pattern.
+      const float pixelRatio = context.GetResInfo().fPixelRatio;
+      const float scale = view.Width() * pixelRatio / static_cast<float>(m_sourceWidth);
+      if (scale > 0)
+      {
+        const float sourceHeight = static_cast<float>(m_sourceHeight);
+        const float fittedHeight = sourceHeight * scale;
+        const float cropY = std::max(0.0f, (fittedHeight - view.Height()) / (2 * scale));
+        const float padY = std::max(0.0f, (view.Height() - fittedHeight) / 2);
+        source.SetRect(0, cropY, static_cast<float>(m_sourceWidth), sourceHeight - cropY);
+        dest.SetRect(view.x1, view.y1 + padY, view.x2, view.y2 - padY);
+      }
+    }
+  }
   const CRect original = dest;
   dest.Intersect(CRect(0, 0, context.GetWidth(), context.GetHeight()));
   if (dest.Width() <= 0 || dest.Height() <= 0 || original.Width() <= 0 || original.Height() <= 0)
@@ -1819,11 +2086,13 @@ dvbridge_geometry CLinuxRendererGLES::DVBridgeGeometry()
 #endif
 
 #ifdef HAVE_DVBRIDGE
-bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
+bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset, bool rule, bool& rejected)
 {
+  auto& slots = rule ? m_ruleShaderUpscaler : m_shaderUpscaler;
   const auto& buf = m_buffers[index];
   using namespace KODI::VIDEO::UPSCALER;
   const bool external = UsesExternalHooks(preset);
+  const bool compute = UsesComputeHooks(preset);
   const bool hdr = m_passthroughHDR;
   const bool pq = buf.m_srcColTransfer == AVCOL_TRC_SMPTE2084;
   const bool hlg = buf.m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67;
@@ -1831,7 +2100,7 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
                                                   buf.m_srcPrimaries, buf.m_srcColTransfer);
   if (m_currentField != FIELD_FULL || m_renderOrientation || m_toneMap ||
       m_textureTarget != GL_TEXTURE_2D || !sourceColor ||
-      m_videoSettings.m_Brightness != 50.f || m_videoSettings.m_Contrast != 50.f ||
+      EffectiveBrightness() != 50.f || EffectiveContrast() != 50.f ||
       glIsEnabled(GL_BLEND))
     return false;
 
@@ -1844,7 +2113,7 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
   CRect src, dst, view;
   GetVideoRect(src, dst, view);
   // All bundled CNN presets need enlargement on both axes.
-  if ((!external && (dst.Width() <= 1.3f * src.Width() || dst.Height() <= 1.3f * src.Height())) ||
+  if ((!external && !CnnEnlargement(src.Width(), src.Height(), dst.Width(), dst.Height())) ||
       src.Width() <= 0 || src.Height() <= 0)
     return false;
   const auto format = GetShaderFormat();
@@ -1870,18 +2139,18 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
     if (!request)
       return false;
   }
-  if (!m_shaderUpscaler || m_shaderUpscaler->preset != preset ||
-      (request && m_shaderUpscaler->externalKey != request->key))
+  auto& cache = slots[0];
+  if (!ReuseShaderUpscaler(slots, preset, request ? std::optional{request->key} : std::nullopt))
   {
-    m_shaderUpscaler = std::make_unique<ShaderUpscaler>();
-    m_shaderUpscaler->ready = m_shaderUpscaler->Load(preset, request);
-    if (!m_shaderUpscaler->ready)
+    cache = std::make_unique<ShaderUpscaler>();
+    cache->ready = cache->Load(preset, request);
+    if (!cache->ready)
       CLog::Log(LOGWARNING, "Unable to initialize video upscaler {}", preset);
   }
-  if (!m_shaderUpscaler->ready)
+  if (!cache->ready)
     return false;
 
-  auto& scaler = *m_shaderUpscaler;
+  auto& scaler = *cache;
   const pl_gpu gpu = scaler.gl->gpu;
   struct pl_frame image{};
   image.num_planes = sourceLayout.planes;
@@ -1944,10 +2213,24 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
       (scissor[0] == 0 && scissor[1] == 0 && scissor[2] == width && scissor[3] == height);
 
   bool rendered = false;
+  std::optional<NativeCurveDraw> curveDraw;
   const bool sourceReady = std::all_of(image.planes, image.planes + image.num_planes,
                                       [](const auto& plane) { return plane.texture != nullptr; });
   if (sourceReady && target && fullScissor)
   {
+    CB1::Processing::Config profile{};
+    if (hdr && (buf.curveSource == StreamHdrType::HDR_TYPE_HDR10 ||
+                buf.curveSource == StreamHdrType::HDR_TYPE_HLG))
+      curveDraw = PrepareNativeCurve(buf, m_currentField, &profile);
+    rejected = curveDraw && curveDraw->rejected;
+    if (rejected)
+    {
+      pl_tex_destroy(gpu, &output.planes[0].texture);
+      for (int i = 0; i < image.num_planes; ++i)
+        pl_tex_destroy(gpu, &image.planes[i].texture);
+      return false;
+    }
+
     glDisable(GL_SCISSOR_TEST);
     auto params = pl_render_default_params;
     // Kodi owns the pixels outside the video rectangle, including the GUI and bars.
@@ -1956,22 +2239,72 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
     params.num_hooks = static_cast<int>(scaler.hooks.size());
     params.upscaler = &pl_filter_bilinear;
     params.skip_caching_single_frame = true;
-    if (external)
+    pl_cb1_luminance_curve curve{};
+    bool graded = curveDraw && curveDraw->pixelsChanged;
+    if (graded)
     {
-      scaler.externalPasses.Reset();
-      params.info_callback = ObserveExternalPasses;
-      params.info_priv = &scaler.externalPasses;
+      curve.revision = profile.revision;
+      curve.count = profile.num_points;
+      curve.processing = &profile.processing;
+      curve.hdr_mapping = profile.hdr_mapping;
+      for (unsigned i = 0; i < curve.count; ++i)
+      {
+        curve.source[i] = profile.points[i].source_nits;
+        curve.output[i] = profile.points[i].output_nits;
+      }
     }
-    struct pl_frame adapted{};
-    const bool needsAdapter = external &&
-        ExternalNeedsAdapter(hdr, hlg, buf.m_srcFullRange, buf.m_srcBits);
-    const bool prepared = !needsAdapter ||
-        AdaptExternalInput(gpu, scaler.renderer, scaler.adaptedInput, image, externalSignal, adapted);
-    const bool drawn = prepared &&
-        pl_render_image(scaler.renderer, needsAdapter ? &adapted : &image, &output, &params);
-    const auto errors = pl_renderer_get_errors(scaler.renderer);
-    rendered = drawn && !errors.errors && !errors.num_disabled_hooks &&
-               (!external || scaler.externalPasses.AllExecuted());
+
+    bool drawn = false;
+    const auto draw = [&]() {
+      if (compute)
+      {
+        scaler.externalPasses.Reset();
+        params.info_callback = ObserveExternalPasses;
+        params.info_priv = &scaler.externalPasses;
+      }
+      struct pl_frame adapted{};
+      const bool needsAdapter = external &&
+          ExternalNeedsAdapter(hdr, hlg, buf.m_srcFullRange, buf.m_srcBits);
+      const bool prepared = !needsAdapter ||
+          AdaptExternalInput(gpu, scaler.renderer, scaler.adaptedInput, image, externalSignal, adapted);
+      if (!prepared)
+        return false;
+      const auto& input = needsAdapter ? adapted : image;
+      if (graded)
+      {
+        // Keep the native HDR carrier and let the profile own the luminance
+        // mapping in the scaler's video output pass.
+        auto profileInput = input;
+        auto profileOutput = output;
+        profileInput.color.hdr = profileOutput.color.hdr = {};
+        profileInput.color.hdr.max_luma = profileOutput.color.hdr.max_luma = hlg ? 1000.0f : 10000.0f;
+        auto gradeParams = params;
+        gradeParams.peak_detect_params = nullptr;
+        drawn = pl_render_image_cb1_curve(scaler.renderer, &profileInput, &profileOutput, &gradeParams, &curve);
+      }
+      else
+        drawn = pl_render_image(scaler.renderer, &input, &output, &params);
+      const auto errors = pl_renderer_get_errors(scaler.renderer);
+      return drawn && !errors.errors && !errors.num_disabled_hooks &&
+                 (!compute || scaler.externalPasses.AllExecuted());
+    };
+    const auto repeat = [&](uint64_t gradeRevision) {
+      return scaler.redraw.Render(buf.shaderPicture, m_fps,
+          CServiceBroker::GetWinSystem()->GetGfxContext().GetFPS(), image.crop, output,
+          framebuffer, draw, gradeRevision);
+    };
+    rendered = repeat(graded ? curveDraw->redrawRevision : 0);
+    if (!rendered && graded)
+    {
+      RefuseNativeCurve(*curveDraw, buf, curveDraw->curveId);
+      rejected = curveDraw->rejected;
+      graded = false;
+      if (!rejected)
+      {
+        pl_renderer_reset_errors(scaler.renderer, nullptr);
+        rendered = repeat(0);
+      }
+    }
     if (rendered && external && !scaler.reported)
     {
       CLog::Log(LOGDEBUG, "External video upscaler {} executed for {}x{} to {}x{} (signal {})",
@@ -1979,9 +2312,10 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
                 request->key.targetWidth, request->key.targetHeight, request->key.signal);
       scaler.reported = true;
     }
-    if (!rendered)
+    if (!rendered && !rejected)
     {
-      m_shaderUpscaler->ready = false;
+      cache->ready = false;
+      const auto errors = pl_renderer_get_errors(scaler.renderer);
       if (external)
         CLog::Log(LOGWARNING, "Video upscaler {} failed, using Kodi scaling "
                   "(drawn={}, errors={:#x}, disabled={}, passes={}/{}, source={}x{}, target={}x{}, "
@@ -1999,10 +2333,47 @@ bool CLinuxRendererGLES::RenderShaderUpscaler(int index, int preset)
   glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
   if (scissorEnabled)
     glEnable(GL_SCISSOR_TEST);
+  if (rendered)
+  {
+    if (!curveDraw)
+      curveDraw = PrepareUnsupportedNativeCurve(buf);
+    if (curveDraw && !curveDraw->rejected)
+    {
+      StageNativeCurve(*curveDraw, buf);
+      const bool studio = curveDraw->pixelsChanged && NativeStudioPeakRequested();
+      if (curveDraw->pixelsChanged && (curveDraw->dynamicSample || studio))
+      {
+        // Sample the original video cheaply. The scene estimator must not see
+        // the already mapped pixels or execute the shader upscaler a second time.
+        SampleNativeStudioPeak(*curveDraw, buf, [&](const float*) {
+          GLint replayFbo{}, replayViewport[4]{};
+          glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &replayFbo);
+          glGetIntegerv(GL_VIEWPORT, replayViewport);
+          pl_opengl_wrap_params replayTarget{};
+          replayTarget.framebuffer = replayFbo;
+          replayTarget.width = replayViewport[2];
+          replayTarget.height = replayViewport[3];
+          replayTarget.iformat = targetParams.iformat == GL_RGBA8 ? GL_RGBA8 : GL_RGB10_A2;
+          auto sample = output;
+          sample.planes[0].texture = pl_opengl_wrap(gpu, &replayTarget);
+          if (!sample.planes[0].texture)
+            return false;
+          sample.crop = {0, 0, static_cast<float>(replayViewport[2]),
+                                 static_cast<float>(replayViewport[3])};
+          auto params = pl_render_fast_params;
+          params.peak_detect_params = nullptr;
+          const bool ok = pl_render_image(scaler.renderer, &image, &sample, &params);
+          pl_tex_destroy(gpu, &sample.planes[0].texture);
+          return ok;
+        }, studio);
+      }
+    }
+    rejected = curveDraw && curveDraw->rejected;
+  }
   pl_tex_destroy(gpu, &output.planes[0].texture);
   for (int i = 0; i < image.num_planes; ++i)
     pl_tex_destroy(gpu, &image.planes[i].texture);
-  return rendered;
+  return rendered && !rejected;
 }
 #endif
 
@@ -2053,6 +2424,16 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
 #endif
     if (!window || !window->PrepareRendererFrame(picture, m_dvRequested))
       return false;
+    // The ordinary output owner already prepared the signal. Use that result
+    // for the first native draw instead of retaining the converted route's state.
+    if (!m_dvRequested)
+    {
+      if (const auto hdr = window->PreparedOrdinaryHDR(); hdr && *hdr != m_passthroughHDR)
+      {
+        m_passthroughHDR = *hdr;
+        m_reloadShaders = true;
+      }
+    }
     if (m_dvRequested && window->IsHdrComposite() && IsGuiLayer())
     {
       // The composite video pass must run after this frame's GUI and subtitles.
@@ -2067,8 +2448,22 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
       return false;
     }
   }
+  if (m_p20IPT)
+  {
+    ResetNativePeakLookahead();
+    const bool rendered = RenderP20(index);
+    AfterRenderHook(index);
+    if (rendered && window)
+    {
+      window->MarkDeferredOrdinaryVideoDrawn(*sourcePicture);
+      DVBRIDGE::PlaybackNotification::RenderedOrdinary(
+          m_buffers[index].videoBuffer ? m_buffers[index].videoBuffer->PlaybackGeneration() : 0);
+    }
+    return rendered;
+  }
   if (m_dvRequested)
   {
+    ResetNativePeakLookahead();
     m_reportedUpscaler = -2;
     const bool rendered = m_currentField == FIELD_FULL && RenderDVBridge(index);
     AfterRenderHook(index);
@@ -2081,15 +2476,30 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
 #endif
 #ifdef HAVE_DVBRIDGE
   int upscaler = -1;
-  const int preset = KODI::VIDEO::UPSCALER::Get(
-      m_sourceWidth, m_sourceHeight, KODI::VIDEO::UPSCALER::KODI_DEFAULT);
-  if (KODI::VIDEO::UPSCALER::UsesShaderHooks(preset) && RenderShaderUpscaler(index, preset))
-    upscaler = preset;
+  const int preset = KODI::VIDEO::UPSCALER::Get(KODI::VIDEO::UPSCALER::KODI_DEFAULT);
+  bool rejected = false;
+  const int applied = KODI::VIDEO::UPSCALER::DrawPreferredShader(preset, KODI::VIDEO::UPSCALER::RuleMethod(m_sourceWidth, m_sourceHeight),
+      EffectiveScalingMethod(),
+      [&](int method) { return Supports(static_cast<ESCALINGMETHOD>(method)); },
+      [&](int method, bool rule) { return !rejected && RenderShaderUpscaler(index, method, rule, rejected); });
+  if (rejected)
+  {
+    AfterRenderHook(index);
+    return false;
+  }
+  if (applied != KODI::VIDEO::UPSCALER::KODI_DEFAULT)
+    upscaler = applied;
   else
 #endif
   if (RenderHook(index))
   {
-    ;
+#ifdef HAVE_DVBRIDGE
+    if (auto draw = PrepareUnsupportedNativeCurve(m_buffers[index]))
+    {
+      if (draw->rejected) { AfterRenderHook(index); return false; }
+      StageNativeCurve(*draw, m_buffers[index], false);
+    }
+#endif
   }
   else if (m_renderMethod & RENDER_GLSL)
   {
@@ -2099,14 +2509,44 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
     case RQ_LOW:
     case RQ_SINGLEPASS:
     {
-      RenderSinglePass(index, m_currentField);
+      if (!RenderSinglePass(index, m_currentField))
+      {
+        AfterRenderHook(index);
+        return false;
+      }
       VerifyGLState();
       break;
     }
     case RQ_MULTIPASS:
     {
-      RenderToFBO(index, m_currentField);
-      RenderFromFBO();
+      CheckVideoParameters(index);
+#ifdef HAVE_DVBRIDGE
+      const auto& buffer = m_buffers[index];
+      // HDR10+ native curve admission still owns its exact-pixel transport.
+      auto draw = buffer.curveSource != StreamHdrType::HDR_TYPE_HDR10PLUS
+          ? PrepareNativeCurve(buffer, m_currentField, nullptr, true)
+          : PrepareUnsupportedNativeCurve(buffer);
+      if (draw && draw->rejected) { AfterRenderHook(index); return false; }
+      const bool firstPass = RenderToFBO(index, m_currentField, draw ? &*draw : nullptr);
+#else
+      const bool firstPass = RenderToFBO(index, m_currentField);
+#endif
+      if (!firstPass || !RenderFromFBO())
+      {
+#ifdef HAVE_DVBRIDGE
+        if (draw)
+          AbandonNativeCurveFrame();
+#endif
+        AfterRenderHook(index);
+        return false;
+      }
+#ifdef HAVE_DVBRIDGE
+      if (draw)
+      {
+        StageNativeCurve(*draw, buffer);
+        SampleNativeYuvPeak(*draw, buffer);
+      }
+#endif
       VerifyGLState();
       break;
     }
@@ -2168,12 +2608,569 @@ bool CLinuxRendererGLES::Render(unsigned int flags, int index)
   return true;
 }
 
-void CLinuxRendererGLES::RenderSinglePass(int index, int field)
+#ifdef HAVE_DVBRIDGE
+void CLinuxRendererGLES::RefuseNativeCurve(NativeCurveDraw& draw, const CPictureBuffer& buffer,
+                                          uint64_t requested, bool canPresentNone)
+{
+  auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
+      CServiceBroker::GetWinSystem());
+  const bool studio = DVBRIDGE::StudioDraftMatches(
+      buffer.informationGeneration,draw.selectionRevision,draw.selectionRevision);
+  if ((!requested && !studio) || !window)
+    return;
+  if (DVBRIDGE::AwaitingCurveSwitch(draw.selectionRevision) &&
+      (!canPresentNone || (!DVBRIDGE::CurveSwitchMatches(buffer.informationGeneration, draw.selectionRevision, 0, 0) &&
+      !DVBRIDGE::PermitInheritedCurveRefusal(buffer.informationGeneration, draw.selectionRevision, requested))))
+    draw.rejected = window->RejectNativeToneCurve(buffer.informationGeneration, draw.selectionRevision);
+  const auto key = std::make_tuple(buffer.informationGeneration, draw.selectionRevision, requested);
+  if (!studio && !draw.rejected && key != m_nativeCurveRefusal)
+  {
+    CLog::Log(LOGWARNING, "CB1 native tone curve unavailable for this renderer or output");
+    const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning,
+                                         strings.Get(42625), strings.Get(42627));
+    m_nativeCurveRefusal = key;
+  }
+  draw.curveId = draw.profileRevision = 0;
+  draw.name.clear();
+  draw.pixelsChanged = false;
+  draw.resourceRevision = 0;
+  draw.lut = nullptr;
+  m_nativeCurveDomain = 0;
+}
+
+namespace
+{
+std::optional<CB1::ToneCurves::CurveCircuit> NativeCircuitForFrame(
+    StreamHdrType type, const DVBRIDGE::OutputPreferences& preferences)
+{
+  using CB1::ToneCurves::CurveCircuit;
+  if (type == StreamHdrType::HDR_TYPE_DOLBYVISION && preferences.output == DVBRIDGE::OutputMode::Disabled)
+    return CurveCircuit::DvKodiDefault;
+  if (type==StreamHdrType::HDR_TYPE_HDR10PLUS &&
+      preferences.hdr10PlusSource==DVBRIDGE::HDR10SourceMode::HDR10PlusPassthrough)
+    return CurveCircuit::Hdr10PlusNative;
+  if (type == StreamHdrType::HDR_TYPE_HDR10PLUS && preferences.hdr10PlusSource == DVBRIDGE::HDR10SourceMode::Native)
+    return CurveCircuit::Hdr10PlusKodiDefault;
+  if (type == StreamHdrType::HDR_TYPE_HLG && preferences.hlgSource == DVBRIDGE::HLGSourceMode::Native)
+    return CurveCircuit::HlgNative;
+  if (type == StreamHdrType::HDR_TYPE_HDR10 && preferences.hdr10Source == DVBRIDGE::HDR10SourceMode::Native)
+    return CurveCircuit::Hdr10Native;
+  if (type == StreamHdrType::HDR_TYPE_NONE && preferences.sdrSource == DVBRIDGE::SDRSourceMode::Native)
+    return CurveCircuit::SdrDefault;
+  return {};
+}
+
+NativeCurveDomain DomainForNativeCircuit(CB1::ToneCurves::CurveCircuit circuit)
+{
+  using CB1::ToneCurves::CurveCircuit;
+  if (circuit == CurveCircuit::HlgNative)
+    return NativeCurveDomain::Hlg2020;
+  return circuit == CurveCircuit::SdrDefault ? NativeCurveDomain::Sdr709 : NativeCurveDomain::Pq2020;
+}
+}
+
+bool CLinuxRendererGLES::EnsureNativeCurveShader(int domain)
+{
+  const auto filter = UsesSinglePassConvolution() ? m_scalingMethod : VS_SCALINGMETHOD_MAX;
+  if (m_nativeCurveCompiledDomain == domain && m_nativeCurveCompiledFilter == filter)
+    return m_nativeCurveShader != nullptr;
+  m_nativeCurveShader.reset();
+  m_nativeCurveCompiledDomain = domain;
+  m_nativeCurveCompiledFilter = filter;
+  m_nativeCurveProgram = 0;
+  if (!m_pYUVProgShader)
+    return false;
+  const auto dstPrimaries = static_cast<NativeCurveDomain>(domain) == NativeCurveDomain::Sdr709 ?
+      AVCOL_PRI_BT709 : AVCOL_PRI_BT2020;
+  std::unique_ptr<Shaders::GLES::BaseYUV2RGBGLSLShader> corrected;
+  if (filter != VS_SCALINGMETHOD_MAX)
+    corrected = std::make_unique<YUV2RGBFilterShader>(
+        GetShaderFormat(), dstPrimaries, m_srcPrimaries, false, m_toneMapMethod,
+        filter, m_useDithering, static_cast<NativeCurveDomain>(domain));
+  else
+    corrected = std::make_unique<YUV2RGBProgressiveShader>(
+        GetShaderFormat(), dstPrimaries, m_srcPrimaries, false, m_toneMapMethod,
+        m_useDithering, static_cast<NativeCurveDomain>(domain));
+  corrected->SetConvertFullColorRange(m_fullRange);
+  corrected->CopyDitherUniformsFrom(*m_pYUVProgShader);
+  if (!corrected->CompileAndLink())
+    return false;
+  m_nativeCurveShader = std::move(corrected);
+  return true;
+}
+std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareUnsupportedNativeCurve(
+    const CPictureBuffer& buffer)
+{
+  ResetNativePeakLookahead();
+  using namespace CB1::ToneCurves;
+  if (!buffer.informationGeneration || !buffer.sourceSerial ||
+      (buffer.curveSource != StreamHdrType::HDR_TYPE_HDR10 && buffer.curveSource != StreamHdrType::HDR_TYPE_HLG &&
+       buffer.curveSource != StreamHdrType::HDR_TYPE_DOLBYVISION && buffer.curveSource != StreamHdrType::HDR_TYPE_HDR10PLUS &&
+       buffer.curveSource != StreamHdrType::HDR_TYPE_NONE))
+    return {};
+  const auto rawSDR=buffer.curveSource==StreamHdrType::HDR_TYPE_NONE ?
+      DVBRIDGE::NativeSDRFramePreferences(static_cast<size_t>(CurveCircuit::SdrDefault)) : std::nullopt;
+  const auto preferences=rawSDR ? *rawSDR : DVBRIDGE::FrameOutputSettings();
+  const auto native = NativeCircuitForFrame(buffer.curveSource, preferences);
+  if (!native)
+    return {};
+  NativeCurveDraw draw{};
+  draw.circuit = *native;
+  draw.selectionRevision = preferences.revision;
+  if (draw.circuit == CurveCircuit::Hdr10PlusNative &&
+      !KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::HDR10PlusCurveLab())
+  {
+    // A read-only receipt is needed before Studio can request its first capture.
+    // Never admit a profile or alter the original HDR10+ signal.
+    if (DVBRIDGE::AwaitingCurveSwitch(draw.selectionRevision))
+      return {};
+    return draw;
+  }
+  if (preferences.processingTweaks != ProcessingTweaksActive())
+  {
+    draw.rejected = true;
+    return draw;
+  }
+  RefuseNativeCurve(draw, buffer, preferences.curveChoices[static_cast<size_t>(draw.circuit)]);
+  return draw;
+}
+
+void CLinuxRendererGLES::AbandonNativeCurveFrame()
+{
+  if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
+          CServiceBroker::GetWinSystem()))
+    window->AbandonNativeToneCurveFrame();
+}
+
+bool CLinuxRendererGLES::NativeStudioPeakRequested() const
+{
+  const auto capture = CServiceBroker::GetCaptureService();
+  return m_nativeCurveAlpha == 1.0f && capture && capture->TakeStudioPeakRequest();
+}
+
+void CLinuxRendererGLES::SampleNativeStudioPeak(const NativeCurveDraw& draw,
+                                               const CPictureBuffer& buffer,
+                                               const std::function<bool(const float*)>& replay,
+                                               bool studio, bool analyzer)
+{
+  using namespace CB1::ToneCurves;
+  using KODI::UTILS::Eotf;
+  using KODI::UTILS::Colorimetry;
+  auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
+      CServiceBroker::GetWinSystem());
+  if (!window || (!replay && (glIsEnabled(GL_BLEND) || glIsEnabled(GL_DEPTH_TEST) ||
+                               glIsEnabled(GL_STENCIL_TEST))))
+    return;
+
+  // Sample only fully covered video pixels, not letterbox or previously drawn UI.
+  GLint view[4]{};
+  glGetIntegerv(GL_VIEWPORT, view);
+  float x[4], y[4], z{};
+  for (unsigned i = 0; i < 4; ++i)
+  {
+    if (!CMatrixGL::Project(m_rotatedDestCoords[i].x, m_rotatedDestCoords[i].y, 0,
+                            glMatrixModview.Get(), glMatrixProject.Get(), view,
+                            &x[i], &y[i], &z) || !std::isfinite(x[i]) || !std::isfinite(y[i]))
+      return;
+  }
+  const auto [left, right] = std::minmax_element(std::begin(x), std::end(x));
+  const auto [bottom, top] = std::minmax_element(std::begin(y), std::end(y));
+  for (unsigned i = 0; i < 4; ++i)
+    if ((std::abs(x[i] - *left) > 0.01f && std::abs(x[i] - *right) > 0.01f) ||
+        (std::abs(y[i] - *bottom) > 0.01f && std::abs(y[i] - *top) > 0.01f))
+      return;
+  int x1 = std::max({0, view[0], static_cast<int>(std::floor(*left + 0.5f))});
+  int x2 = std::min({static_cast<int>(window->GetWidth()), view[0] + view[2],
+                     static_cast<int>(std::ceil(*right - 0.5f))});
+  int y1 = std::max({0, view[1], static_cast<int>(std::floor(*bottom + 0.5f))});
+  int y2 = std::min({static_cast<int>(window->GetHeight()), view[1] + view[3],
+                     static_cast<int>(std::ceil(*top - 0.5f))});
+  if (glIsEnabled(GL_SCISSOR_TEST))
+  {
+    GLint scissor[4]{};
+    glGetIntegerv(GL_SCISSOR_BOX, scissor);
+    x1 = std::max(x1, scissor[0]); x2 = std::min(x2, scissor[0] + scissor[2]);
+    y1 = std::max(y1, scissor[1]); y2 = std::min(y2, scissor[1] + scissor[3]);
+  }
+  const int region[] = {x1, y1, x2 - x1, y2 - y1};
+  const auto eotf = window->GetEotf();
+  const auto colorimetry = window->GetColorimetry();
+  const bool wide = (draw.pixelsChanged && (eotf == Eotf::PQ || eotf == Eotf::HLG)) ||
+                    colorimetry == Colorimetry::BT2020_RGB ||
+                    colorimetry == Colorimetry::BT2020_YCC ||
+                    colorimetry == Colorimetry::BT2020_CYCC;
+  const auto domain = eotf == Eotf::PQ ? NativeCurveDomain::Pq2020 :
+                      eotf == Eotf::HLG ? NativeCurveDomain::Hlg2020 : NativeCurveDomain::Sdr709;
+  // CConvertMatrix uses normalized 10-bit endpoints; the dedicated SDR
+  // output gamut encoder instead uses the selected physical signal depth.
+  const bool sdrGamutConversion = domain == NativeCurveDomain::Sdr709 &&
+      (window->UsesNativeSDRBT2020() ||
+       (window->IsNativeSDRVideo() && buffer.m_srcPrimaries == AVCOL_PRI_BT2020 && !m_toneMap));
+  const auto [span, black] = KODI::WINDOWING::GBM::SDROutputRange(
+      !m_fullRange, sdrGamutConversion ? window->GetOutputBitDepth() : 10);
+  const NativePeakSignal signal{domain, wide, black, span};
+  if (analyzer)
+  {
+    const bool sameTransfer = !draw.pixelsChanged && !m_toneMap &&
+        ((domain == NativeCurveDomain::Pq2020 && buffer.m_srcColTransfer == AVCOL_TRC_SMPTE2084) ||
+         (domain == NativeCurveDomain::Hlg2020 && buffer.m_srcColTransfer == AVCOL_TRC_ARIB_STD_B67) ||
+         (domain == NativeCurveDomain::Sdr709 && buffer.curveSource == StreamHdrType::HDR_TYPE_NONE &&
+          !sdrGamutConversion));
+    window->StageNativeAnalyzer({buffer.informationGeneration,buffer.informationGeneration,
+                                 draw.selectionRevision,draw.curveId,draw.profileRevision},
+                                {buffer.sourceSerial,buffer.hdr10PlusCurvePts / DVD_TIME_BASE,
+                                 -1,-1,draw.dynamicPeak[0] > 0 ? draw.dynamicPeak[0] : -1},
+                                region,signal,sameTransfer);
+    return;
+  }
+  const float input = ReadNativeStudioPeak(region, signal, replay, m_nativeDynamicPeak.get(),
+      studio, {buffer.sourceSerial, buffer.hdr10PlusCurvePts});
+  if (!studio)
+    return;
+  // A corrected draw is already in the film framebuffer. Its input replay
+  // excludes the profile, while this bounded read measures its actual output.
+  const bool isolated = !glIsEnabled(GL_BLEND) && !glIsEnabled(GL_DEPTH_TEST) &&
+                        !glIsEnabled(GL_STENCIL_TEST);
+  const float output = !replay ? input : isolated ? ReadNativeStudioPeak(region, signal) : -1.0f;
+  window->StageNativeStudioPeak({buffer.informationGeneration, buffer.informationGeneration,
+      buffer.sourceSerial, draw.selectionRevision, draw.curveId, draw.profileRevision}, input, output,
+      draw.dynamicPeak);
+}
+
+void CLinuxRendererGLES::StageNativeCurve(const NativeCurveDraw& draw, const CPictureBuffer& buffer,
+                                         bool sample)
+{
+  if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
+          CServiceBroker::GetWinSystem()))
+  {
+    window->StageNativeToneCurve(buffer.informationGeneration, buffer.sourceSerial,
+        draw.selectionRevision, draw.curveId, draw.profileRevision, draw.name, draw.circuit,
+        draw.pixelsChanged, draw.available, draw.resourceRevision);
+    if (sample && KODI::RENDERING::CAPTURE::VideoAnalyzer().Active())
+      SampleNativeStudioPeak(draw, buffer, {}, false, true);
+    if (sample && !draw.pixelsChanged && NativeStudioPeakRequested())
+      SampleNativeStudioPeak(draw, buffer);
+  }
+}
+void CLinuxRendererGLES::ResetNativePeakLookahead()
+{
+  if (m_nativeDynamicPeak && m_nativeDynamicPeak->UsesLookahead())
+    m_nativeDynamicPeak.reset();
+}
+
+std::optional<CLinuxRendererGLES::NativeCurveDraw> CLinuxRendererGLES::PrepareNativeCurve(
+    const CPictureBuffer& buffer, int field, CB1::Processing::Config* scaledProfile,
+    bool multipass)
+{
+  using namespace CB1::ToneCurves;
+  auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
+      CServiceBroker::GetWinSystem());
+  m_nativeCurveDomain = 0;
+  if (!window || !buffer.informationGeneration || !buffer.sourceSerial)
+  {
+    ResetNativePeakLookahead();
+    return {};
+  }
+  const auto rawSDR=buffer.curveSource==StreamHdrType::HDR_TYPE_NONE ?
+      DVBRIDGE::NativeSDRFramePreferences(static_cast<size_t>(CurveCircuit::SdrDefault)) : std::nullopt;
+  const auto preferences=rawSDR ? *rawSDR : DVBRIDGE::FrameOutputSettings();
+  const auto native = NativeCircuitForFrame(buffer.curveSource, preferences);
+  if (!native)
+  {
+    ResetNativePeakLookahead();
+    return {};
+  }
+  const auto circuit = *native;
+  if (circuit != CurveCircuit::Hdr10Native)
+    ResetNativePeakLookahead();
+  const auto format = DomainForNativeCircuit(circuit);
+  NativeCurveDraw draw{};
+  draw.circuit = circuit;
+  draw.selectionRevision = preferences.revision;
+  if (draw.circuit == CurveCircuit::Hdr10PlusNative &&
+      !KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::HDR10PlusCurveLab())
+  {
+    // A read-only receipt is needed before Studio can request its first capture.
+    // Never admit a profile or alter the original HDR10+ signal.
+    if (DVBRIDGE::AwaitingCurveSwitch(draw.selectionRevision))
+      return {};
+    return draw;
+  }
+  if (preferences.processingTweaks != ProcessingTweaksActive())
+  {
+    draw.rejected = true;
+    return draw;
+  }
+  const uint64_t requested = preferences.curveChoices[static_cast<size_t>(circuit)];
+  const auto geometry = DVBridgeGeometry();
+  const bool nativeUpscaling = geometry.source_width > 0 && geometry.source_height > 0 &&
+      geometry.width >= geometry.source_width && geometry.height >= geometry.source_height &&
+      int64_t{geometry.width} * geometry.source_height == int64_t{geometry.height} * geometry.source_width &&
+      geometry.crop[0] == 0 &&
+      geometry.crop[1] == 0 && geometry.crop[2] == geometry.source_width &&
+      geometry.crop[3] == geometry.source_height &&
+      geometry.placement[2] - geometry.placement[0] == geometry.width &&
+      geometry.placement[3] - geometry.placement[1] == geometry.height &&
+      std::floor(geometry.placement[0]) == geometry.placement[0] &&
+      std::floor(geometry.placement[1]) == geometry.placement[1];
+  const int domain = static_cast<int>(format);
+  const bool hdr = format != NativeCurveDomain::Sdr709;
+  const bool hlg = format == NativeCurveDomain::Hlg2020;
+  const bool signal = hdr ?
+      m_passthroughHDR && window->GetEotf() == (hlg ? KODI::UTILS::Eotf::HLG : KODI::UTILS::Eotf::PQ) &&
+          window->GetOutputBitDepth() >= 10 && buffer.m_srcPrimaries == AVCOL_PRI_BT2020 &&
+          buffer.m_srcColSpace == AVCOL_SPC_BT2020_NCL &&
+          buffer.m_srcColTransfer == (hlg ? AVCOL_TRC_ARIB_STD_B67 : AVCOL_TRC_SMPTE2084) :
+      !m_passthroughHDR && !window->UsesNativeSDRBT2020() && !m_shaderSDRBT2020 &&
+          buffer.m_srcPrimaries == AVCOL_PRI_BT709 && buffer.m_srcColSpace == AVCOL_SPC_BT709 &&
+          buffer.m_srcColTransfer == AVCOL_TRC_BT709;
+  draw.available = window->ToneCurveGPUAvailable() &&
+      field == FIELD_FULL && !m_toneMap && !m_renderOrientation && nativeUpscaling && signal &&
+      EffectiveBrightness() == 50 && EffectiveContrast() == 50 &&
+      (scaledProfile || multipass || UsesSinglePassConvolution() ||
+       m_scalingMethod == VS_SCALINGMETHOD_NEAREST || m_scalingMethod == VS_SCALINGMETHOD_LINEAR);
+  if (circuit==CurveCircuit::Hdr10PlusNative)
+  {
+    const bool exact=draw.available && !m_useDithering && geometry.width==geometry.source_width &&
+        geometry.height==geometry.source_height && geometry.placement[0]==0 && geometry.placement[1]==0 &&
+        geometry.target_width==geometry.width && geometry.target_height==geometry.height;
+    const int reason=window->NativePlusAdmission(buffer.hdr10PlusCurveSource,draw.selectionRevision,
+                                                buffer.hdr10PlusCurvePts,exact);
+    draw.available=!reason;
+    if (requested && reason)
+      window->BlockHDR10PlusCurve(buffer.informationGeneration,draw.selectionRevision,reason);
+    if (requested && window->HDR10PlusCurveBlocked(buffer.informationGeneration,draw.selectionRevision))
+    {
+      if (DVBRIDGE::AwaitingCurveSwitch(draw.selectionRevision))
+        draw.rejected=window->RejectNativeToneCurve(buffer.informationGeneration,draw.selectionRevision);
+      return draw;
+    }
+  }
+  if (IsKodiDefaultPQ(circuit))
+  {
+    draw.available &= buffer.staticPQBase;
+    // The ordinary first picture establishes its committed signal and dynamic-packet ownership.
+    if (draw.available && !window->NativeKodiPQReady(buffer.informationGeneration, circuit))
+    {
+      draw.available = false;
+      if (!DVBRIDGE::AwaitingCurveSwitch(draw.selectionRevision))
+        return draw;
+    }
+  }
+  if (!HasCurveChoice(circuit, preferences))
+  {
+    m_nativeDynamicPeak.reset();
+    return draw;
+  }
+  if (!draw.available)
+  {
+    ResetNativePeakLookahead();
+    RefuseNativeCurve(draw, buffer, requested);
+    return draw;
+  }
+  CB1::Processing::Config config{};
+  config.source_hdr = config.output_hdr10 = hdr;
+  config.target_nits = hlg ? 1000.0f : hdr ? 10000.0f : 100.0f;
+  config.sdr_white_nits = hdr ? 203.0f : 100.0f;
+  config.sdr_gamma = 2.4f;
+  config.gamut = hdr ? DVBRIDGE_GAMUT_BT2020 : DVBRIDGE_GAMUT_BT709;
+  auto resolved = RunningCurves::Get().ConfiguredCurve(circuit, config, preferences, draw.name);
+  if (!resolved)
+  {
+    ResetNativePeakLookahead();
+    RefuseNativeCurve(draw, buffer, requested);
+    return draw;
+  }
+  auto base = resolved->hdr_mapping;
+  if (pl_cb1_dynamic_mapping(base.mode) && hdr && !hlg && buffer.hasDisplayMetadata &&
+      buffer.displayMetadata.has_luminance)
+  {
+    const auto peak = av_q2d(buffer.displayMetadata.max_luminance);
+    if (peak > 0 && peak <= 10000)
+      base.dynamic.fallback_peak = peak;
+  }
+  if (pl_cb1_dynamic_mapping(base.mode) && (base.dynamic.strength || base.dynamic.limit_highlights))
+  {
+    if (!m_nativeDynamicPeak)
+      m_nativeDynamicPeak = std::make_unique<NativeDynamicPeak>();
+    const bool lookaheadEligible = circuit == CurveCircuit::Hdr10Native &&
+        !scaledProfile && !multipass && !UsesSinglePassConvolution() &&
+        m_fps >= 23.9f && m_fps <= 24.1f && buffer.curveSource == StreamHdrType::HDR_TYPE_HDR10 &&
+        !buffer.doviMetadata.Size() && SupportsNativePeakLookahead() &&
+        window->GetDrm() && window->GetDrm()->IsAmdGpu();
+    draw.lookahead = UsePeakLookahead(resolved->lookAhead, lookaheadEligible, PeakLookaheadDepth());
+    base.source_peak = m_nativeDynamicPeak->Begin(buffer.informationGeneration, resolved->revision,
+        {buffer.sourceSerial, buffer.hdr10PlusCurvePts}, base.dynamic.adaptation_speed,
+        draw.lookahead);
+    draw.dynamicSample = m_nativeDynamicPeak->WantsSample();
+    if (base.mode == PL_CB1_BASE_DYNAMIC_LIBPLACEBO || pl_cb1_dynamic_expansion_mapping(base.mode))
+      base.dynamic.scene_average = m_nativeDynamicPeak->AverageNits();
+  }
+  else
+    m_nativeDynamicPeak.reset();
+  if (pl_cb1_dynamic_mapping(base.mode))
+    draw.dynamicPeak = {m_nativeDynamicPeak && m_nativeDynamicPeak->Unavailable() ? -1 : base.source_peak,
+        base.dynamic.fallback_peak, m_nativeDynamicPeak ? m_nativeDynamicPeak->AverageNits() : 0};
+  const auto peakKey = std::hash<float>{}(base.source_peak) ^
+      (std::hash<float>{}(base.dynamic.fallback_peak) << 1) ^
+      (std::hash<float>{}(base.dynamic.scene_average) << 2);
+  const NativeCurveKey key{circuit, resolved->profile_id, resolved->profile_revision,
+                           resolved->revision, peakKey};
+  if (scaledProfile)
+  {
+    draw.curveId = resolved->profile_id;
+    draw.profileRevision = resolved->profile_revision;
+    draw.pixelsChanged = resolved->num_points || pl_cb1_processing_active(&resolved->processing) ||
+        pl_cb1_hdr_mapping_active(base);
+    if (draw.pixelsChanged && window->NativeHDR10PlusTransport())
+    {
+      // Wait until an ordinary frame clears the previous source's dynamic packet.
+      draw.available = false;
+      RefuseNativeCurve(draw, buffer, requested);
+      return draw;
+    }
+    if (m_scaledCurveKey != key)
+    {
+      // Scene changes invalidate the cached pixels without committing a new profile.
+      const bool sameProfile = std::get<0>(m_scaledCurveKey) == circuit &&
+          std::get<1>(m_scaledCurveKey) == resolved->profile_id &&
+          std::get<2>(m_scaledCurveKey) == resolved->profile_revision &&
+          std::get<3>(m_scaledCurveKey) == resolved->revision;
+      m_scaledRedrawRevision = DVBRIDGE::NextRevision();
+      if (!sameProfile)
+        m_scaledCurveRevision = m_scaledRedrawRevision;
+      m_scaledCurveKey = key;
+    }
+    draw.resourceRevision = m_scaledCurveRevision;
+    draw.redrawRevision = m_scaledRedrawRevision;
+    resolved->hdr_mapping = base;
+    *scaledProfile = std::move(*resolved);
+    return draw;
+  }
+  if (m_nativeToneCurve)
+  {
+    if (window->NativeToneCurveWasAccepted(buffer.informationGeneration, std::get<0>(m_nativeCurveKey),
+        std::get<1>(m_nativeCurveKey), std::get<2>(m_nativeCurveKey),
+        m_nativeToneCurve->ResourceRevision()))
+    {
+      m_acceptedNativeToneCurve = std::move(m_nativeToneCurve);
+      m_acceptedNativeCurveKey = m_nativeCurveKey;
+      m_nativeCurveKey = {};
+    }
+  }
+
+  if (m_acceptedNativeToneCurve && key == m_acceptedNativeCurveKey)
+    draw.lut = m_acceptedNativeToneCurve.get();
+  else
+  {
+    if (!m_nativeToneCurve || key != m_nativeCurveKey)
+    {
+      pl_cb1_luminance_curve profile{};
+      profile.revision = resolved->profile_revision;
+      profile.count = resolved->num_points;
+      profile.processing = &resolved->processing;
+      for (unsigned i = 0; i < profile.count; ++i)
+      {
+        profile.source[i] = resolved->points[i].source_nits;
+        profile.output[i] = resolved->points[i].output_nits;
+      }
+      // Scene updates only replace the video LUT contents. Keep the accepted
+      // profile transaction and normal async presentation for the same profile.
+      const auto* accepted = m_acceptedNativeToneCurve.get();
+      const uint64_t revision = pl_cb1_dynamic_mapping(base.mode) && accepted &&
+          std::get<0>(m_acceptedNativeCurveKey) == circuit &&
+          std::get<1>(m_acceptedNativeCurveKey) == resolved->profile_id &&
+          std::get<2>(m_acceptedNativeCurveKey) == resolved->profile_revision &&
+          std::get<3>(m_acceptedNativeCurveKey) == resolved->revision
+          ? accepted->ResourceRevision() : DVBRIDGE::NextRevision();
+      auto candidate = std::make_unique<NativeToneCurve>(revision);
+      if (!candidate->Prepare(format, profile, base))
+      {
+        draw.available = false;
+        RefuseNativeCurve(draw, buffer, requested);
+        return draw;
+      }
+      m_nativeToneCurve = std::move(candidate);
+      m_nativeCurveKey = key;
+    }
+    draw.lut = m_nativeToneCurve.get();
+  }
+  draw.curveId = resolved->profile_id;
+  draw.profileRevision = resolved->profile_revision;
+  draw.configRevision = resolved->revision;
+  draw.pixelsChanged = !draw.lut->Neutral();
+  draw.resourceRevision = draw.lut->ResourceRevision();
+  if (draw.pixelsChanged && circuit!=CurveCircuit::Hdr10PlusNative && window->NativeHDR10PlusTransport())
+  {
+    // An ordinary frame must clear the old VSIF before corrected pixels can reach scanout.
+    draw.available = false;
+    RefuseNativeCurve(draw, buffer, requested);
+    return draw;
+  }
+  if (draw.pixelsChanged)
+    m_nativeCurveDomain = domain;
+  return draw;
+}
+#endif
+
+#ifdef HAVE_DVBRIDGE
+bool CLinuxRendererGLES::SelectNativeCurveShader(
+    NativeCurveDraw& draw, const CPictureBuffer& buffer,
+    Shaders::GLES::BaseYUV2RGBGLSLShader*& shader, float alpha)
+{
+  if (!draw.pixelsChanged)
+    return true;
+
+  const NativeCurveKey key{draw.circuit, draw.curveId, draw.profileRevision,
+                           draw.configRevision, draw.resourceRevision};
+  const unsigned program = EnsureNativeCurveShader(m_nativeCurveDomain)
+      ? m_nativeCurveShader->ProgramHandle() : 0;
+  if (!program || ((program != m_nativeCurveProgram || m_nativeCurveFullRange != m_fullRange ||
+                    m_linkedNativeCurveKey != key) &&
+                   !draw.lut->Link(program, !m_fullRange)))
+  {
+    draw.available = false;
+    RefuseNativeCurve(draw, buffer, draw.curveId);
+    return !draw.rejected;
+  }
+  m_nativeCurveProgram = program;
+  m_nativeCurveFullRange = m_fullRange;
+  m_linkedNativeCurveKey = key;
+  shader = m_nativeCurveShader.get();
+  shader->SetAlpha(alpha);
+  shader->SetConvertFullColorRange(m_fullRange);
+  return true;
+}
+#endif
+
+bool CLinuxRendererGLES::RenderSinglePass(int index, int field)
 {
   CPictureBuffer &buf = m_buffers[index];
   CYuvPlane (&planes)[YuvImage::MAX_PLANES] = m_buffers[index].fields[field];
 
+#ifdef HAVE_DVBRIDGE
+  struct EndVideoGpuTrace
+  {
+    CB1::ToneCurves::NativeDtmGpuTrace* trace{};
+    ~EndVideoGpuTrace() { if (trace) trace->End(); }
+  } gpuTrace;
+  if (CB1::ToneCurves::TracePeakLookahead() && buf.sourceSerial &&
+      m_renderSystem->IsExtSupported("GL_EXT_disjoint_timer_query"))
+  {
+    if (!m_nativeDtmGpuTrace)
+      m_nativeDtmGpuTrace = std::make_unique<CB1::ToneCurves::NativeDtmGpuTrace>();
+    if (m_nativeDtmGpuTrace->Begin(buf.informationGeneration, buf.sourceSerial))
+      gpuTrace.trace = m_nativeDtmGpuTrace.get();
+  }
+#endif
+
   CheckVideoParameters(index);
+#ifdef HAVE_DVBRIDGE
+  auto curveDraw = PrepareNativeCurve(buf, field);
+  if (curveDraw && curveDraw->rejected)
+    return false;
+#endif
 
   if (m_reloadShaders)
   {
@@ -2205,9 +3202,20 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
   {
     pYUVShader = m_pYUVProgShader;
   }
-
-  pYUVShader->SetBlack(m_videoSettings.m_Brightness * 0.01f - 0.5f);
-  pYUVShader->SetContrast(m_videoSettings.m_Contrast * 0.02f);
+#ifdef HAVE_DVBRIDGE
+  if (curveDraw && !SelectNativeCurveShader(*curveDraw, buf, pYUVShader, m_nativeCurveAlpha))
+    return false;
+#endif
+  if (!pYUVShader)
+  {
+#ifdef HAVE_DVBRIDGE
+    if (curveDraw)
+      AbandonNativeCurveFrame();
+#endif
+    return false;
+  }
+  pYUVShader->SetBlack(EffectiveBrightness() * 0.01f - 0.5f);
+  pYUVShader->SetContrast(EffectiveContrast() * 0.02f);
   pYUVShader->SetWidth(planes[0].texwidth);
   pYUVShader->SetHeight(planes[0].texheight);
   pYUVShader->SetColParams(buf.m_srcColSpace, buf.m_srcBits, !buf.m_srcFullRange, buf.m_srcTextureBits);
@@ -2225,7 +3233,22 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
   }
 
   pYUVShader->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
-  pYUVShader->Enable();
+  if (!pYUVShader->Enable())
+  {
+#ifdef HAVE_DVBRIDGE
+    if (curveDraw)
+    {
+      if (curveDraw->curveId)
+        RefuseNativeCurve(*curveDraw, buf, curveDraw->curveId);
+      AbandonNativeCurveFrame();
+    }
+#endif
+    return false;
+  }
+#ifdef HAVE_DVBRIDGE
+  if (curveDraw && curveDraw->pixelsChanged)
+    curveDraw->lut->Bind();
+#endif
 
   GLubyte idx[4] = {0, 1, 3, 2}; // determines order of triangle strip
   GLfloat m_vert[4][3];
@@ -2264,6 +3287,11 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
   }
 
   glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, idx);
+#ifdef HAVE_DVBRIDGE
+  const bool curveDrawAccepted = !curveDraw || glGetError() == GL_NO_ERROR;
+  if (curveDraw && curveDraw->pixelsChanged)
+    curveDraw->lut->Unbind();
+#endif
 
   VerifyGLState();
 
@@ -2276,14 +3304,165 @@ void CLinuxRendererGLES::RenderSinglePass(int index, int field)
   glDisableVertexAttribArray(Vloc);
 
   VerifyGLState();
+#ifdef HAVE_DVBRIDGE
+  if (curveDraw)
+  {
+    if (!curveDrawAccepted)
+    {
+      if (curveDraw->curveId)
+        RefuseNativeCurve(*curveDraw, buf, curveDraw->curveId);
+      AbandonNativeCurveFrame();
+      return false;
+    }
+    if (curveDraw->pixelsChanged && curveDraw->circuit==CB1::ToneCurves::CurveCircuit::Hdr10PlusNative)
+    {
+      auto* win=dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(CServiceBroker::GetWinSystem());
+      if (!win || !win->CaptureNativePlus(buf.hdr10PlusCurveSource,curveDraw->selectionRevision,
+              curveDraw->curveId,curveDraw->profileRevision,buf.hdr10PlusCurvePts,!m_fullRange))
+      {
+        if (win) win->BlockHDR10PlusCurve(buf.informationGeneration,curveDraw->selectionRevision,42661);
+        AbandonNativeCurveFrame();
+        return false;
+      }
+    }
+    StageNativeCurve(*curveDraw, buf);
+    SampleNativeYuvPeak(*curveDraw, buf);
+  }
+#endif
+  return true;
 }
 
-void CLinuxRendererGLES::RenderToFBO(int index, int field)
+#ifdef HAVE_DVBRIDGE
+void CLinuxRendererGLES::SampleNativeYuvPeak(const NativeCurveDraw& draw, const CPictureBuffer& buf)
+{
+  using namespace CB1::ToneCurves;
+  const bool studio = draw.pixelsChanged && NativeStudioPeakRequested();
+  if (draw.dynamicSample && draw.lookahead && m_nativePeakLookaheadSlot >= 0 &&
+      m_nativeDynamicPeak->WantsLookaheadSample())
+  {
+    const int slot = m_nativePeakLookaheadSlot;
+    const auto& queued = m_buffers[slot];
+    const PeakFrame current{buf.sourceSerial, buf.hdr10PlusCurvePts};
+    const PeakFrame future{queued.sourceSerial, queued.hdr10PlusCurvePts};
+    if (FuturePeakFrame(current, future) && queued.informationGeneration == buf.informationGeneration &&
+        queued.curveSource == buf.curveSource && !queued.doviMetadata.Size() &&
+        queued.m_srcColSpace == buf.m_srcColSpace && queued.m_srcPrimaries == buf.m_srcPrimaries &&
+        queued.m_srcColTransfer == buf.m_srcColTransfer && queued.m_srcBits == buf.m_srcBits &&
+        queued.m_srcTextureBits == buf.m_srcTextureBits &&
+        queued.m_srcFullRange == buf.m_srcFullRange && !m_nativeDynamicPeak->HasSample(future) &&
+        UploadNativePeakTexture(slot))
+    {
+      ReplayNativeYuvPeak(draw, queued, false);
+      AfterRenderHook(slot);
+    }
+  }
+  if (studio || (draw.dynamicSample && m_nativeDynamicPeak->WantsCausalSample()))
+    ReplayNativeYuvPeak(draw, buf, studio);
+}
+
+void CLinuxRendererGLES::ReplayNativeYuvPeak(const NativeCurveDraw& draw,
+                                            const CPictureBuffer& buf,
+                                            bool studio)
+{
+  const auto& planes = buf.fields[FIELD_FULL];
+  // Read the original YUV image before the profile and before spatial filtering.
+  SampleNativeStudioPeak(draw, buf, [&](const float* projection)
+  {
+    auto* base = m_pYUVProgShader;
+    if (!base)
+      return false;
+    base->SetBlack(EffectiveBrightness() * 0.01f - 0.5f);
+    base->SetContrast(EffectiveContrast() * 0.02f);
+    base->SetWidth(planes[0].texwidth);
+    base->SetHeight(planes[0].texheight);
+    base->SetColParams(buf.m_srcColSpace, buf.m_srcBits, !buf.m_srcFullRange, buf.m_srcTextureBits);
+    base->SetDisplayMetadata(buf.hasDisplayMetadata, buf.displayMetadata,
+                             buf.hasLightMetadata, buf.lightMetadata);
+    base->SetToneMapParam(m_videoSettings.m_ToneMapParam);
+    base->SetAlpha(1.0f);
+    base->SetConvertFullColorRange(m_fullRange);
+    base->SetMatrices(projection, glMatrixModview.Get());
+
+    GLint oldVao{}, oldArray{}, oldDither{};
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &oldVao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &oldArray);
+    glActiveTexture(GL_TEXTURE4);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldDither);
+    GLint previous[3]{};
+    for (unsigned t = 0; t < 3; ++t)
+    {
+      glActiveTexture(GL_TEXTURE0 + t);
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous[t]);
+      glBindTexture(GL_TEXTURE_2D, planes[t].id);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    GLuint vao{}, vbo{};
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    bool ok = vao && vbo && glGetError() == GL_NO_ERROR && base->Enable();
+    if (ok)
+    {
+      struct Vertex
+      {
+        GLfloat position[3];
+        GLfloat tex[3][2];
+      };
+      Vertex vertices[4];
+      constexpr unsigned xSide[4]{0, 1, 0, 1}, ySide[4]{0, 0, 1, 1};
+      constexpr unsigned corner[4]{0, 1, 3, 2};
+      for (unsigned v = 0; v < 4; ++v)
+      {
+        const auto& dest = m_rotatedDestCoords[corner[v]];
+        vertices[v].position[0] = dest.x;
+        vertices[v].position[1] = dest.y;
+        vertices[v].position[2] = 0;
+        for (unsigned t = 0; t < 3; ++t)
+        {
+          vertices[v].tex[t][0] = xSide[v] ? planes[t].rect.x2 : planes[t].rect.x1;
+          vertices[v].tex[t][1] = ySide[v] ? planes[t].rect.y2 : planes[t].rect.y1;
+        }
+      }
+      glBindVertexArray(vao);
+      glBindBuffer(GL_ARRAY_BUFFER, vbo);
+      glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
+      const GLint attributes[] = {base->GetVertexLoc(), base->GetYcoordLoc(),
+                                   base->GetUcoordLoc(), base->GetVcoordLoc()};
+      glVertexAttribPointer(attributes[0], 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
+      for (unsigned t = 0; t < 3; ++t)
+        if (attributes[t + 1] >= 0)
+          glVertexAttribPointer(attributes[t + 1], 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+              reinterpret_cast<void*>(offsetof(Vertex, tex) + t * 2 * sizeof(GLfloat)));
+      for (const GLint a : attributes)
+        if (a >= 0)
+          glEnableVertexAttribArray(a);
+      // Dither follows the profile stage, not its input.
+      glUniform1f(glGetUniformLocation(base->ProgramHandle(), "m_ditherEnabled"), 0.0f);
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+      ok = glGetError() == GL_NO_ERROR;
+      base->Disable();
+    }
+    base->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
+    glBindVertexArray(oldVao);
+    glBindBuffer(GL_ARRAY_BUFFER, oldArray);
+    glDeleteVertexArrays(1, &vao);
+    glDeleteBuffers(1, &vbo);
+    glActiveTexture(GL_TEXTURE4);
+    glBindTexture(GL_TEXTURE_2D, oldDither);
+    for (unsigned t = 0; t < 3; ++t)
+    {
+      glActiveTexture(GL_TEXTURE0 + t);
+      glBindTexture(GL_TEXTURE_2D, previous[t]);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    return ok;
+  }, studio);
+}
+#endif
+
+bool CLinuxRendererGLES::RenderToFBO(int index, int field, NativeCurveDraw* draw)
 {
   CPictureBuffer &buf = m_buffers[index];
   CYuvPlane (&planes)[YuvImage::MAX_PLANES] = m_buffers[index].fields[field];
-
-  CheckVideoParameters(index);
 
   if (m_reloadShaders)
   {
@@ -2302,7 +3481,7 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
     if (!m_fbo.fbo.Initialize())
     {
       CLog::Log(LOGERROR, "GLES: Error initializing FBO");
-      return;
+      return false;
     }
 
     // Recreate with the format/type UpdateVideoFilter settled on, so the
@@ -2311,7 +3490,7 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
                                           m_intermediateFormat, m_intermediateType, GL_NEAREST))
     {
       CLog::Log(LOGERROR, "GLES: Error creating texture and binding to FBO");
-      return;
+      return false;
     }
   }
 
@@ -2338,14 +3517,20 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
   if (!pYUVShader || (!pYUVShader->OK()))
   {
     CLog::Log(LOGERROR, "GLES: YUV shader not active, cannot do multipass render");
-    return;
+    return false;
   }
 
-  m_fbo.fbo.BeginRender();
+#ifdef HAVE_DVBRIDGE
+  if (draw && !SelectNativeCurveShader(*draw, buf, pYUVShader, 1.0f))
+    return false;
+#endif
+
+  if (!m_fbo.fbo.BeginRender())
+    return false;
   VerifyGLState();
 
-  pYUVShader->SetBlack(m_videoSettings.m_Brightness * 0.01f - 0.5f);
-  pYUVShader->SetContrast(m_videoSettings.m_Contrast * 0.02f);
+  pYUVShader->SetBlack(EffectiveBrightness() * 0.01f - 0.5f);
+  pYUVShader->SetContrast(EffectiveContrast() * 0.02f);
   pYUVShader->SetWidth(planes[0].texwidth);
   pYUVShader->SetHeight(planes[0].texheight);
   pYUVShader->SetColParams(buf.m_srcColSpace, buf.m_srcBits, !buf.m_srcFullRange, buf.m_srcTextureBits);
@@ -2380,7 +3565,8 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
   glViewport(0, 0, m_sourceWidth, m_sourceHeight);
   glScissor(0, 0, m_sourceWidth, m_sourceHeight);
 
-  if (!pYUVShader->Enable())
+  const bool shaderEnabled = pYUVShader->Enable();
+  if (!shaderEnabled)
   {
     CLog::Log(LOGERROR, "GLES: Error enabling YUV shader");
   }
@@ -2434,7 +3620,19 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
     tex[i][2][1] = tex[i][3][1] = planes[i].rect.y2;
   }
 
-  glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, idx);
+  if (shaderEnabled)
+  {
+#ifdef HAVE_DVBRIDGE
+    if (draw && draw->pixelsChanged)
+      draw->lut->Bind();
+#endif
+    glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, idx);
+  }
+  const bool drawn = shaderEnabled && glGetError() == GL_NO_ERROR;
+#ifdef HAVE_DVBRIDGE
+  if (shaderEnabled && draw && draw->pixelsChanged)
+    draw->lut->Unbind();
+#endif
 
   VerifyGLState();
 
@@ -2460,6 +3658,7 @@ void CLinuxRendererGLES::RenderToFBO(int index, int field)
 #endif
 
   VerifyGLState();
+  return drawn;
 }
 
 #ifdef HAVE_DVBRIDGE
@@ -2537,7 +3736,7 @@ bool CLinuxRendererGLES::RunRCAS()
 }
 #endif
 
-void CLinuxRendererGLES::RenderFromFBO()
+bool CLinuxRendererGLES::RenderFromFBO()
 {
   auto* filterShader = m_pVideoFilterShader;
   bool sharpened = false;
@@ -2585,12 +3784,16 @@ void CLinuxRendererGLES::RenderFromFBO()
       static_cast<FSR1FilterShader*>(filterShader)->SetInputSize(m_fbo.width, m_fbo.height);
     filterShader->SetAlpha(1.0f);
     filterShader->SetMatrices(glMatrixProject.Get(), glMatrixModview.Get());
-    filterShader->Enable();
+    if (!filterShader->Enable())
+    {
+      glBindTexture(GL_TEXTURE_2D, 0);
+      return false;
+    }
   }
   else
   {
-    GLint filter = m_scalingMethod == VS_SCALINGMETHOD_NEAREST ? GL_NEAREST : GL_LINEAR;
-    m_fbo.fbo.SetFiltering(GL_TEXTURE_2D, filter);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return false;
   }
 
   VerifyGLState();
@@ -2626,6 +3829,7 @@ void CLinuxRendererGLES::RenderFromFBO()
   tex[2][1] = tex[3][1] = imgheight;
 
   glDrawElements(GL_TRIANGLE_STRIP, 4, GL_UNSIGNED_BYTE, idx);
+  const bool drawn = glGetError() == GL_NO_ERROR;
 
   glDisableVertexAttribArray(loc);
   glDisableVertexAttribArray(vertLoc);
@@ -2641,6 +3845,7 @@ void CLinuxRendererGLES::RenderFromFBO()
 
   glBindTexture(GL_TEXTURE_2D, 0);
   VerifyGLState();
+  return drawn;
 }
 
 //********************************************************************************************************/
@@ -2655,7 +3860,7 @@ bool CLinuxRendererGLES::UploadPlanarYUVTexture(int source)
 
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
-  bool useRedTextures = im->bpp == 2;
+  bool useRedTextures = im->bpp == 2 || buf.cb1PlanarRed;
 #ifdef CB1_HAS_HDR10_AI
   useRedTextures |= m_planarRed8;
 #endif
@@ -2672,13 +3877,10 @@ bool CLinuxRendererGLES::UploadPlanarYUVTexture(int source)
   }
   else
   {
-    // 8-bit: GL_LUMINANCE for Y/U, GL_ALPHA for V
     LoadPlane(buf.fields[FIELD_FULL][0], GL_LUMINANCE, im->width, im->height, im->stride[0],
               im->bpp, im->plane[0]);
-
     LoadPlane(buf.fields[FIELD_FULL][1], GL_LUMINANCE, im->width >> im->cshift_x,
               im->height >> im->cshift_y, im->stride[1], im->bpp, im->plane[1]);
-
     LoadPlane(buf.fields[FIELD_FULL][2], GL_ALPHA, im->width >> im->cshift_x,
               im->height >> im->cshift_y, im->stride[2], im->bpp, im->plane[2]);
   }
@@ -2741,6 +3943,14 @@ bool CLinuxRendererGLES::CreatePlanarYUVTexture(int index)
   buf.m_srcTextureBits = desc ? desc->comp[0].depth : 8;
   im.bpp = (buf.m_srcTextureBits > 8) ? 2 : 1;
 
+#ifdef HAVE_DVBRIDGE
+  unsigned int major = 0, minor = 0;
+  m_renderSystem->GetRenderVersion(major,minor);
+  buf.cb1PlanarRed = im.bpp == 1 && major >= 3 && im.cshift_x == 1 && im.cshift_y == 1 &&
+      dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmGLESContext*>(
+          CServiceBroker::GetWinSystem()) != nullptr;
+#endif
+
   im.stride[0] = im.bpp * im.width;
   im.stride[1] = im.bpp * (im.width >> im.cshift_x);
   im.stride[2] = im.bpp * (im.width >> im.cshift_x);
@@ -2765,6 +3975,11 @@ bool CLinuxRendererGLES::CreatePlanarYUVTexture(int index)
       }
     }
   }
+
+  bool redPlanes = buf.cb1PlanarRed;
+#ifdef CB1_HAS_HDR10_AI
+  redPlanes |= m_planarRed8;
+#endif
 
   // YUV
   for (int f = FIELD_FULL; f <= FIELD_BOT ; f++)
@@ -2806,8 +4021,7 @@ bool CLinuxRendererGLES::CreatePlanarYUVTexture(int index)
         return false;
 #endif
       }
-#ifdef CB1_HAS_HDR10_AI
-      else if (m_planarRed8)
+      else if (redPlanes)
       {
         glTexImage2D(m_textureTarget, 0, GL_R8, plane.texwidth, plane.texheight, 0, GL_RED,
                      GL_UNSIGNED_BYTE, nullptr);
@@ -2817,7 +4031,6 @@ bool CLinuxRendererGLES::CreatePlanarYUVTexture(int index)
           glTexParameteri(m_textureTarget, p == 1 ? GL_TEXTURE_SWIZZLE_G : GL_TEXTURE_SWIZZLE_A,
                           GL_RED);
       }
-#endif
       else
       {
         GLint format;

@@ -8,6 +8,13 @@
 
 #include "RenderManager.h"
 
+#ifdef HAVE_DVBRIDGE
+#include "UpscalerSettings.h"
+#endif
+#ifdef HAVE_DVBRIDGE
+#include "NativePeakLookahead.h"
+#endif
+
 /* to use the same as player */
 #include "../VideoPlayer/DVDClock.h"
 #include "cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlay.h"
@@ -46,6 +53,10 @@
 #endif
 #endif
 #ifdef HAVE_DVBRIDGE
+#include "cores/DataCacheCore.h"
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+#include "LinuxRendererGLES.h"
+#endif
 #include "cores/VideoPlayer/DVDCodecs/Video/DVOutputSettings.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVPlaybackPolicy.h"
 #include "settings/DisplaySettings.h"
@@ -69,9 +80,10 @@ void CRenderManager::CClockSync::Reset()
 #endif
 }
 
-CRenderManager::CRenderManager(CDVDClock &clock, IRenderMsg *player) :
-  m_dvdClock(clock),
-  m_playerPort(player)
+CRenderManager::CRenderManager(CDVDClock& clock, IRenderMsg* player, CDVDOverlayContainer& overlays)
+  : m_overlayContainer(overlays),
+    m_dvdClock(clock),
+    m_playerPort(player)
 {
 }
 
@@ -260,7 +272,10 @@ bool CRenderManager::Configure()
 
   CreateRenderer();
   if (m_pRenderer)
+  {
     m_pRenderer->SetVideoSettings(m_playerPort->GetVideoSettings());
+    m_pRenderer->SetContainerCrop(m_pConfigPicture->containerCrop);
+  }
   bool result;
 #if defined(CB1_HAS_HDR10_AI) && defined(HAVE_LIBVA) && defined(HAVE_GBM) && defined(HAS_GLES)
   if (retained == DVHandoff::Native || retained == DVHandoff::HDR10)
@@ -326,6 +341,7 @@ bool CRenderManager::Configure()
     m_discard.clear();
     m_free.clear();
     m_presentsource = 0;
+    m_presentedOverlaysValid = false;
     m_presentsourcePast = -1;
     for (int i=1; i < m_QueueSize; i++)
       m_free.push_back(i);
@@ -341,6 +357,7 @@ bool CRenderManager::Configure()
     m_clockSync.Reset();
     m_dvdClock.SetVsyncAdjust(0);
     m_overlays.Reset();
+    OVERLAY::MarkDirty();
     m_overlays.SetStereoMode(m_picture.stereoMode);
 
     m_renderState = STATE_CONFIGURED;
@@ -624,6 +641,10 @@ void CRenderManager::ResetHDR10AIQueue()
 
 void CRenderManager::FrameMove()
 {
+#ifdef HAVE_DVBRIDGE
+  if (m_dvdClock.IsPaused() && DVBRIDGE::RefreshPausedStudioFrame())
+    CServiceBroker::GetGUI()->GetWindowManager().MarkDirty();
+#endif
   if (m_discMenuOnly)
   {
     m_playerPort->UpdateGuiRender(true);
@@ -728,9 +749,12 @@ void CRenderManager::FrameMove()
     }
 
 #ifdef HAVE_DVBRIDGE
+    const bool playingForward = !m_dvdClock.IsPaused() && m_dvdClock.GetClockSpeed() == 1.0;
     m_pRenderer->SetDVBridgeFELSuccessor(
-        m_queued.empty() || m_dvdClock.IsPaused() || m_dvdClock.GetClockSpeed() != 1.0 ?
-        -1 : m_queued.front());
+        m_queued.empty() || !playingForward ? -1 : m_queued.front());
+    if (const auto depth = CB1::ToneCurves::PeakLookaheadDepth())
+      m_pRenderer->SetNativePeakLookaheadSlot(
+          playingForward ? CB1::ToneCurves::PeakLookaheadSlot(m_queued, depth) : -1);
 #endif
     // release all previous
 #ifdef CB1_HAS_HDR10_AI
@@ -754,6 +778,9 @@ void CRenderManager::FrameMove()
 
     m_playerPort->UpdateRenderBuffers(m_queued.size(), m_discard.size(), m_free.size());
     m_bRenderGUI = true;
+    m_overlays.UpdateOverlays(
+        m_overlayContainer,
+        m_presentedOverlaysValid ? m_Queue[m_presentsource].pts : DVD_NOPTS_VALUE, m_presentsource);
   }
 
   m_playerPort->UpdateGuiRender(IsGuiLayer() || !m_pRenderer->VideoBypassesFramebuffer() ||
@@ -866,6 +893,10 @@ bool CRenderManager::Flush(bool wait, bool saveBuffers)
 
     if (m_pRenderer)
     {
+#ifdef HAVE_DVBRIDGE
+      CServiceBroker::GetDataCacheCore().ClearPresentedTestImage();
+      m_upscalerCadence.Reset();
+#endif
       m_overlays.Flush();
       m_discMenuBufferInvalidated = true;
       m_debugRenderer.Flush();
@@ -888,6 +919,7 @@ bool CRenderManager::Flush(bool wait, bool saveBuffers)
         m_discard.clear();
         m_free.clear();
         m_presentsource = 0;
+        m_presentedOverlaysValid = false;
         m_presentsourcePast = -1;
         m_presentstep = PRESENT_IDLE;
 #ifdef HAVE_DVBRIDGE
@@ -948,6 +980,9 @@ void CRenderManager::DeleteRenderer()
   {
     CLog::Log(LOGDEBUG, "{} - deleting renderer", __FUNCTION__);
 
+#ifdef HAVE_DVBRIDGE
+    CServiceBroker::GetDataCacheCore().ClearPresentedTestImage();
+#endif
     delete m_pRenderer;
     m_pRenderer = NULL;
   }
@@ -968,6 +1003,19 @@ bool CRenderManager::CompositeVideoCapture(KODI::RENDERING::CAPTURE::CaptureResu
 
   return m_pRenderer->CompositeVideoCapture(result);
 }
+
+#ifdef HAVE_DVBRIDGE
+std::shared_ptr<const VideoPicture> CRenderManager::ReferenceTestImage()
+{
+#if defined(HAVE_GBM) && defined(HAS_GLES)
+  auto picture = CServiceBroker::GetDataCacheCore().GetPresentedTestImage();
+  if (!picture)
+    CLog::Log(LOGDEBUG, "CB1 test image unavailable: no eligible confirmed source");
+  return picture;
+#endif
+  return {};
+}
+#endif
 
 void CRenderManager::ServiceVideoCaptures()
 {
@@ -1055,7 +1103,7 @@ RESOLUTION CRenderManager::ChoosePlaybackResolution(double fps,
     window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
         CServiceBroker::GetWinSystem());
   if (window)
-    if (const auto resolution = window->PlayerLedResolution(fps, atStartup))
+    if (const auto resolution = window->PlayerLedResolution(fps, atStartup, picture))
       return *resolution;
 #else
   (void)nativeDV;
@@ -1064,12 +1112,17 @@ RESOLUTION CRenderManager::ChoosePlaybackResolution(double fps,
 #endif
   const RESOLUTION chosen = CResolutionUtils::ChooseBestResolution(fps, width, height, stereo);
 #ifdef HAVE_DVBRIDGE
-  // When the startup fallback is active, the empty whitelist's desktop size floor
-  // can hide usable HDR10 modes on an 8K display. Keep the refresh Kodi selected.
+  // The default whitelist's desktop size floor can hide a compatible UHD
+  // mode. Keep Kodi's cadence for TV-led playback or its HDR10 fallback.
   if (window && (!picture || picture->doviSourceInfo.profile ||
-                 picture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION) &&
-      DVBRIDGE::FrameOutputSettings().hdr10TransportFallback)
-    return window->ChooseHDR10FallbackResolution(chosen);
+                 picture->hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION))
+  {
+    const auto preferences = DVBRIDGE::FrameOutputSettings();
+    if (preferences.hdr10TransportFallback ||
+        (DVBRIDGE::TransportForMode(preferences.output) == DVBRIDGE::OutputTransport::TVLed &&
+         window->GetDVOutputCapabilities(nullptr, true).nativeDV))
+      return window->ChooseDVCompatibleResolution(chosen);
+  }
 #endif
   return chosen;
 }
@@ -1216,8 +1269,19 @@ void CRenderManager::Render(bool clear, DWORD flags, DWORD alpha, bool gui)
 #if defined(HAVE_GBM)
     if (auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
             CServiceBroker::GetWinSystem()))
+    {
+#if defined(HAVE_DVBRIDGE) && defined(HAS_GLES)
+      const auto* renderer = dynamic_cast<const CLinuxRendererGLES*>(m_pRenderer);
+      window->StageTestImage(renderer && renderer->HasRenderedFrame() ?
+          renderer->ReferenceTestImage(m_presentsource) : nullptr);
+#endif
       window->StageVideoSource(m_pRenderer->HasRenderedFrame() ?
-          m_Queue[m_presentsource].sourceSideData : nullptr);
+          m_Queue[m_presentsource].sourceSideData : nullptr
+#if defined(HAS_GLES)
+          , m_Queue[m_presentsource].pts
+#endif
+          );
+    }
 #endif
   }
 
@@ -1557,7 +1621,26 @@ void CRenderManager::SetSubtitleVerticalPosition(int value, bool save)
   m_overlays.SetSubtitleVerticalPosition(value, save);
 }
 
-bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::atomic_bool& bStop, EINTERLACEMETHOD deintMethod, bool wait)
+#ifdef HAVE_DVBRIDGE
+void CRenderManager::BindUpscalerPlayback(uint64_t token)
+{
+  std::unique_lock lock(m_presentlock);
+  m_upscalerToken = token;
+}
+
+void CRenderManager::StartUpscalerCadence(int rate, int scale)
+{
+  std::unique_lock lock(m_presentlock);
+  m_upscalerCadence = {};
+  KODI::VIDEO::UPSCALER::SetSourceRate(m_upscalerToken, rate, scale);
+}
+#endif
+
+bool CRenderManager::AddVideoPicture(const VideoPicture& picture,
+                                    volatile std::atomic_bool& bStop,
+                                    EINTERLACEMETHOD deintMethod,
+                                    bool wait,
+                                    [[maybe_unused]] bool observeCadence)
 {
   std::unique_lock lock(m_presentlock);
 
@@ -1615,6 +1698,21 @@ bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::
   }
 
 
+#ifdef HAVE_DVBRIDGE
+  if (observeCadence && m_upscalerToken)
+  {
+    // Hardware deinterlacing queues its separate fields as pictures with separate PTS.
+    // Only renderer BOB presents two fields from one queued picture.
+    const bool dropRequested =
+        (picture.iFlags & (DVD_CODEC_CTRL_SKIPDEINT | DVD_CODEC_CTRL_DROP_ANY)) != 0;
+    if (const auto above30 = m_upscalerCadence.Observe(
+            picture.pts / DVD_TIME_BASE, presentmethod == PRESENT_METHOD_BOB, dropRequested))
+      KODI::VIDEO::UPSCALER::SetOutputCadence(m_upscalerToken, *above30);
+  }
+  else
+    m_upscalerCadence.Reset();
+#endif
+
   SPresent& m = m_Queue[index];
   m.sourceSideData = picture.sourceSideData;
   m.presentfield = displayField;
@@ -1655,19 +1753,6 @@ bool CRenderManager::AddVideoPicture(const VideoPicture& picture, volatile std::
   }
 
   return true;
-}
-
-void CRenderManager::AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts)
-{
-  int idx;
-  {
-    std::unique_lock lock(m_presentlock);
-    if (m_free.empty())
-      return;
-    idx = m_free.front();
-  }
-  std::unique_lock lock(m_datalock);
-  m_overlays.AddOverlay(std::move(o), pts, idx);
 }
 
 bool CRenderManager::Supports(ERENDERFEATURE feature) const
@@ -1732,7 +1817,7 @@ int CRenderManager::WaitForBuffer(volatile std::atomic_bool& bStop,
     }
   }
 
-  // make sure overlay buffer is released, this won't happen on AddOverlay
+  // Release the overlays retained by the buffer before it is reused.
   m_overlays.Release(m_free.front());
 
   // return buffer level
@@ -1840,6 +1925,23 @@ void CRenderManager::PrepareNextRender()
     }
     if (!isPaused)
       renderPts += frametime / 2 - m_clockSync.m_syncOffset;
+
+    if (physicalPhase && completionAge && *completionAge > 0 &&
+        std::isfinite(frametime) && frametime > 0 &&
+        nextFramePts != DVD_NOPTS_VALUE && m_Queue[m_presentsource].pts != DVD_NOPTS_VALUE)
+    {
+      const double picturePeriod = nextFramePts - m_Queue[m_presentsource].pts;
+      const double repeats = std::round(picturePeriod / frametime);
+      const double tolerance = 0.001 * frametime;
+      if (repeats >= 2 && std::abs(picturePeriod - repeats * frametime) < tolerance &&
+          (m_queued.size() == 1 ||
+           std::abs(m_Queue[m_queued[1]].pts - nextFramePts - picturePeriod) < tolerance))
+      {
+        // On repeated refreshes, the idle DV loop can wake anywhere in a scanout.
+        // Select against its vblank phase while retaining the calibrated display lead.
+        renderPts -= std::fmod(*completionAge, frametime);
+      }
+    }
   }
   else
   {
@@ -1928,6 +2030,7 @@ void CRenderManager::PrepareNextRender()
     m_presentstep = PRESENT_FLIP;
     m_discard.push_back(m_presentsource);
     m_presentsource = idx;
+    m_presentedOverlaysValid = true;
     m_queued.pop_front();
     if (m_discMenuOnly)
     {
@@ -1950,6 +2053,7 @@ void CRenderManager::PrepareNextRender()
     m_presentstep = PRESENT_FLIP;
     m_presentsourcePast = m_presentsource;
     m_presentsource = m_queued.front();
+    m_presentedOverlaysValid = true;
     m_queued.pop_front();
     if (m_discMenuOnly)
     {
@@ -1965,9 +2069,12 @@ void CRenderManager::PrepareNextRender()
   }
 }
 
-void CRenderManager::DiscardBuffer()
+void CRenderManager::DiscardBuffer(bool resetOverlays)
 {
   std::unique_lock lock2(m_presentlock);
+  // New cues after a seek must not expire against the pre-seek picture's timestamp.
+  if (resetOverlays)
+    m_presentedOverlaysValid = false;
 #ifdef CB1_HAS_HDR10_AI
   ResetHDR10AIQueue();
 #endif

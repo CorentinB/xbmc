@@ -8,6 +8,7 @@
 
 #include "VideoPlayerVideo.h"
 #ifdef HAVE_DVBRIDGE
+#include "DVDCodecs/Video/DVOutputSettings.h"
 #include "DVDCodecs/Video/DVStreamTelemetry.h"
 #include "DVDCodecs/Video/DVPlaybackInfo.h"
 #include "DVDCodecs/Video/DVPlaybackNotification.h"
@@ -16,11 +17,11 @@
 #include "utils/DVBridgeOverlayTrace.h"
 #include "utils/StringUtils.h"
 #include "windowing/gbm/WinSystemGbmDVContext.h"
+#include "dvbridge_metadata_bounds.h"
 #endif
 
 #include "DVDCodecs/DVDCodecUtils.h"
 #include "DVDCodecs/DVDFactoryCodec.h"
-#include "DVDCodecs/Overlay/DVDOverlay.h"
 #include "DVDCodecs/Video/DVDVideoCodecFFmpeg.h"
 #include "ServiceBroker.h"
 #include "cores/DataCacheCore.h"
@@ -71,7 +72,6 @@ public:
 };
 
 CVideoPlayerVideo::CVideoPlayerVideo(CDVDClock* pClock,
-                                     CDVDOverlayContainer* pOverlayContainer,
                                      CDVDMessageQueue& parent,
                                      CRenderManager& renderManager,
                                      CProcessInfo& processInfo,
@@ -83,13 +83,10 @@ CVideoPlayerVideo::CVideoPlayerVideo(CDVDClock* pClock,
     m_renderManager(renderManager)
 {
   m_pClock = pClock;
-  m_pOverlayContainer = pOverlayContainer;
   m_speed = DVD_PLAYSPEED_NORMAL;
 
-  m_bRenderSubs = false;
   m_paused = false;
   m_syncState = IDVDStreamPlayer::SYNC_STARTING;
-  m_iSubtitleDelay = 0;
   m_iLateFrames = 0;
   m_iDroppedRequest = 0;
   m_fForcedAspectRatio = 0;
@@ -196,6 +193,8 @@ void CVideoPlayerVideo::OpenStream(CDVDStreamInfo& hint, std::unique_ptr<CDVDVid
 {
 #ifdef HAVE_DVBRIDGE
   m_playbackGeneration=DVBRIDGE::PlaybackNotification::Generation();
+  m_fixedTonePeakToken = DVBRIDGE::fixedTonePeakToken.load(std::memory_order_relaxed);
+  m_renderManager.StartUpscalerCadence(hint.fpsrate, hint.fpsscale);
 #endif
 #ifdef HAVE_DVBRIDGE
   m_diagnosticRender.Reset();
@@ -598,6 +597,28 @@ void CVideoPlayerVideo::Process()
     else if (pMsg->IsType(CDVDMsg::GENERAL_FLUSH)) // private message sent by (CVideoPlayerVideo::Flush())
     {
       const auto generation=CServiceBroker::GetDataCacheCore().ResetVideoProcessingInfo();
+#ifdef HAVE_DVBRIDGE
+      if (const auto revision = DVBRIDGE::DVEnhancementReprimeRevision(generation - 1))
+      {
+        const bool ready = CDVDVideoCodecFFmpeg::ReprimeDVEnhancement(m_pVideoCodec, [generation, revision] {
+          if (CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration() != generation)
+            return false;
+          if (!DVBRIDGE::FinishCurveSwitch(generation, revision, false))
+          {
+            // The seek may have timed out and already restored Kodi Default.
+            std::lock_guard lock(DVBRIDGE::OutputSettingsMutex());
+            return !DVBRIDGE::pendingCurveSwitch && DVBRIDGE::activeOutputSelectors &&
+                   DVBRIDGE::activeOutputSelectors->output == DVBRIDGE::OutputMode::Disabled;
+          }
+          DVBRIDGE::FrameOutputSettings();
+          CLog::Log(LOGWARNING, "DVBridge enhancement device refused: revision={}", revision);
+          return true;
+        });
+        CLog::Log(LOGINFO, "DVBridge enhancement re-prime: revision={} ready={}", revision, ready);
+        if (!ready && DVBRIDGE::FinishCurveSwitch(generation, revision, false))
+          DVBRIDGE::FrameOutputSettings();
+      }
+#endif
       if (m_pVideoCodec) m_pVideoCodec->SetVideoProcessingGeneration(generation);
       bool sync = std::static_pointer_cast<CDVDMsgBool>(pMsg)->m_value;
       if(m_pVideoCodec)
@@ -626,7 +647,7 @@ void CVideoPlayerVideo::Process()
         m_renderManager.ShowVideo(false);
       }
 
-      m_renderManager.DiscardBuffer();
+      m_renderManager.DiscardBuffer(true);
       FlushMessages();
       drain = DrainState::Idle;
     }
@@ -893,6 +914,31 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
   // check for a new picture
   if (decoderState == CDVDVideoCodec::VC_PICTURE)
   {
+#ifdef HAVE_DVBRIDGE
+    if (m_picture.videoBuffer && m_fixedTonePeakToken &&
+        m_fixedTonePeakToken == DVBRIDGE::fixedTonePeakToken.load(std::memory_order_relaxed) &&
+        (m_picture.hasDisplayMetadata || m_picture.hasLightMetadata || m_picture.doviMetadata.Size()))
+    {
+      const auto& mastering = m_picture.displayMetadata;
+      const auto& metadata = m_picture.doviMetadata;
+      // The Dolby mastering record belongs to the decoded picture, like static HEVC SEI.
+      const auto* dovi = reinterpret_cast<const AVDOVIMetadata*>(metadata.Data());
+      double maxCLL = m_picture.hasLightMetadata ? m_picture.lightMetadata.MaxCLL : 0;
+      double master = m_picture.hasDisplayMetadata && mastering.has_luminance ?
+          av_q2d(mastering.max_luminance) : 0;
+      if (dvbridge_metadata_bounds(dovi, metadata.Size()))
+      {
+        if (const auto doviPeak = dvbridge_authored_mastering_peak(dovi); doviPeak > 0)
+          master = doviPeak;
+        else if (!(maxCLL > 0 && maxCLL <= 10000))
+        {
+          if (const auto* level = av_dovi_find_level(dovi, 6))
+            maxCLL = level->l6.max_cll;
+        }
+      }
+      DVBRIDGE::CaptureFixedTonePeak(m_fixedTonePeakToken, maxCLL, master);
+    }
+#endif
     bool hasTimestamp = true;
 
     m_picture.iDuration = frametime;
@@ -908,8 +954,21 @@ bool CVideoPlayerVideo::ProcessDecoderOutput(double &frametime, double &pts)
     else if (m_picture.pts == DVD_NOPTS_VALUE)
       m_picture.pts = m_picture.dts;
 
+#ifdef HAVE_DVBRIDGE
+    m_upscalerHasTimestamp = hasTimestamp;
+#endif
+
     // use forced aspect if any
-    if (m_fForcedAspectRatio != 0.0f)
+    m_picture.containerCrop = m_hints.containerCrop;
+    const auto& crop = m_picture.containerCrop;
+    if (!crop.IsEmpty() &&
+        m_fForcedAspectRatio == static_cast<float>(crop.Width()) / crop.Height())
+    {
+      // Preserve exact square-pixel dimensions instead of truncating a float round-trip.
+      m_picture.iDisplayWidth = crop.Width();
+      m_picture.iDisplayHeight = crop.Height();
+    }
+    else if (m_fForcedAspectRatio != 0.0f)
     {
       m_picture.iDisplayWidth = (int) (m_picture.iDisplayHeight * m_fForcedAspectRatio);
       if (m_picture.iDisplayWidth > m_picture.iWidth)
@@ -1045,49 +1104,6 @@ void CVideoPlayerVideo::Flush(bool sync)
   m_bAbortOutput = true;
 }
 
-void CVideoPlayerVideo::ProcessOverlays(const VideoPicture* pSource, double pts)
-{
-  // remove any overlays that are out of time
-  if (m_syncState == IDVDStreamPlayer::SYNC_INSYNC)
-    m_pOverlayContainer->CleanUp(pts - m_iSubtitleDelay);
-
-  VecOverlays overlays;
-
-  {
-    std::unique_lock lock(*m_pOverlayContainer);
-
-    VecOverlays* pVecOverlays = m_pOverlayContainer->GetOverlays();
-    auto it = pVecOverlays->begin();
-
-    //Check all overlays and render those that should be rendered, based on time and forced
-    //Both forced and subs should check timing
-    while (it != pVecOverlays->end())
-    {
-      std::shared_ptr<CDVDOverlay>& pOverlay = *it++;
-      if(!pOverlay->bForced && !m_bRenderSubs)
-        continue;
-
-      double pts2 = pOverlay->bForced ? pts : pts - m_iSubtitleDelay;
-
-      if((pOverlay->iPTSStartTime <= pts2 && (pOverlay->iPTSStopTime > pts2 || pOverlay->iPTSStopTime == 0LL)))
-      {
-        if(pOverlay->IsOverlayType(DVDOVERLAY_TYPE_GROUP))
-          overlays.insert(overlays.end(),
-                          static_cast<CDVDOverlayGroup&>(*pOverlay).m_overlays.begin(),
-                          static_cast<CDVDOverlayGroup&>(*pOverlay).m_overlays.end());
-        else
-          overlays.push_back(pOverlay);
-      }
-    }
-
-    for(it = overlays.begin(); it != overlays.end(); ++it)
-    {
-      double pts2 = (*it)->bForced ? pts : pts - m_iSubtitleDelay;
-      m_renderManager.AddOverlay(*it, pts2);
-    }
-  }
-}
-
 #ifdef HAVE_DVBRIDGE
 bool CVideoPlayerVideo::HandleDVPlaybackFailure(const VideoPicture* picture)
 {
@@ -1102,7 +1118,11 @@ bool CVideoPlayerVideo::HandleDVPlaybackFailure(const VideoPicture* picture)
       !authoredDV && picture->hdrType==StreamHdrType::HDR_TYPE_HLG);
   if (authoredDV ? preferences.output==DVBRIDGE::OutputMode::Disabled :
       preferences.hdr10Source==DVBRIDGE::HDR10SourceMode::Native) return false;
+#if defined(HAS_GLES)
+  const auto reason = window->ConsumeDVPlaybackFailure(picture->doviSourceBinding,preferences.revision);
+#else
   const auto reason = window->ConsumeDVPlaybackFailure(picture->doviSourceBinding);
+#endif
   if (reason == DVBRIDGE::OutputReason::None) return false;
   int detail = CDVPlaybackInfo::ReasonLabel(reason);
   if (authoredDV && reason == DVBRIDGE::OutputReason::SourceIneligible && !picture->doviMetadata.Size())
@@ -1261,7 +1281,8 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
   if (m_speed > DVD_PLAYSPEED_NORMAL)
     maxWaitTime = std::max(timeToDisplay, 0ms);
 #ifdef HAVE_DVBRIDGE
-  const bool traceBuffer = DVBRIDGE::OverlayDebugEnabled();
+  const bool extensive = DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
+  const bool traceBuffer = extensive || DVBRIDGE::OverlayDebugEnabled();
   const auto bufferStart = traceBuffer ? DVBRIDGE::OverlayClock::now() : DVBRIDGE::OverlayClock::time_point{};
 #endif
   int buffer = m_renderManager.WaitForBuffer(m_bAbortOutput, maxWaitTime);
@@ -1284,7 +1305,7 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
     {
       CLog::Log(LOGWARNING, "{} - timeout waiting for buffer", __FUNCTION__);
 #ifdef HAVE_DVBRIDGE
-      if (traceBuffer && DVBRIDGE::OverlayDebugEnabled())
+      if (traceBuffer && (extensive || DVBRIDGE::OverlayDebugEnabled()))
       {
         static thread_local DVBRIDGE::DiagnosticInterval interval;
         const uint64_t now = DVBRIDGE::DiagnosticNowMs();
@@ -1294,7 +1315,7 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
           const auto waitUs = DVBRIDGE::OverlayElapsedUs(bufferStart);
           int queued, discard, free;
           m_processInfo.GetRenderBuffers(queued, discard, free);
-          CLog::Log(LOGDEBUG, "CB1 render buffer timeout: now_ms={} wait_us={} timeout_ms={} "
+          CLog::Log(extensive ? LOGINFO : LOGDEBUG, "CB1 render buffer timeout: now_ms={} wait_us={} timeout_ms={} "
                     "last_render_free={} last_render_queued={} last_render_discard={} drop_total={} skip_total={}",
                     now, waitUs, maxWaitTime.count(), free, queued, discard, m_iDroppedFrames,
                     m_renderManager.GetSkippedFrames());
@@ -1306,14 +1327,18 @@ CVideoPlayerVideo::EOutputState CVideoPlayerVideo::OutputPicture(const VideoPict
     return OUTPUT_AGAIN;
   }
 
-  ProcessOverlays(pPicture, pPicture->pts);
-
   EINTERLACEMETHOD deintMethod = EINTERLACEMETHOD::VS_INTERLACEMETHOD_NONE;
   deintMethod = m_processInfo.GetVideoSettings().m_InterlaceMethod;
   if (!m_processInfo.Supports(deintMethod))
     deintMethod = m_processInfo.GetDeinterlacingMethodDefault();
 
-  if (!m_renderManager.AddVideoPicture(*pPicture, m_bAbortOutput, deintMethod, (m_syncState == ESyncState::SYNC_STARTING)))
+  bool observeCadence = false;
+#ifdef HAVE_DVBRIDGE
+  observeCadence = m_upscalerHasTimestamp && !m_stalled && !m_paused &&
+                   m_speed == DVD_PLAYSPEED_NORMAL;
+#endif
+  if (!m_renderManager.AddVideoPicture(*pPicture, m_bAbortOutput, deintMethod,
+                                      m_syncState == ESyncState::SYNC_STARTING, observeCadence))
   {
     m_droppingStats.AddOutputDropGain(pPicture->pts, 1);
     return OUTPUT_DROPPED;

@@ -819,8 +819,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           if (!stream->m_paused && m_streams.size() == 1)
           {
             FlushEngine();
-            streaming = false;
-            m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming, sizeof(bool));
+            m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMPAUSED);
           }
           stream->m_paused = true;
           return;
@@ -1068,9 +1067,13 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
         {
         case CActiveAEControlProtocol::RESUMESTREAM:
           CActiveAEStream *stream;
+          bool streaming;
           stream = *(CActiveAEStream**)msg->data;
           stream->m_paused = false;
           stream->m_syncState = CAESyncInfo::AESyncState::SYNC_START;
+          streaming = true;
+          m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming,
+                                             sizeof(bool));
           m_state = AE_TOP_CONFIGURED_PLAY;
           m_extTimeout = 0ms;
           return;
@@ -1392,8 +1395,16 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
   // resample buffers for streams
   else
   {
-    bool streaming = true;
-    m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming, sizeof(bool));
+    if (m_streams.size() == 1 && m_streams.front()->m_paused && m_streams.front()->m_started)
+    {
+      m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMPAUSED);
+    }
+    else
+    {
+      bool streaming = true;
+      m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming,
+                                         sizeof(bool));
+    }
 
     AEAudioFormat outputFormat;
     if (m_mode == MODE_RAW)
@@ -2669,11 +2680,9 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
     CLog::Log(LOGDEBUG, "ActiveAE::SyncStream - average error {:f} dropped", error);
   }
 
-  // Without resampling, the player moves its clock to the audio once the error exceeds its own
-  // limit. Audio starting late is therefore left to the player, as skipping it would lose the
-  // start of the audio. The errors of TrueHD passthrough are scaled down, so they do not tell how
-  // late the audio is.
-  const bool clockFollowsAudio{!stream->m_resampleMode && !IsTrueHDPassthrough()};
+  // Leave late PCM startup to the player rather than skipping audible samples. For
+  // passthrough, correct the error here while the stream is muted for synchronization.
+  const bool clockFollowsAudio{!stream->m_resampleMode && m_mode != MODE_RAW};
   const auto keepAudible = [&](double syncError)
   {
     return fabs(syncError) <= threshold ||

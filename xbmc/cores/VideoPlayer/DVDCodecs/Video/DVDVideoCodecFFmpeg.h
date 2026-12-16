@@ -11,6 +11,7 @@
 #include "DVDVideoCodec.h"
 #include "DVDVideoPP.h"
 #include "MultiviewFramePairer.h"
+#include "MVHEVCFramePacker.h"
 #include "cores/VideoPlayer/DVDCodecs/DVDCodecs.h"
 #include "cores/VideoPlayer/DVDStreamInfo.h"
 
@@ -75,6 +76,8 @@ protected:
   std::optional<AVMasteringDisplayMetadata> m_sourceMasteringMetadata;
   std::optional<AVContentLightMetadata> m_sourceLightMetadata;
   CDVDVideoCodec::VCReturn GetBasePicture(VideoPicture* picture);
+  CDVDVideoCodec::VCReturn GetMVHEVCPicture(AVFrame* frame, VideoPicture* picture);
+  bool PacksMVHEVC() const;
 #ifdef HAVE_DVBRIDGE
   std::shared_ptr<dvbridge_fel> m_dvFel;
   std::deque<std::shared_ptr<VideoPicture>> m_dvPending;
@@ -126,6 +129,8 @@ protected:
 
   //! Eyes are coded as separate views and are packed side by side by the filter graph.
   bool m_multiview = false;
+  int m_mvHevcBaseView{-1};
+  CMVHEVCFramePacker m_mvHevcPacker;
   CMultiviewFramePairer m_multiviewPairer; //!< routes the views to the graph's two inputs
   std::string m_stereoMode; //!< mode the packed frame is in, empty when not stereoscopic
 

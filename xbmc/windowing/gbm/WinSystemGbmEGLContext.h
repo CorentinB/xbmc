@@ -16,6 +16,11 @@
 #include <memory>
 #ifdef HAVE_DVBRIDGE
 #include "DVWindowRetirement.h"
+#include "drm/DVBridgeState.h"
+#include "GuiOutputPicture.h"
+#include "GuiOutputState.h"
+#include "utils/DVBridgeLldv.h"
+#include "threads/Event.h"
 #endif
 
 namespace KODI
@@ -30,6 +35,7 @@ class CVaapiProxy;
 class CWinSystemGbmEGLContext : public KODI::WINDOWING::LINUX::CWinSystemEGL, public CWinSystemGbm
 {
 public:
+  bool SupportsHDR10Reference42212() const { return HDR10Reference42212Depth() != 0; }
   ~CWinSystemGbmEGLContext() override;
 
   bool DestroyWindowSystem() override;
@@ -52,6 +58,21 @@ public:
 
   std::vector<uint64_t> OutputModifiers(uint32_t format);
   bool SetVideoOutput(const VideoPicture* videoPicture) override;
+#ifdef HAVE_DVBRIDGE
+  bool SetHDR(const VideoPicture* videoPicture) override;
+  void SetColorimetry(const VideoPicture* picture, bool nativeSDRShader = false) override;
+  GuiOutputChoice GuiOutputPreference() const;
+  GuiOutputChoice GuiOutputEffective() const { return m_guiOutput; }
+  const std::optional<CGuiOutputState::Preview>& GuiOutputPreview() const
+  {
+    return m_guiOutputState.Trial();
+  }
+  const char* GuiOutputUnavailable(GuiOutputFormat format) const;
+  const char* PreviewGuiOutput(GuiOutputChoice choice);
+  bool FinishGuiOutput(uint32_t token, bool keep);
+  void TickGuiOutput();
+  CEvent& GuiOutputPresentedEvent() { return m_guiOutputPresented; }
+#endif
 
 protected:
   CWinSystemGbmEGLContext(EGLenum platform, std::string const& platformExtension);
@@ -63,11 +84,16 @@ protected:
   bool InitWindowSystemEGL(EGLint renderableType, EGLint apiType);
   bool ChooseEGLConfig(EGLint renderableType, int bitDepth = 8);
   bool FloatOutputUsable() const;
+  bool GuiHDRFloatUsable() const;
+  unsigned HDR10Reference42212Depth() const;
+  bool RejectHDR10Reference42212(bool requested);
+  std::optional<std::pair<uint64_t, std::string>> m_hdr10Reference42212Rejected;
   bool HasLldvRgb16Scanout() const override;
   bool HasLldvRgb10Scanout() const override;
   void CheckFloatOutput(bool accepted);
   bool m_floatOutputBlocked{}, m_nativeSDRDeepSurfaceBlocked{};
   bool m_lldvRgb16Visual{};
+  bool m_guiFloatVisual{};
   std::vector<uint32_t> m_lldvRgb10Visuals;
   std::unique_ptr<VideoPicture> m_floatOutputPicture;
   virtual bool CreateContext() = 0;
@@ -82,6 +108,16 @@ protected:
   bool UsesNvidiaGbm() const;
   bool DestroyOutputSurface();
   bool DestroyNvidiaWindowSystem();
+  bool SetVideoOutputDepth(const VideoPicture* picture, std::optional<int> depth = std::nullopt);
+#ifdef HAVE_DVBRIDGE
+  virtual bool VideoOwnsOutput() const { return false; }
+  void PrepareGuiOutput(bool gles);
+  bool PresentGuiOutput(bool rendered, bool videoLayer);
+  void SuspendGuiOutput();
+  bool LeaveGuiOutputForModeset();
+  bool GuiDolbyOwnsOutput() const { return m_guiDolbyState.Captured(); }
+  bool GuiDolbyLimited() const { return m_guiDolbyLimited; }
+#endif
 
   EGLint m_renderableType{0};
   bool m_dvOutputSurface{}, m_dvSurfacePending{};
@@ -92,6 +128,25 @@ protected:
 #ifdef HAVE_DVBRIDGE
   std::shared_ptr<CDVBridgeGLES::Context> m_nativeDVRetirement;
   std::shared_ptr<void> m_nativeDVProperties;
+  GuiOutputDisplay GuiDisplay() const;
+  bool GuiVideoBusy() const;
+  bool RetireGuiDolbyTransport();
+  void RedrawGuiOutput();
+  void RejectGuiOutput(GuiOutputChoice choice, GuiOutputDisplay display);
+  CGuiOutputState m_guiOutputState;
+  CEvent m_guiOutputPresented{true};
+  CGuiOutputPicture m_guiOutputPicture;
+  CDVBridgeState m_guiDolbyState;
+  bool m_guiDolbyLimited{};
+  GuiOutputChoice m_guiOutput;
+  std::optional<GuiOutputChoice> m_guiOutputFrame;
+  GuiOutputDisplay m_guiOutputDisplay, m_guiOutputFrameDisplay;
+  std::optional<std::pair<GuiOutputDisplay, GuiOutputChoice>> m_guiOutputRejected;
+  uint64_t m_guiOutputOpening{};
+  unsigned m_guiSDRRestoreFailures{};
+  DVBRIDGE::LldvTransport m_guiLldvFrame;
+  double m_guiLldvPeak{};
+
 #endif
 
   std::unique_ptr<KODI::UTILS::EGL::CEGLFence> m_eglFence;

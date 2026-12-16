@@ -8,6 +8,10 @@
 
 #pragma once
 
+#ifdef HAVE_DVBRIDGE
+#include "UpscalerPlaybackSelection.h"
+#endif
+
 #include "DVDClock.h"
 #include "DebugRenderer.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
@@ -82,7 +86,7 @@ protected:
 class CRenderManager
 {
 public:
-  CRenderManager(CDVDClock &clock, IRenderMsg *player);
+  CRenderManager(CDVDClock& clock, IRenderMsg* player, CDVDOverlayContainer& overlays);
   virtual ~CRenderManager();
 
   // Functions called from render thread
@@ -125,8 +129,19 @@ public:
   int GetSkippedFrames() { return m_QueueSkip.load(std::memory_order_relaxed); }
 
   bool Configure(const VideoPicture& picture, float fps, unsigned int orientation, int buffers = 0);
-  bool AddVideoPicture(const VideoPicture& picture, volatile std::atomic_bool& bStop, EINTERLACEMETHOD deintMethod, bool wait);
-  void AddOverlay(std::shared_ptr<CDVDOverlay> o, double pts);
+  bool AddVideoPicture(const VideoPicture& picture,
+                       volatile std::atomic_bool& bStop,
+                       EINTERLACEMETHOD deintMethod,
+                       bool wait,
+                       bool observeCadence = false);
+#ifdef HAVE_DVBRIDGE
+  void BindUpscalerPlayback(uint64_t token);
+  void StartUpscalerCadence(int rate, int scale);
+#endif
+  void SetSubtitlesEnabled(bool enabled) { m_overlays.SetSubtitlesEnabled(enabled); }
+  bool IsSubtitlesEnabled() const { return m_overlays.IsSubtitlesEnabled(); }
+  void SetSubtitleDelay(double delay) { m_overlays.SetSubtitleDelay(delay); }
+  double GetSubtitleDelay() const { return m_overlays.GetSubtitleDelay(); }
   bool IsDiscMenuOnly() const { return m_discMenuOnly; }
   void SetDiscMenuOnly(bool enabled);
   void SetDiscMenuPage(std::shared_ptr<CDVDOverlayGroup> page);
@@ -149,6 +164,9 @@ public:
    *  Must be called after CRenderManager::FrameMove has run this frame
    *  (which calls PrepareOverlays). Reads cached state; cheap.
    */
+#ifdef HAVE_DVBRIDGE
+  std::shared_ptr<const VideoPicture> ReferenceTestImage();
+#endif
   bool HasVisibleOverlay() const { return m_overlays.HasVisibleOverlay(m_presentsource); }
 
   /**
@@ -170,7 +188,7 @@ public:
   /**
    * Video player call this on flush in order to discard any queued frames
    */
-  void DiscardBuffer();
+  void DiscardBuffer(bool resetOverlays = false);
 
   void SetDelay(int delay) { m_videoDelay = delay; }
   int GetDelay() { return m_videoDelay; }
@@ -223,6 +241,7 @@ protected:
   //! Owns the video tap's private FBO; render-thread only, reset in UnInit
   std::unique_ptr<KODI::RENDERING::CAPTURE::CCaptureBlit> m_captureBlit;
   OVERLAY::CRenderer m_overlays;
+  CDVDOverlayContainer& m_overlayContainer;
   std::atomic_bool m_discMenuOnly{false};
   std::atomic_bool m_discMenuBufferInvalidated{false};
   CCriticalSection m_discMenuLock;
@@ -231,6 +250,10 @@ protected:
   CDebugRenderer m_debugRenderer;
   mutable CCriticalSection m_statelock;
   CCriticalSection m_presentlock;
+#ifdef HAVE_DVBRIDGE
+  KODI::VIDEO::UPSCALER::OutputCadence m_upscalerCadence;
+  uint64_t m_upscalerToken{};
+#endif
   CCriticalSection m_datalock;
   void RequestResolutionUpdate();
   enum class ResolutionUpdate
@@ -319,6 +342,7 @@ protected:
   XbmcThreads::EndTime<> m_presentTimer;
   bool m_forceNext = false;
   int m_presentsource = 0;
+  bool m_presentedOverlaysValid{false};
   int m_presentsourcePast = -1;
   XbmcThreads::ConditionVariable m_presentevent;
   CEvent m_flushEvent;

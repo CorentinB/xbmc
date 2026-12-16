@@ -9,6 +9,7 @@
 #pragma once
 
 #include <optional>
+#include <functional>
 #include <vector>
 
 #include "system_gl.h"
@@ -16,6 +17,13 @@
 #include "BaseRenderer.h"
 #ifdef HAVE_DVBRIDGE
 #include "DVBridgeGLES.h"
+#include "cores/VideoPlayer/CB1ToneCurveChoices.h"
+namespace CB1::ToneCurves { class NativeDynamicPeak; class NativeDtmGpuTrace; }
+namespace CB1::Processing
+{
+struct Config;
+}
+class NativeToneCurve;
 #endif
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
 #include "cores/VideoSettings.h"
@@ -69,6 +77,7 @@ public:
   static bool Register();
 
   // Player functions
+  bool SupportsContainerCrop() const override { return true; }
   bool Configure(const VideoPicture& picture, float fps, unsigned int orientation) override;
   bool IsConfigured() override { return m_bConfigured; }
   void AddVideoPicture(const VideoPicture& picture, int index) override;
@@ -83,6 +92,10 @@ public:
   bool VideoBypassesFramebuffer() override { return false; }
   void ReleaseBuffer(int idx) override;
   void RenderUpdate(int index, int index2, bool clear, unsigned int flags, unsigned int alpha) override;
+#ifdef HAVE_DVBRIDGE
+  std::shared_ptr<const VideoPicture> ReferenceTestImage(int index) const
+  { return m_renderOrientation == 0 && m_buffers[index].captureEligible ? m_buffers[index].doviSourcePicture : nullptr; }
+#endif
   bool HasRenderedFrame() const override { return m_frameRendered; }
   void Update() override;
   CRenderInfo GetRenderInfo() override;
@@ -140,6 +153,7 @@ protected:
   ESCALINGMETHOD AutoUpscalingOverride() const;
 #endif
   void UpdateVideoFilter();
+  bool UsesSinglePassConvolution() const;
   void CheckVideoParameters(int index);
   void UpdateActiveArea(int index);
   AVColorPrimaries GetSrcPrimaries(AVColorPrimaries srcPrimaries, unsigned int width, unsigned int height);
@@ -165,15 +179,16 @@ protected:
   void CalculateTextureSourceRects(int source, int num_planes);
 
   // renderers
-  void RenderToFBO(int index, int field);
-  void RenderFromFBO();
+  struct NativeCurveDraw;
+  bool RenderToFBO(int index, int field, NativeCurveDraw* draw = nullptr);
+  bool RenderFromFBO();
 #ifdef HAVE_DVBRIDGE
   bool RunRCAS();
   CFrameBufferObject m_rcasInput;
   std::unique_ptr<Shaders::GLES::BaseVideoFilterShader> m_rcasShader;
   int m_rcasWidth{}, m_rcasHeight{};
 #endif
-  void RenderSinglePass(int index, int field); // single pass glsl renderer
+  bool RenderSinglePass(int index, int field); // single pass glsl renderer
 
   // hooks for HwDec rendering
   virtual bool LoadShadersHook() { return false; }
@@ -182,11 +197,22 @@ protected:
   // Failure is terminal for this frame: never silently use the ordinary shader.
   virtual bool RenderDVBridge(int idx);
   virtual bool BuildDVBridgeLayer(int idx, CDVBridgeGLES::Layer& layer);
+  bool ConfigureP20Output(const VideoPicture& picture);
+  bool RenderP20(int index);
+  bool m_p20IPT{false};
+  std::unique_ptr<class CP20GLESRenderer> m_p20Renderer;
+  virtual bool SupportsNativePeakLookahead() const { return false; }
+  virtual bool UploadNativePeakTexture(int index) { return false; }
+  void ResetNativePeakLookahead();
+  void SetNativePeakLookaheadSlot(int index) override { m_nativePeakLookaheadSlot = index; }
+  int m_nativePeakLookaheadSlot{-1};
   dvbridge_geometry DVBridgeGeometry();
   bool m_dvRequested{false};
   struct ShaderUpscaler;
-  std::unique_ptr<ShaderUpscaler> m_shaderUpscaler;
-  bool RenderShaderUpscaler(int index, int preset);
+  std::array<std::unique_ptr<ShaderUpscaler>, 2> m_shaderUpscaler;
+  std::array<std::unique_ptr<ShaderUpscaler>, 2> m_ruleShaderUpscaler;
+  uint64_t m_shaderPicture{};
+  bool RenderShaderUpscaler(int index, int preset, bool rule, bool& rejected);
   virtual bool HasShaderUpscalerP010(int) const { return false; }
 
   int m_reportedUpscaler{-2};
@@ -252,6 +278,7 @@ protected:
     AVColorTransferCharacteristic m_srcColTransfer;
 
     int m_srcBits{8};
+    bool cb1PlanarRed{false};
     int m_srcTextureBits{8};
     bool m_srcFullRange;
 
@@ -267,11 +294,59 @@ protected:
     DVBRIDGE::SourceBinding doviEnhancementBinding{};
     std::shared_ptr<VideoPicture> doviSourcePicture;
     std::shared_ptr<VideoPicture> recycledSDRPicture;
-    uint64_t informationGeneration{};
+    bool captureEligible{};
+    std::shared_ptr<const VideoSourceSideData> hdr10PlusCurveSource;
+    double hdr10PlusCurvePts{DVD_NOPTS_VALUE};
+    uint64_t shaderPicture{};
+    uint64_t informationGeneration{}, sourceSerial{};
+    StreamHdrType curveSource{StreamHdrType::HDR_TYPE_NONE};
+    bool staticPQBase{};
 #endif
     double doviPts = DVD_NOPTS_VALUE;
   };
 
+#ifdef HAVE_DVBRIDGE
+  struct NativeCurveDraw
+  {
+    CB1::ToneCurves::CurveCircuit circuit;
+    uint64_t selectionRevision{}, curveId{}, profileRevision{}, configRevision{}, resourceRevision{};
+    std::string name;
+    bool pixelsChanged{}, rejected{}, available{}, dynamicSample{}, lookahead{};
+    uint64_t redrawRevision{};
+    NativeToneCurve* lut{};
+    std::array<float, 3> dynamicPeak{};
+  };
+  std::optional<NativeCurveDraw> PrepareNativeCurve(const CPictureBuffer& buffer, int field,
+                                                   CB1::Processing::Config* scaledProfile = nullptr,
+                                                   bool multipass = false);
+  void RefuseNativeCurve(NativeCurveDraw& draw, const CPictureBuffer& buffer, uint64_t requested, bool canPresentNone = true);
+  std::optional<NativeCurveDraw> PrepareUnsupportedNativeCurve(const CPictureBuffer& buffer);
+  void StageNativeCurve(const NativeCurveDraw& draw, const CPictureBuffer& buffer, bool sample = true);
+  bool NativeStudioPeakRequested() const;
+  void SampleNativeStudioPeak(const NativeCurveDraw& draw, const CPictureBuffer& buffer,
+                              const std::function<bool(const float*)>& replay = {},
+                              bool studio = true, bool analyzer = false);
+  void AbandonNativeCurveFrame();
+  bool EnsureNativeCurveShader(int domain);
+  bool SelectNativeCurveShader(NativeCurveDraw& draw, const CPictureBuffer& buffer,
+                               Shaders::GLES::BaseYUV2RGBGLSLShader*& shader, float alpha);
+  void SampleNativeYuvPeak(const NativeCurveDraw& draw, const CPictureBuffer& buffer);
+  void ReplayNativeYuvPeak(const NativeCurveDraw& draw, const CPictureBuffer& buffer, bool studio);
+  std::unique_ptr<NativeToneCurve> m_nativeToneCurve, m_acceptedNativeToneCurve;
+  std::unique_ptr<CB1::ToneCurves::NativeDynamicPeak> m_nativeDynamicPeak;
+  std::unique_ptr<CB1::ToneCurves::NativeDtmGpuTrace> m_nativeDtmGpuTrace;
+  std::unique_ptr<Shaders::GLES::BaseYUV2RGBGLSLShader> m_nativeCurveShader;
+  int m_nativeCurveDomain{}, m_nativeCurveCompiledDomain{};
+  ESCALINGMETHOD m_nativeCurveCompiledFilter{VS_SCALINGMETHOD_MAX};
+  using NativeCurveKey = std::tuple<CB1::ToneCurves::CurveCircuit,uint64_t,uint64_t,uint64_t,uint64_t>;
+  NativeCurveKey m_nativeCurveKey{}, m_acceptedNativeCurveKey{}, m_linkedNativeCurveKey{};
+  NativeCurveKey m_scaledCurveKey{};
+  uint64_t m_scaledCurveRevision{}, m_scaledRedrawRevision{};
+  unsigned m_nativeCurveProgram{};
+  bool m_nativeCurveFullRange{};
+  float m_nativeCurveAlpha{1.0f};
+  std::tuple<uint64_t,uint64_t,uint64_t> m_nativeCurveRefusal{};
+#endif
   // YUV decoder textures
   // field index 0 is full image, 1 is odd scanlines, 2 is even scanlines
   CPictureBuffer m_buffers[MAX_RENDER_BUFFERS];

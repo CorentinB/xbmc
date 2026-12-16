@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "utils/GeneratedDVCadence.h"
 #include "DRMUtils.h"
 #include "utils/log.h"
 #include "utils/DVBridgeOutputRetry.h"
@@ -32,6 +33,9 @@ public:
   CDRMAtomic() = default;
   ~CDRMAtomic() override;
   void FlipPage(struct gbm_bo* bo, bool rendered, bool videoLayer, bool async) override;
+  bool StageFrameHDRMetadata(uint32_t blob);
+  void RecordGuiHDR(uint32_t blob, uint64_t ordinaryColorspace);
+  std::optional<uint64_t> GuiHDRBaseline(const CDRMObject* object, std::string_view property) const;
   void SetColorRangeTransition() { m_colorRangeTransition = true; }
   bool LastPageAccepted() const { return m_lastPageAccepted; }
   bool IsSDRRestorePending() const { return m_sdrRestorePending; }
@@ -45,10 +49,27 @@ public:
       if (m_req) m_req->sdrRestore = false;
     }
   }
-  void StageHDR10Plus(std::optional<std::array<uint8_t, 31>> packet, uint64_t generation);
+  void StageHDR10Plus(std::optional<std::array<uint8_t, 31>> packet, uint64_t generation, bool required = false);
+  enum class HDR10PlusClear { Unconfirmed, Atomic, Driver };
+  HDR10PlusClear GetHDR10PlusClear() const;
+  bool HasHDR10PlusTransport() const
+  {
+    return m_hdr10plusActive || m_hdr10plusClearRequired || m_hdr10plusPacket ||
+           (m_req && m_req->hdr10plus.value_or(false)) ||
+           (m_connector && m_connector->GetPropertyValue("HDR10PLUS_METADATA").value_or(0) != 0);
+  }
+  bool StaticHDR10PlusIdle() const
+  {
+    return m_connector && m_lastPageAccepted && !m_commitFellBack && !m_need_modeset &&
+           !m_cb1Pending && !HasHDR10PlusTransport();
+  }
   bool HDR10PlusActive() const { return m_hdr10plusActive; }
   bool TestFramebuffer(struct gbm_bo* bo);
   bool IsSelectedModeCommitted() const;
+  float GetCommittedRefreshRate() const
+  {
+    return m_active && m_committedMode.clock ? ModeRefreshRate(m_committedMode) : 0.0f;
+  }
   bool SetVideoMode(const RESOLUTION_INFO& res, struct gbm_bo* bo) override;
   bool SetActive(bool active) override;
   bool IsActive() const { return m_active; }
@@ -75,7 +96,19 @@ public:
   uint64_t CB1PreviousPresentationTime() const { return m_cb1PreviousCompletedNs; }
   void SetCB1TimingPeriod(uint64_t periodNs);
   std::optional<int64_t> TakeCB1Headroom();
-  void ResetDVActivation() { m_dvRetry.Reset(); }
+  void SetGeneratedTimingRequest(bool enabled) { m_generatedTimingRequest=enabled; }
+  CB1::CadenceTiming TakeGeneratedTiming()
+  {
+    const auto sample=m_generatedTiming;
+    m_generatedTiming={};
+    return sample;
+  }
+  void ResetDVActivation()
+  {
+    m_dvRetry.Reset();
+    m_dpHDR10Failures = 0;
+  }
+  bool StableDPHDR10Rejected() const { return m_dpHDR10Failures >= 2; }
   void SetDVActivationPending(bool pending) { m_dvActivating = pending; }
   bool CanAsyncDVBridge() const
   {
@@ -96,6 +129,8 @@ public:
 
 private:
   bool PrepareSDRRestore(int& flags);
+  uint32_t m_guiHDRBlob{};
+  uint64_t m_guiHDROrdinaryColorspace{};
   bool m_sdrRestorePending{}, m_sdrRestoreFailed{};
   std::optional<uint64_t> m_sdrRestoreColorspace;
   bool PrepareHDR10Plus(int& flags, bool& frameMetadata);
@@ -111,6 +146,8 @@ private:
                        bool strict = false, bool* lldvTestRejected = nullptr);
   void FinishRequest(bool accepted);
   DVBRIDGE::OutputRetry m_dvRetry;
+  unsigned m_dpHDR10Failures{};
+  void RecordDPHDR10Rejection(int error);
   bool m_dvLinkKnown{false};
   uint32_t m_dvLinkConnector{0}, m_dvLinkBlob{0}, m_dvLinkStatus{0};
   void RefreshDVLink();
@@ -135,6 +172,8 @@ private:
   double m_cb1NextPts{}, m_cb1PendingPts{}, m_cb1CompletedPts{};
   uint64_t m_cb1PreviousCompletedNs{};
   int m_cb1TimingInput{-1};
+  bool m_generatedTimingRequest{}, m_generatedTimingPending{};
+  CB1::CadenceTiming m_generatedTiming{};
   uint64_t m_cb1TimingPeriodNs{}, m_cb1SubmittedNs{};
   std::optional<int64_t> m_cb1Headroom;
   void ResetCB1Timing(bool discardSample = true);
@@ -161,6 +200,7 @@ private:
     std::optional<uint64_t> requestedDV;
     CDRMPropertyBlob hdr10plusBlob;
     std::optional<bool> hdr10plus;
+    bool hdr10plusRequired{};
     bool sdrRestore{};
     void LogAtomicRequest();
     void LogDVProperties();

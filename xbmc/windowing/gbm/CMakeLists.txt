@@ -25,6 +25,9 @@ endif()
 
 core_add_library(windowing_gbm)
 if(ENABLE_DVBRIDGE)
+  target_sources(${CORE_LIBRARY} PRIVATE GuiOutputPicture.cpp)
+  target_include_directories(${CORE_LIBRARY} PRIVATE
+    "${CMAKE_BINARY_DIR}/build/cores/VideoPlayer/videorenderers")
   target_link_libraries(${CORE_LIBRARY} PRIVATE dvbridge_core)
   target_compile_definitions(${CORE_LIBRARY} PRIVATE HAVE_DVBRIDGE=1)
 endif()

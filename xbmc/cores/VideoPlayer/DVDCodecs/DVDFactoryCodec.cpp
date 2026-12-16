@@ -34,6 +34,7 @@
 #include <utility>
 #ifdef HAVE_DVBRIDGE
 #include "Video/DVPlaybackPolicy.h"
+#include "windowing/WinSystem.h"
 #endif
 
 //------------------------------------------------------------------------------
@@ -71,6 +72,24 @@ std::unique_ptr<CDVDVideoCodec> CDVDFactoryCodec::CreateVideoCodec(CDVDStreamInf
         return pCodec;
       }
     }
+    return nullptr;
+  }
+
+  // The proprietary Profile 20 base view is IPT-PQ, even when only one eye
+  // is decoded. It needs the software-plane reconstruction path.
+  if (hint.codec == AV_CODEC_ID_HEVC && hint.dovi.dv_profile == 20 &&
+      hint.dovi.dv_bl_signal_compatibility_id == 0)
+  {
+#ifdef HAVE_DVBRIDGE
+    const auto* window = CServiceBroker::GetWinSystem();
+    if (window && window->SupportsP20Compatibility())
+    {
+      hint.codecOptions |= CODEC_FORCE_SOFTWARE;
+      pCodec = std::make_unique<CDVDVideoCodecFFmpeg>(processInfo);
+      return pCodec->Open(hint, options) ? std::move(pCodec) : nullptr;
+    }
+#endif
+    CLog::Log(LOGERROR, "MV-HEVC: Dolby Vision Profile 20 IPT-PQ reconstruction is unavailable");
     return nullptr;
   }
 

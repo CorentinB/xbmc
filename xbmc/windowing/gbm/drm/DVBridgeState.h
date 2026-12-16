@@ -21,11 +21,14 @@ public:
              bool restore,
              std::optional<uint64_t> broadcastRange = {},
              std::optional<uint64_t> colorFormat = {},
-             std::optional<uint64_t> wideSDRMaxBpc = {});
+             std::optional<uint64_t> sdrMaxBpc = {},
+             uint64_t sdrGuard = 1,
+             uint64_t nativeSdrFormat = 0);
   bool CapturePlayerLed(CDRMAtomic&);
   bool StagePlayerLed(CDRMAtomic&, uint64_t format, uint64_t bpc);
   void Restored() { m_changes.clear(); m_owner = nullptr; m_backend = Backend::NONE; }
   bool Captured() const { return !m_changes.empty(); }
+  bool Owns(CDRMAtomic& drm) const;
   Backend CapturedBackend() const { return m_backend; }
   const char* CaptureFailure() const { return m_failure; }
 
@@ -45,7 +48,9 @@ private:
                       std::optional<uint64_t> broadcastRange = {},
                       uint64_t playerLedBpc = 8,
                       std::optional<uint64_t> colorFormat = {},
-                      std::optional<uint64_t> wideSDRMaxBpc = {});
+                      std::optional<uint64_t> sdrMaxBpc = {},
+                      uint64_t sdrGuard = 1,
+                      uint64_t nativeSdrFormat = 0);
   std::vector<Change> m_changes;
   CDRMAtomic* m_owner = nullptr;
   Backend m_backend = Backend::NONE;

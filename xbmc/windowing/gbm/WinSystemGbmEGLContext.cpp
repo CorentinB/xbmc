@@ -11,6 +11,21 @@
 #include "drm/DRMAtomic.h"
 
 #include "OptionalsReg.h"
+#ifdef HAVE_DVBRIDGE
+#include "ServiceBroker.h"
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
+#include "guilib/DirtyRegionSolvers.h"
+#include "guilib/GUIComponent.h"
+#include "guilib/GUIWindowManager.h"
+#include "profiles/ProfileManager.h"
+#include "settings/AdvancedSettings.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#include "utils/DisplayInfo.h"
+#include "utils/DVBridgeLldv.h"
+#include <thread>
+#endif
 #include "cores/VideoPlayer/DVDCodecs/DVDFactoryCodec.h"
 #include "cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodec.h"
 #include "cores/VideoPlayer/VideoRenderers/RenderFactory.h"
@@ -56,6 +71,9 @@ bool CWinSystemGbmEGLContext::InitWindowSystemEGL(EGLint renderableType, EGLint 
   }
   m_lldvRgb16Visual = dvBridgeApi &&
       m_eglContext.ChooseConfig(renderableType, DRM_FORMAT_ABGR16161616, false, 16, false, true);
+
+  m_guiFloatVisual = UsesNvidiaGbm() && renderableType == EGL_OPENGL_ES3_BIT &&
+      m_eglContext.ChooseConfig(renderableType, DRM_FORMAT_ABGR16161616F, false, 16, true, true);
 
   if (!ChooseEGLConfig(renderableType))
   {
@@ -147,6 +165,35 @@ bool CWinSystemGbmEGLContext::HasLldvRgb10Scanout() const
   return plane && std::ranges::any_of(m_lldvRgb10Visuals, [plane](uint32_t format) {
     return plane->SupportsFormat(format);
   });
+}
+
+unsigned CWinSystemGbmEGLContext::HDR10Reference42212Depth() const
+{
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  const auto* display = GetDisplayInfo();
+  if (m_hdr10Reference42212Rejected == SDRBT2020OutputKey() || !connector ||
+      !connector->IsConnected() || connector->GetType() != "HDMI-A" || !display ||
+      !display->SupportsYCbCr422() ||
+      !display->SupportsColorimetry(KODI::UTILS::Colorimetry::BT2020_YCC))
+    return 0;
+
+  constexpr auto guard = "DVBRIDGE_HDR10_DEEP_COLOR";
+  if (connector->GetPropertyEnumValue(guard, "YCbCr 4:2:2 12 bits") == 2 &&
+      HasLldvRgb16Scanout())
+    return 16;
+  const auto* plane = m_DRM->GetVideoPlane() ? m_DRM->GetVideoPlane() : m_DRM->GetGuiPlane();
+  if (connector->GetPropertyEnumValue(guard, "YCbCr 4:2:2 12 bits packed") == 2 &&
+      plane && plane->SupportsFormat(DRM_FORMAT_XRGB8888))
+    return 8;
+  return 0;
+}
+
+bool CWinSystemGbmEGLContext::RejectHDR10Reference42212(bool requested)
+{
+  if (!requested) return false;
+  m_hdr10Reference42212Rejected = SDRBT2020OutputKey();
+  CLog::Log(LOGWARNING, "CB1 HDR10 Reference: experimental 4:2:2 12-bit output refused; retrying Auto");
+  return true;
 }
 
 bool CWinSystemGbmEGLContext::FloatOutputUsable() const
@@ -313,6 +360,10 @@ bool CWinSystemGbmEGLContext::DestroyNvidiaWindowSystem()
 
 bool CWinSystemGbmEGLContext::DestroyWindow()
 {
+#ifdef HAVE_DVBRIDGE
+  if (!LeaveGuiOutputForModeset())
+    return false;
+#endif
   if (!DestroyOutputSurface())
     return false;
 
@@ -342,20 +393,519 @@ std::vector<uint64_t> CWinSystemGbmEGLContext::OutputModifiers(uint32_t format)
   return modifiers;
 }
 
+namespace
+{
+bool IsOrdinarySDR(const VideoPicture* picture)
+{
+  return picture && picture->hdrType == StreamHdrType::HDR_TYPE_NONE &&
+      picture->color_transfer != AVCOL_TRC_SMPTE2084 &&
+      picture->color_transfer != AVCOL_TRC_ARIB_STD_B67;
+}
+} // namespace
+
 int CWinSystemGbmEGLContext::VideoOutputBitDepth(const VideoPicture* picture) const
 {
-  if (!m_nativeSDRDeepSurfaceBlocked && SDRBT2020DeepColorSupported() &&
-      WantsNativeSDRBT2020(picture) && NativeSDRBT2020Colorspace())
-    return std::max<int>(10, picture->colorBits);
+  if (IsOrdinarySDR(picture))
+  {
+    // Decoding precision does not select the SDR HDMI surface.
+    const bool wide = WantsNativeSDRBT2020(picture) && NativeSDRBT2020Colorspace();
+    return m_nativeSDRDeepSurfaceBlocked ? 8 : SDRScanoutDepth(wide);
+  }
   return picture ? picture->colorBits : 8;
 }
 
+#ifdef HAVE_DVBRIDGE
+GuiOutputDisplay CWinSystemGbmEGLContext::GuiDisplay() const
+{
+  const auto [connector, edid] = GuiConnectorEpoch();
+  const auto* mode = m_DRM ? m_DRM->GetSelectedMode() : nullptr;
+  const auto component = CServiceBroker::GetSettingsComponent();
+  const auto profiles = component ? component->GetProfileManager() : nullptr;
+  if (!mode || !connector || !profiles)
+    return {};
+  return {connector, edid,
+          {mode->clock, mode->hdisplay, mode->hsync_start, mode->hsync_end, mode->htotal,
+           mode->vdisplay, mode->vsync_start, mode->vsync_end, mode->vtotal, mode->vscan, mode->flags},
+          static_cast<unsigned>(profiles->GetCurrentProfileId())};
+}
+
+bool CWinSystemGbmEGLContext::GuiVideoBusy() const
+{
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  return VideoOwnsOutput() || (player && player->OwnsVideoOutput());
+}
+
+GuiOutputChoice CWinSystemGbmEGLContext::GuiOutputPreference() const
+{
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  const GuiOutputChoice choice{static_cast<GuiOutputFormat>(settings->GetInt(GUI_OUTPUT_FORMAT)),
+                               static_cast<unsigned>(settings->GetInt(GUI_OUTPUT_WHITE))};
+  return CGuiOutputState::Valid(choice) ? choice : GuiOutputChoice{};
+}
+
+bool CWinSystemGbmEGLContext::GuiHDRFloatUsable() const
+{
+  // NVIDIA GBM may expose FP16 as its only deep EGL window surface.
+  if (!m_guiFloatVisual || !FloatOutputUsable())
+    return false;
+  const auto* plane = m_DRM->GetGuiPlane();
+  return plane && plane->SupportsFormat(DRM_FORMAT_ABGR16161616F);
+}
+
+const char* CWinSystemGbmEGLContext::GuiOutputUnavailable(GuiOutputFormat format) const
+{
+  if (format == GuiOutputFormat::SDR)
+    return nullptr;
+  const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  auto* connector = drm ? drm->GetConnector() : nullptr;
+  if (!connector || !connector->IsConnected() || !drm->IsSelectedModeCommitted())
+    return "gui-output-display-unavailable";
+  const auto settings = CServiceBroker::GetSettingsComponent();
+  if (!settings || !settings->GetSettings()->GetBool(SETTING_WINSYSTEM_IS_HDR_DISPLAY))
+    return "gui-output-hdr-disabled";
+  const auto dirty = settings->GetAdvancedSettings()->m_guiAlgorithmDirtyRegions;
+  if (dirty != DIRTYREGION_SOLVER_FILL_VIEWPORT_ALWAYS &&
+      dirty != DIRTYREGION_SOLVER_FILL_VIEWPORT_ON_CHANGE)
+    return "gui-output-partial-redraw";
+  if (format == GuiOutputFormat::TVLed)
+  {
+    const auto* mode = drm->GetSelectedMode();
+    const auto* info = GetDisplayInfo();
+    const double rate = mode && mode->htotal && mode->vtotal ?
+        mode->clock * 1000.0 / mode->htotal / mode->vtotal : 0;
+    if (!mode || !info || !SupportsNativeDVOutput() ||
+        mode->hdisplay != m_nWidth || mode->vdisplay != m_nHeight ||
+        (mode->vdisplay >= 2160 && rate > 30.01 && !info->GetDolbyVisionCaps().supports_2160p60) ||
+        (CDVBridgeState::GetBackend(*connector) == CDVBridgeState::Backend::KERNEL &&
+         drm->GetDVTransportMode() != mode))
+      return "gui-output-tv-led-unsupported";
+    return nullptr;
+  }
+  if (IsGuiPlayerLed(format))
+  {
+    const bool packed12 = format == GuiOutputFormat::PlayerLedPacked12;
+    const auto status = GetLldvConnectorStatus();
+    if (status.display.status != DVBRIDGE::LldvEdidStatus::Ready || !status.driverFormats)
+      return "gui-output-lldv-unsupported";
+    if (!status.currentTiming || !status.timingCommitted)
+      return "gui-output-lldv-timing";
+    if (m_nWidth != 3840 || m_nHeight != 2160 ||
+        !DVBRIDGE::SelectGuiLldvTransport(status, packed12).connectorId)
+      return packed12 ? "gui-output-unavailable" : "gui-output-lldv-unsupported";
+    return nullptr;
+  }
+  if (!GuiHDR10SignalSupported(m_guiDolbyState.Before("max bpc")) ||
+      (!HasLldvRgb10Scanout() && !GuiHDRFloatUsable()))
+    return "gui-output-hdr10-unsupported";
+  return nullptr;
+}
+
+void CWinSystemGbmEGLContext::RedrawGuiOutput()
+{
+  if (auto* gui = CServiceBroker::GetGUI())
+    gui->GetWindowManager().MarkDirty();
+}
+
+void CWinSystemGbmEGLContext::TickGuiOutput()
+{
+  if (!m_guiOutputState.Trial())
+    return;
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (m_guiOutputState.Tick(GuiDisplay(), player ? player->PlaybackOpenSerial() : 0,
+                            GuiVideoBusy(), CGuiOutputState::Clock::now()))
+  {
+    m_guiOutputPresented.Set();
+    RedrawGuiOutput();
+  }
+}
+
+const char* CWinSystemGbmEGLContext::PreviewGuiOutput(GuiOutputChoice choice)
+{
+  TickGuiOutput();
+  if (!CGuiOutputState::Valid(choice))
+    return "invalid-setting-value";
+  if (GuiVideoBusy())
+    return "stop-playback-to-change-display";
+  if (const auto* reason = GuiOutputUnavailable(choice.format))
+    return reason;
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (!m_guiOutputState.Start(choice, GuiDisplay(), player ? player->PlaybackOpenSerial() : 0,
+                              CGuiOutputState::Clock::now()))
+    return "gui-output-preview-busy";
+  m_guiOutputPresented.Reset();
+  m_guiOutputRejected.reset();
+  m_guiSDRRestoreFailures = 0;
+  RedrawGuiOutput();
+  return nullptr;
+}
+
+bool CWinSystemGbmEGLContext::FinishGuiOutput(uint32_t token, bool keep)
+{
+  TickGuiOutput();
+  const auto preview = m_guiOutputState.Trial();
+  if (!preview || (keep && GuiOutputUnavailable(preview->choice.format)) ||
+      !m_guiOutputState.Finish(token, keep))
+    return false;
+  m_guiOutputPresented.Set();
+  if (keep)
+  {
+    const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+    const auto previous = GuiOutputPreference();
+    if (!settings->SetInt(GUI_OUTPUT_FORMAT, static_cast<int>(preview->choice.format)) ||
+        !settings->SetInt(GUI_OUTPUT_WHITE, preview->choice.whiteNits) || !settings->Save())
+    {
+      settings->SetInt(GUI_OUTPUT_FORMAT, static_cast<int>(previous.format));
+      settings->SetInt(GUI_OUTPUT_WHITE, previous.whiteNits);
+      RedrawGuiOutput();
+      return false;
+    }
+  }
+  RedrawGuiOutput();
+  return true;
+}
+
+void CWinSystemGbmEGLContext::RejectGuiOutput(GuiOutputChoice choice, GuiOutputDisplay display)
+{
+  CLog::Log(LOGWARNING, "CB1 GUI output {} rejected; preserving the accepted scanout",
+            static_cast<int>(choice.format));
+  CompleteDVOutputSurface(false);
+  if (m_guiOutput.format == GuiOutputFormat::SDR)
+    m_guiOutputPicture.Reset();
+  else if (IsGuiPlayerLed(choice.format))
+    m_guiOutputPicture.ReleasePlayerLed();
+  if (choice.format == GuiOutputFormat::SDR && m_guiOutput.format != GuiOutputFormat::SDR)
+    ++m_guiSDRRestoreFailures;
+  else
+    m_guiOutputRejected = std::pair{display, choice};
+  if (const auto& preview = m_guiOutputState.Trial())
+    m_guiOutputState.Finish(preview->token, false);
+  m_guiOutputPresented.Set();
+  RedrawGuiOutput();
+}
+
+void CWinSystemGbmEGLContext::SuspendGuiOutput()
+{
+  if (m_guiOutputFrame && HasPendingDVOutputSurface())
+    CompleteDVOutputSurface(false);
+  m_guiOutputFrame.reset();
+  if (const auto& preview = m_guiOutputState.Trial())
+    m_guiOutputState.Finish(preview->token, false);
+  m_guiOutputPresented.Set();
+  m_guiOutput = {};
+  m_guiOutputDisplay = {};
+  m_guiSDRRestoreFailures = 0;
+}
+
+bool CWinSystemGbmEGLContext::RetireGuiDolbyTransport()
+{
+  if (m_guiDolbyState.Captured())
+  {
+    const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+    auto* connector = drm ? drm->GetConnector() : nullptr;
+    if (!connector || !m_guiDolbyState.Owns(*drm) ||
+        *connector->GetConnectorId() != m_guiOutputDisplay.connector)
+      m_guiDolbyState.Restored();
+    else
+    {
+      const bool ready = m_guiOutputPicture.RestoreSDR(m_nWidth, m_nHeight) &&
+                         m_eglContext.TrySwapBuffers();
+      auto& surface = m_GBM->GetDevice().GetSurface();
+      auto* bo = ready ? surface.LockTransactionalBuffer() : nullptr;
+      if (!bo)
+        return false;
+      const bool accepted = FlipDVBridgePage(m_guiDolbyState, true, false, false, bo, 0,
+          [&drm] {
+            drm->StageHDR10Plus(std::nullopt, 0);
+            return true;
+          });
+      if (!accepted)
+        return false;
+      DeferConnectorPreferences();
+    }
+  }
+  return true;
+}
+
+bool CWinSystemGbmEGLContext::LeaveGuiOutputForModeset()
+{
+  if (m_guiOutputFrame && HasPendingDVOutputSurface() && !CompleteDVOutputSurface(false))
+    return false;
+  if (!RetireGuiDolbyTransport())
+    return false;
+  if (m_guiOutput.format != GuiOutputFormat::SDR || m_guiOutputFrame)
+    m_guiOutputPicture.Reset();
+  if (m_guiOutput.format != GuiOutputFormat::SDR)
+  {
+    const bool hdr = m_guiOutput.format == GuiOutputFormat::HDR10;
+    SuspendGuiOutput();
+    if (hdr)
+      DetachGuiHDR10();
+  }
+  else if (m_guiOutputState.Trial() || m_guiOutputFrame)
+    SuspendGuiOutput();
+  return true;
+}
+
+void CWinSystemGbmEGLContext::PrepareGuiOutput(bool gles)
+{
+  TickGuiOutput();
+  if (GuiVideoBusy())
+  {
+    if (m_guiDolbyState.Captured())
+      LeaveGuiOutputForModeset();
+    return;
+  }
+  const auto& preview = m_guiOutputState.Trial();
+  auto choice = CGuiOutputState::Normalize(preview ? preview->choice : GuiOutputPreference());
+  if (!preview && choice.format == GuiOutputFormat::SDR &&
+      m_guiOutput.format == GuiOutputFormat::SDR)
+    return;
+  const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  if (!drm || !drm->IsActive() || drm->HasPendingCB1Page() || HasPendingDVOutputSurface())
+    return;
+  if (!drm->IsSelectedModeCommitted() || drm->IsSDRRestorePending())
+  {
+    LeaveGuiOutputForModeset();
+    return;
+  }
+
+  const auto display = GuiDisplay();
+  if (!display)
+    return;
+  if (m_guiDolbyState.Captured() && display != m_guiOutputDisplay)
+  {
+    if (LeaveGuiOutputForModeset())
+      RedrawGuiOutput();
+    return;
+  }
+  if (m_guiOutputRejected == std::pair{display, choice} ||
+      ((choice != m_guiOutput || display != m_guiOutputDisplay) && GuiOutputUnavailable(choice.format)))
+    choice = {};
+  if (choice.format == GuiOutputFormat::SDR && m_guiSDRRestoreFailures >= 2 &&
+      display == m_guiOutputDisplay)
+    choice = m_guiOutput; // Keep a responsive menu in the last coherent mode.
+  if (m_guiDolbyState.Captured() &&
+      ((choice.format == GuiOutputFormat::TVLed && IsGuiPlayerLed(m_guiOutput.format)) ||
+       (IsGuiPlayerLed(choice.format) && m_guiOutput.format == GuiOutputFormat::TVLed)))
+  {
+    if (!RetireGuiDolbyTransport())
+    {
+      RejectGuiOutput(choice, display);
+      return;
+    }
+    m_guiOutputPicture.ReleasePlayerLed();
+    m_guiOutput = {};
+  }
+  m_guiLldvFrame = {};
+  if (IsGuiPlayerLed(choice.format))
+  {
+    const auto status = GetLldvConnectorStatus();
+    m_guiLldvFrame = DVBRIDGE::SelectGuiLldvTransport(
+        status, choice.format == GuiOutputFormat::PlayerLedPacked12);
+    if (!m_guiLldvFrame.connectorId)
+    {
+      RejectGuiOutput(choice, display);
+      return;
+    }
+    m_guiLldvPeak = status.display.peak;
+  }
+  const bool changed = choice != m_guiOutput || display != m_guiOutputDisplay;
+  if (choice.format == GuiOutputFormat::SDR && m_guiOutput.format == GuiOutputFormat::SDR)
+  {
+    // Switching to SDR from an SDR fallback needs no DRM change.
+    if (preview && preview->choice.format == GuiOutputFormat::SDR)
+    {
+      m_guiOutputState.Presented(choice, CGuiOutputState::Clock::now());
+      m_guiOutputPresented.Set();
+    }
+    return;
+  }
+  m_guiOutputFrame = choice;
+  m_guiOutputFrameDisplay = display;
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  m_guiOutputOpening = player ? player->PlaybackOpenSerial() : 0;
+  if (!changed)
+    return;
+  UseDVOutputSurfaceTransaction(true);
+  // If restoring SDR at 8 bits was refused, clear the HDR packet on the
+  // already-accepted surface. SDR pixels can be carried by a 10-bit buffer.
+  const int depth = IsGuiPlayerLed(choice.format) ? m_guiLldvFrame.rgbScanoutBits :
+      choice.format == GuiOutputFormat::HDR10 ? 10 :
+      (m_guiSDRRestoreFailures == 1 && display == m_guiOutputDisplay ? GetOutputBitDepth() : 8);
+  const bool prepared = (choice.format == GuiOutputFormat::SDR || m_guiOutputPicture.Prepare(gles)) &&
+                        SetVideoOutputDepth(nullptr, depth) &&
+                        (GetOutputBitDepth() == depth ||
+                         (choice.format == GuiOutputFormat::HDR10 && HasFloatOutput() &&
+                          GuiHDRFloatUsable()));
+  UseDVOutputSurfaceTransaction(false);
+  if (!prepared)
+  {
+    m_guiOutputFrame.reset();
+    RejectGuiOutput(choice, display);
+    return;
+  }
+  RedrawGuiOutput();
+}
+
+bool CWinSystemGbmEGLContext::PresentGuiOutput(bool rendered, bool videoLayer)
+{
+  const auto choice = std::exchange(m_guiOutputFrame, std::nullopt);
+  if (!choice)
+  {
+    if (videoLayer)
+    {
+      return !LeaveGuiOutputForModeset();
+    }
+    if (m_guiOutput.format == GuiOutputFormat::SDR)
+      return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return true;
+  }
+  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+  if (videoLayer || GuiVideoBusy() || (player && player->PlaybackOpenSerial() != m_guiOutputOpening))
+  {
+    CompleteDVOutputSurface(false);
+    return true;
+  }
+  if (!rendered)
+  {
+    if (HasPendingDVOutputSurface())
+    {
+      CompleteDVOutputSurface(false);
+      RedrawGuiOutput();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return true;
+  }
+
+  const auto display = GuiDisplay();
+  if (display != m_guiOutputFrameDisplay)
+  {
+    CompleteDVOutputSurface(false);
+    TickGuiOutput();
+    RedrawGuiOutput();
+    return true;
+  }
+  const auto drm = std::static_pointer_cast<CDRMAtomic>(m_DRM);
+  const bool hdr = choice->format == GuiOutputFormat::HDR10;
+  const bool tvLed = choice->format == GuiOutputFormat::TVLed;
+  const bool playerLed = IsGuiPlayerLed(choice->format);
+  const bool dolby = tvLed || playerLed;
+  const bool needsCapture = dolby && !m_guiDolbyState.Captured();
+  const bool restoring = !dolby && m_guiDolbyState.Captured();
+  const bool changed = *choice != m_guiOutput || display != m_guiOutputDisplay;
+  const bool leavingHDR = m_guiOutput.format == GuiOutputFormat::HDR10 && !hdr;
+  const bool stageHDR = changed && (hdr || (leavingHDR && !dolby));
+  NativeCurveHDR packet;
+  const bool limited = m_guiDolbyState.Captured() ? m_guiDolbyLimited : UseLimitedColor();
+  if (needsCapture)
+    m_guiDolbyLimited = limited;
+  const auto* info = needsCapture ? GetDisplayInfo() : nullptr;
+  const bool transport = !needsCapture || (info && !GuiOutputUnavailable(choice->format) &&
+      (playerLed ? m_guiDolbyState.CapturePlayerLed(*drm) :
+                   m_guiDolbyState.Capture(*drm, 0, info->GetDolbyVisionCaps().legacy_vsif)));
+  std::optional<uint64_t> colorspace;
+  const auto stageGuiDestination = [&] {
+    if (stageHDR)
+      colorspace = StageGuiHDR10(hdr, choice->whiteNits, packet);
+    if (tvLed || restoring)
+      drm->StageHDR10Plus(std::nullopt, 0);
+    if (needsCapture)
+      drm->AllowModeset();
+    return !stageHDR || colorspace.has_value();
+  };
+  const bool encoded = transport &&
+      (!hdr || m_guiOutputPicture.Render(m_nWidth, m_nHeight, choice->whiteNits, limited,
+                                          HasFloatOutput())) &&
+      (!tvLed || m_guiOutputPicture.RenderTVLed(m_nWidth, m_nHeight, choice->whiteNits, limited)) &&
+      (!playerLed || m_guiOutputPicture.RenderPlayerLed(m_nWidth, m_nHeight, choice->whiteNits,
+          limited, m_guiLldvPeak, m_guiLldvFrame.rgbScanoutBits,
+          DVBRIDGE::LldvUses10Bits(m_guiLldvFrame.format) ? 10 : 12));
+  auto& surface = m_GBM->GetDevice().GetSurface();
+  auto* bo = encoded && m_eglContext.TrySwapBuffers() ? surface.LockTransactionalBuffer() : nullptr;
+  bool accepted;
+  if (bo && playerLed)
+    accepted = FlipPlayerLedPage(m_guiDolbyState, m_guiLldvFrame, false, bo, {}, true);
+  else if (bo && (tvLed || restoring))
+    accepted = FlipDVBridgePage(m_guiDolbyState, restoring, false, false, bo, 0, stageGuiDestination);
+  else
+  {
+    accepted = drm->FlipPageTransactional(bo && stageGuiDestination() ? bo : nullptr);
+    surface.CompleteTransactionalBuffer(accepted);
+  }
+  if (!accepted)
+  {
+    if (needsCapture)
+      m_guiDolbyState.Restored();
+    RejectGuiOutput(*choice, display);
+    return true;
+  }
+  surface.EndTransactionalMode();
+  const bool surfaceAccepted = CompleteDVOutputSurface(true);
+  if (stageHDR)
+    CompleteGuiHDR10(hdr, *colorspace, packet);
+  else if (leavingHDR)
+    DetachGuiHDR10();
+  if (restoring)
+  {
+    m_guiOutputPicture.ReleasePlayerLed();
+    DeferConnectorPreferences();
+  }
+  m_guiOutput = *choice;
+  m_guiOutputDisplay = display;
+  if (!surfaceAccepted)
+  {
+    if (const auto& preview = m_guiOutputState.Trial())
+      m_guiOutputState.Finish(preview->token, false);
+    m_guiOutputPresented.Set();
+    RedrawGuiOutput();
+    return true;
+  }
+  if (choice->format == GuiOutputFormat::SDR)
+  {
+    m_guiOutputPicture.Reset();
+    m_guiSDRRestoreFailures = 0;
+  }
+  m_guiOutputState.Presented(*choice, CGuiOutputState::Clock::now());
+  if (m_guiOutputState.Trial() && m_guiOutputState.Trial()->presented)
+    m_guiOutputPresented.Set();
+  return true;
+}
+#endif
+
+#ifdef HAVE_DVBRIDGE
+bool CWinSystemGbmEGLContext::SetHDR(const VideoPicture* picture)
+{
+  if (picture && !LeaveGuiOutputForModeset())
+    return false;
+  return CWinSystemGbm::SetHDR(picture);
+}
+
+void CWinSystemGbmEGLContext::SetColorimetry(const VideoPicture* picture, bool nativeSDRShader)
+{
+  if (picture && !LeaveGuiOutputForModeset())
+    return;
+  CWinSystemGbm::SetColorimetry(picture, nativeSDRShader);
+}
+#endif
+
 bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
+{
+#ifdef HAVE_DVBRIDGE
+  if (videoPicture && !LeaveGuiOutputForModeset())
+    return false;
+#endif
+  return SetVideoOutputDepth(videoPicture);
+}
+
+bool CWinSystemGbmEGLContext::SetVideoOutputDepth(const VideoPicture* videoPicture,
+                                                 std::optional<int> depth)
 {
   if (!m_dvOutputSurface && !videoPicture)
   {
     m_floatOutputBlocked = false;
     m_nativeSDRDeepSurfaceBlocked = false;
+    m_sdrHDMIRejected.reset();
     m_floatOutputPicture.reset();
   }
   else if (!m_dvOutputSurface && videoPicture && FloatOutputUsable() &&
@@ -376,21 +926,21 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
       m_priorOutputModifier = m_priorOutputPlane->GetModifier();
     }
   }
-  const bool nativePromotion = !m_dvOutputSurface && videoPicture &&
-      videoPicture->colorBits < 10 && !m_nativeSDRDeepSurfaceBlocked &&
-      SDRBT2020DeepColorSupported() && WantsNativeSDRBT2020(videoPicture) &&
-      NativeSDRBT2020Colorspace();
-  const auto reject = [this,videoPicture,nativePromotion]() {
+  const int requestedDepth = depth ? *depth : VideoOutputBitDepth(videoPicture);
+  const bool nativeDeepSDR = !m_dvOutputSurface && IsOrdinarySDR(videoPicture) &&
+      !m_nativeSDRDeepSurfaceBlocked && requestedDepth == 10;
+  const auto reject = [this,videoPicture,nativeDeepSDR]() {
     if (m_dvOutputSurface) RejectDVOutputSurface();
-    else if (nativePromotion && !m_nativeSDRDeepSurfaceBlocked)
+    else if (nativeDeepSDR && !m_nativeSDRDeepSurfaceBlocked)
     {
       m_nativeSDRDeepSurfaceBlocked = true;
-      return SetVideoOutput(videoPicture);
+      RejectSDRHDMIFormat(SDRHDMIOutputFormat(WantsNativeSDRBT2020(videoPicture)));
+      return SetVideoOutputDepth(videoPicture);
     }
     else if (HasFloatOutput() && !m_floatOutputBlocked)
     {
       m_floatOutputBlocked = true;
-      return SetVideoOutput(videoPicture);
+      return SetVideoOutputDepth(videoPicture);
     }
     return false;
   };
@@ -402,7 +952,7 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
   // across the rebuild, no shader-rebuild. The next flip forces a modeset
   // when needed (amdgpu), on other drivers it is a fast flip."
   int bitDepth = !m_dvOutputSurface && m_floatOutputBlocked ?
-      8 : VideoOutputBitDepth(videoPicture);
+      8 : requestedDepth;
 
   // Pick an EGL config matching the target bit depth, then rebuild
   // the surface only if that pick changed the native visual ID.
@@ -411,15 +961,16 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
 
   bool separateScanout = false;
   bool chosen = ChooseEGLConfig(m_renderableType, bitDepth);
-  if (!chosen && nativePromotion)
+  if (!chosen && nativeDeepSDR)
   {
     m_nativeSDRDeepSurfaceBlocked = true;
-    bitDepth = videoPicture->colorBits;
+    RejectSDRHDMIFormat(SDRHDMIOutputFormat(WantsNativeSDRBT2020(videoPicture)));
+    bitDepth = 8;
     chosen = ChooseEGLConfig(m_renderableType, bitDepth);
   }
   if (!chosen)
   {
-    separateScanout = bitDepth >= 10 && !(m_dvOutputSurface && bitDepth == 16) &&
+    separateScanout = !depth && bitDepth >= 10 && !(m_dvOutputSurface && bitDepth == 16) &&
         PrepareHDR10Scanout(videoPicture);
     if (!separateScanout)
     {
@@ -549,6 +1100,12 @@ bool CWinSystemGbmEGLContext::CompleteDVOutputSurface(bool submitted)
 
 bool CWinSystemGbmEGLContext::DestroyWindowSystem()
 {
+#ifdef HAVE_DVBRIDGE
+  if (m_guiDolbyState.Captured() && !LeaveGuiOutputForModeset())
+    CLog::Log(LOGWARNING, "CB1 GUI Dolby transport could not be retired before DRM shutdown");
+  m_guiDolbyState.Restored();
+  m_guiOutputPicture.Reset();
+#endif
   CDVDFactoryCodec::ClearHWAccels();
   VIDEOPLAYER::CRendererFactory::ClearRenderer();
   if (UsesNvidiaGbm())

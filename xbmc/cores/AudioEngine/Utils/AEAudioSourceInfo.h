@@ -9,6 +9,8 @@
 #include <span>
 #include <string>
 
+struct AEAudioFormat;
+
 namespace AE
 {
 struct AudioSourceInfo
@@ -47,6 +49,7 @@ private:
 
 std::string SourceCodec(const AudioSourceInfo& source);
 std::string SourceTitle(const AudioSourceInfo& source);
+std::string SinkCodec(const AEAudioFormat& format);
 std::string SourceFormat(const AudioSourceInfo& source);
 std::string SourceChannels(const AudioSourceInfo& source);
 std::string BedObjects(const AudioSourceInfo& source);

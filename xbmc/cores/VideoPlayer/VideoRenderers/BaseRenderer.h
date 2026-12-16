@@ -90,6 +90,7 @@ public:
   virtual bool NeedBuffer(int idx) { return false; }
 #ifdef HAVE_DVBRIDGE
   virtual void SetDVBridgeFELSuccessor(int index) { }
+  virtual void SetNativePeakLookaheadSlot(int index) {}
   virtual void UpdateVideoRenderLayer() {}
   virtual bool VideoRenderLayerPending() const { return false; }
 #endif
@@ -149,6 +150,7 @@ public:
   \param view is the entire target rendering area for the video (including black bars)
   */
   void GetVideoRect(CRect& source, CRect& dest, CRect& view) const;
+  void SetContainerCrop(const CRectInt& crop) { m_containerCrop = crop; }
   float GetAspectRatio() const;
   unsigned int GetOrientation() const { return m_renderOrientation; }
 
@@ -162,6 +164,11 @@ public:
   virtual DEBUG_INFO_VIDEO GetDebugInfo(int idx) { return {}; }
 
 protected:
+  void SnapshotProcessingTweaks();
+  bool ProcessingTweaksActive() const { return m_processingTweaksFrame; }
+  float EffectiveBrightness() const;
+  float EffectiveContrast() const;
+  ESCALINGMETHOD EffectiveScalingMethod() const;
   void CalcDestRect(float offsetX,
                     float offsetY,
                     float width,
@@ -226,6 +233,8 @@ protected:
 
   CRect m_destRect;
   CRect m_sourceRect;
+  virtual bool SupportsContainerCrop() const { return false; }
+  CRectInt m_containerCrop;
   CRect m_viewRect;
   CRect m_activeArea;
 
@@ -234,6 +243,7 @@ protected:
   AVPixelFormat m_format = AV_PIX_FMT_NONE;
 
   CVideoSettings m_videoSettings;
+  bool m_processingTweaksFrame{true};
 
 private:
   bool m_alwaysClip = false;

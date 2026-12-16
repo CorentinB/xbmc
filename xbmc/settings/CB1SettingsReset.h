@@ -13,19 +13,27 @@ constexpr bool IsResettableSetting(std::string_view id, SettingType type)
   if (type == SettingType::Action)
     return false;
 
+  // Remote access is a separate opt-in and not a playback preference.
+  if (id=="dvbridge.studio")
+    return false;
+
   if (id.starts_with("dvbridge."))
   {
-    // Preserve both forms of the configured TV calibration as a unit.
+    // Preserve display targets when resetting playback defaults.
     constexpr std::string_view profile[] = {
         "dvbridge.tvpeak", "dvbridge.tvpanel", "dvbridge.tvgamut", "dvbridge.expertpeak",
         "dvbridge.expertgamut", "dvbridge.expertblack", "dvbridge.expertblackcustom",
-        "dvbridge.expertblackcustomset"};
+        "dvbridge.expertblackcustomset", "dvbridge.displaytargetpeak",
+        "dvbridge.displaytargetblack", "dvbridge.displaytargetgamut"};
     return std::ranges::find(profile, id) == std::ranges::end(profile);
   }
 
   // Explicit CB1 additions outside the dvbridge namespace; native Kodi settings are excluded.
   constexpr std::string_view owned[] = {
       "videoplayer.upscaler1080pandabove", "videoplayer.upscalerbelow1080p",
+      "videoplayer.upscalerfolderrule", "videoplayer.upscalingrule", "videoplayer.upscalerdefault",
+      "videoplayer.upscalerupto30fps", "videoplayer.upscalerabove30fps",
+      "videoplayer.upscalerfolderpath", "videoplayer.upscalerfoldermethod",
       "subtitles.bitmapauthoring", "subtitles.bitmapplacement", "subtitles.bitmapoffset",
       "subtitles.bitmapzoom", "subtitles.bitmapsdrbrightness", "subtitles.bitmapsdrsaturation",
       "subtitles.bitmaphdrbrightness", "subtitles.bitmaphdrsaturation", "audiooutput.dolbydialnorm",

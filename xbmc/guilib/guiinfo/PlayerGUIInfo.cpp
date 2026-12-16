@@ -461,20 +461,7 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
                                    format.m_channelLayout.Count());
       else if (info.GetInfo() == PLAYER_PROCESS_AUDIOOUTPUTCODEC && raw)
       {
-        switch (format.m_streamInfo.m_type)
-        {
-          case CAEStreamInfo::STREAM_TYPE_AC3: value = "Dolby Digital"; break;
-          case CAEStreamInfo::STREAM_TYPE_EAC3: value = "Dolby Digital Plus"; break;
-          case CAEStreamInfo::STREAM_TYPE_TRUEHD: value = "TrueHD"; break;
-          case CAEStreamInfo::STREAM_TYPE_MLP: value = "MLP"; break;
-          case CAEStreamInfo::STREAM_TYPE_DTSHD_MA: value = "DTS-HD MA"; break;
-          case CAEStreamInfo::STREAM_TYPE_DTSHD: value = "DTS-HD HRA"; break;
-          case CAEStreamInfo::STREAM_TYPE_DTSHD_CORE: value = "DTS core"; break;
-          case CAEStreamInfo::STREAM_TYPE_DTS_512:
-          case CAEStreamInfo::STREAM_TYPE_DTS_1024:
-          case CAEStreamInfo::STREAM_TYPE_DTS_2048: value = "DTS"; break;
-          default: break;
-        }
+        value = AE::SinkCodec(format);
         if (sink.mode == AE::SinkMode::Passthrough && value == AE::SourceCodec(source))
           value.clear();
       }

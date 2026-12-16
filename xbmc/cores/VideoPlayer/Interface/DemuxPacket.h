@@ -51,6 +51,10 @@ extern "C"
     //! @brief PTS offset correction applied to the PTS and DTS.
     double m_ptsOffsetCorrection{0};
 
+    double bluraySubtitleTime{DVD_NOPTS_VALUE};
+    double blurayTitlePts{DVD_NOPTS_VALUE};
+    uint64_t blurayPlaylistGeneration{0};
+
     // MVC plane offsets travel with the video packet until its presentation time is known.
     std::shared_ptr<KODI::VIDEO::BLURAY::OffsetMetadata> mvcOffsetGop;
     double mvcOffsetFrameDuration{0.0};

@@ -219,14 +219,27 @@ inline void ObserveExternalPasses(void* priv, const pl_render_info* info)
       passes.Record(shader->steps[i]);
 }
 
-inline bool LoadHooks(pl_gpu gpu, int method, std::vector<const pl_hook*>& hooks, bool master = false)
+inline bool LoadHooks(pl_gpu gpu, int method, std::vector<const pl_hook*>& hooks,
+                      bool master = false, ExternalPasses* requiredPasses = nullptr)
 {
   constexpr std::array fsr{"FSRCNNX_x2_8-0-4-1.glsl"};
-  constexpr std::array anime{"Anime4K_Clamp_Highlights.glsl", "Anime4K_Restore_CNN_M.glsl",
-      "Anime4K_Upscale_CNN_x2_M.glsl", "Anime4K_AutoDownscalePre_x2.glsl",
-      "Anime4K_AutoDownscalePre_x4.glsl", "Anime4K_Upscale_CNN_x2_S.glsl"};
-  const auto files = method == VS_SCALINGMETHOD_FSRCNNX ? std::span<const char* const>{fsr}
-                                                       : std::span<const char* const>{anime};
+  constexpr std::array artcnn{"ArtCNN_C4F16.glsl"};
+  const bool art = method == VS_SCALINGMETHOD_ARTCNN;
+  if (art && (!gpu->glsl.compute || !requiredPasses))
+    return false;
+  constexpr auto clamp = "Anime4K_Clamp_Highlights.glsl";
+  constexpr auto down2 = "Anime4K_AutoDownscalePre_x2.glsl";
+  constexpr auto down4 = "Anime4K_AutoDownscalePre_x4.glsl";
+  constexpr std::array animeFast{clamp, "Anime4K_Restore_CNN_M.glsl",
+      "Anime4K_Upscale_CNN_x2_M.glsl", down2, down4, "Anime4K_Upscale_CNN_x2_S.glsl"};
+  constexpr std::array animeHQ{clamp, "Anime4K_Restore_CNN_VL.glsl",
+      "Anime4K_Upscale_CNN_x2_VL.glsl", down2, down4, "Anime4K_Upscale_CNN_x2_M.glsl"};
+  const auto& anime = method == VS_SCALINGMETHOD_ANIME4K_HQ ? animeHQ : animeFast;
+  std::span<const char* const> files = anime;
+  if (method == VS_SCALINGMETHOD_FSRCNNX)
+    files = fsr;
+  else if (art)
+    files = artcnn;
   for (const std::string_view name : files)
   {
     XFILE::CFileStream file;
@@ -250,6 +263,8 @@ inline bool LoadHooks(pl_gpu gpu, int method, std::vector<const pl_hook*>& hooks
            pos = source.find(bt601, pos))
         source.replace(pos, bt601.size(), bt2020);
     }
+    if (art && !requiredPasses->Load(source))
+      return false;
     const pl_hook* hook = pl_mpv_user_shader_parse(gpu, source.data(), source.size());
     if (!hook)
       return false;

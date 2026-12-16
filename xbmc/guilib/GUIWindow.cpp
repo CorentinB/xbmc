@@ -371,7 +371,9 @@ void CGUIWindow::AfterRender()
   // We check after the controls have finished rendering, as we may have to close due to
   // the controls rendering after the window has finished it's animation
   // we call the base class instead of this class so that we can find the change
-  if (m_closing && !CGUIControlGroup::IsAnimating(ANIM_TYPE_WINDOW_CLOSE))
+  // Animate cannot finish a queued or running fade once animations are disabled.
+  if (m_closing &&
+      (!m_animationsEnabled || !CGUIControlGroup::IsAnimating(ANIM_TYPE_WINDOW_CLOSE)))
     Close(true);
 
 }
@@ -386,7 +388,7 @@ void CGUIWindow::Close_Internal(bool forceClose /*= false*/, int nextWindowID /*
   forceClose |= (nextWindowID == WINDOW_FULLSCREEN_VIDEO ||
                  nextWindowID == WINDOW_FULLSCREEN_GAME);
 
-  if (!forceClose && HasAnimation(ANIM_TYPE_WINDOW_CLOSE))
+  if (!forceClose && m_animationsEnabled && HasAnimation(ANIM_TYPE_WINDOW_CLOSE))
   {
     if (!m_closing)
     {
@@ -567,6 +569,8 @@ void CGUIWindow::OnInitWindow()
   m_hasProcessed = false;
   m_closing = false;
   m_active = true;
+  // DeInitialize disables animations. Reused windows without XML skip SetDefaults.
+  m_animationsEnabled = true;
   ResetAnimations();  // we need to reset our animations as those windows that don't dynamically allocate
                       // need their anims reset. An alternative solution is turning off all non-dynamic
                       // allocation (which in some respects may be nicer, but it kills hdd spindown and the like)

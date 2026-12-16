@@ -39,7 +39,14 @@ public:
   bool IsConnected() { return m_connector->connection == DRM_MODE_CONNECTED; }
   bool CheckConnector(const drmModeModeInfo& mode);
 
-  std::vector<uint8_t> GetEDID(bool refresh = false) const;
+  bool SupportsHDR10PlusOutput()
+  {
+    return SupportsProperty("HDR10PLUS_METADATA") &&
+           (m_connector->connector_type != DRM_MODE_CONNECTOR_DisplayPort ||
+            ReadPropertyValue("CB1_NATIVE_TMDS") == 1);
+  }
+
+  std::vector<uint8_t> GetEDID(bool refresh = false, uint64_t* publishedBlob = nullptr) const;
 
   /*!
    * \brief Max_FRL_Rate of the sink from the HDMI Forum block of the EDID, 0 if it does no FRL.
