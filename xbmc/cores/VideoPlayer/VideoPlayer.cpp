@@ -1305,7 +1305,7 @@ void CVideoPlayer::ProcessSubtitleFile()
                                                             : m_CurrentAudio.subtitleFileOffset;
       if (!anchor)
         return;
-      offset = *anchor;
+      offset = anchor->offset;
     }
 #endif
   }
@@ -3171,8 +3171,19 @@ void CVideoPlayer::UpdateTimestamps(CCurrentStream& current, DemuxPacket* pPacke
   current.dts = dts;
 
   current.dispTime = pPacket->dispTime;
-  if (pPacket->bluraySubtitleTime != DVD_NOPTS_VALUE && pPacket->dts != DVD_NOPTS_VALUE)
-    current.subtitleFileOffset = pPacket->bluraySubtitleTime - pPacket->dts;
+#ifdef HAVE_LIBBLURAY
+  if (pPacket->blurayTitlePts != DVD_NOPTS_VALUE)
+  {
+    // Match the title PTS to this same picture after continuity correction.
+    if (pPacket->pts != DVD_NOPTS_VALUE && IsBlurayInput() &&
+        pPacket->blurayPlaylistGeneration ==
+            static_cast<const CDVDInputStreamBluray&>(*m_pInputStream).GetPlaylistGeneration())
+      current.subtitleFileOffset = {pPacket->blurayTitlePts - pPacket->pts, true};
+  }
+  else if (pPacket->bluraySubtitleTime != DVD_NOPTS_VALUE && pPacket->dts != DVD_NOPTS_VALUE &&
+           (!current.subtitleFileOffset || !current.subtitleFileOffset->fromTitle))
+    current.subtitleFileOffset = {pPacket->bluraySubtitleTime - pPacket->dts, false};
+#endif
 }
 
 static void UpdateLimits(double& minimum, double& maximum, double dts)

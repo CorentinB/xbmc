@@ -1185,10 +1185,11 @@ void CDVDDemuxFFmpeg::CaptureBlurayClip(int bytes)
     if (m_blurayClips.empty() || !m_blurayClips.back().valid ||
         m_blurayClips.back().playlist != clip->playlist || m_blurayClips.back().item != clip->item ||
         m_blurayClips.back().in != clip->in || m_blurayClips.back().start != clip->start)
-      m_blurayClips.push_back({m_blurayBytes, clip->playlist, clip->item, clip->in, clip->start, true});
+      m_blurayClips.push_back({m_blurayBytes, clip->playlist, clip->item, clip->in, clip->start,
+                               true, bluray.GetPlaylistGeneration()});
   }
   else if (m_blurayClips.empty() || m_blurayClips.back().valid)
-    m_blurayClips.push_back({m_blurayBytes, 0, 0, 0, 0, false});
+    m_blurayClips.push_back({m_blurayBytes, 0, 0, 0, 0, false, 0});
   m_blurayBytes += bytes;
 }
 
@@ -1217,6 +1218,16 @@ void CDVDDemuxFFmpeg::TranslateBlurayTimestamps(DemuxPacket& packet, const AVStr
   int64_t anchor = clip.start;
   if (bluray.IsNavigationPlayback())
   {
+    // The reader can already be in the next play item. Only a packet with its
+    // own byte position can locate the picture on the authored title timeline.
+    if (source.pos >= 0 && source.pts != AV_NOPTS_VALUE &&
+        stream.codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
+    {
+      const auto title = KODI::BLURAY::PresentationTime(source.pts, clip.in, clip.start);
+      packet.blurayTitlePts = DVD_SEC_TO_TIME(static_cast<double>(title) / 90000);
+      packet.blurayPlaylistGeneration = clip.generation;
+    }
+
     const ClipSpan& first = m_blurayClips.front();
     if (!first.valid)
       return;

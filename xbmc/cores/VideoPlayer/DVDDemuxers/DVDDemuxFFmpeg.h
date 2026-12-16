@@ -174,6 +174,7 @@ protected:
     unsigned int playlist, item;
     int64_t in, start;
     bool valid;
+    uint64_t generation;
   };
   std::vector<ClipSpan> m_blurayClips;
   std::map<int, int64_t> m_blurayPacketPositions;

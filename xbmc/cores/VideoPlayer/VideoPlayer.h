@@ -144,7 +144,12 @@ public:
   double cachetotal;
   const StreamType type;
   const int player;
-  std::optional<double> subtitleFileOffset;
+  struct SubtitleFileAnchor
+  {
+    double offset;
+    bool fromTitle;
+  };
+  std::optional<SubtitleFileAnchor> subtitleFileOffset;
   // stuff to handle starting after seek
   double startpts;
   double lastdts;
