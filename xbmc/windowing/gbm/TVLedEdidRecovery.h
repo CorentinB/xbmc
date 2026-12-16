@@ -22,7 +22,7 @@ public:
     bool operator==(const Owner&) const = default;
   };
 
-  enum class Cause { RejectedTest, Committed, Handoff };
+  enum class Cause { RejectedTest, Committed, Handoff, Paused, Resuming };
   enum class Result { Waiting, Ready, Failed };
 
   void Track(Owner owner, uint32_t connector, uint64_t blob,
@@ -64,6 +64,7 @@ public:
   {
     Finish();
     m_recentUntil = 0;
+    m_committedUntil = 0;
   }
 
   bool PublishedLoss(uint32_t connector, const std::vector<uint8_t>& previousEdid, uint64_t now)
@@ -93,8 +94,35 @@ public:
     return true;
   }
 
+  bool PauseRecovery() const { return Active(Cause::Paused) || Active(Cause::Resuming); }
+
+  // A paused frame can outlive the activation window by hours. Bound the fast
+  // polls on loss, then give the HDMI chain one fresh budget on resume.
+  bool UpdatePause(Owner owner, bool paused, uint64_t now)
+  {
+    if (!Matches(owner) || !m_committedUntil || !owner.generation ||
+        owner.generation != m_lastPresentedGeneration)
+      return false;
+
+    if (paused && (!m_deadline || Active(Cause::Committed)))
+    {
+      m_cause = Cause::Paused;
+      m_sawAbsence = true;
+      m_handoffUntil = 0;
+    }
+    else if (!paused && Active(Cause::Paused))
+      m_cause = Cause::Resuming;
+    else
+      return false;
+
+    m_deadline = now + WAKE_MS;
+    return true;
+  }
+
   bool Begin(Cause cause, Owner owner, uint64_t now)
   {
+    if (cause != Cause::Committed && cause != Cause::RejectedTest)
+      return false;
     auto& used = cause == Cause::Committed ? m_commitUsed : m_testUsed;
     if (!Matches(owner) || m_deadline || used ||
         now >= (cause == Cause::Committed ? m_committedUntil : m_recentUntil))
@@ -115,12 +143,13 @@ public:
   Result Inspect(uint32_t connector, uint64_t blob, const std::vector<uint8_t>& edid,
                  bool supportsTVLed, uint64_t now)
   {
-    if (!m_deadline || connector != m_connector || now >= m_deadline)
+    if (!m_deadline || connector != m_connector ||
+        (now >= m_deadline && !Active(Cause::Paused)))
       return Result::Failed;
 
     if (edid.empty())
     {
-      if (blob)
+      if (blob && !(PauseRecovery() && blob == UINT64_MAX))
         return Result::Failed;
       m_sawAbsence = true;
       return Result::Waiting;
@@ -136,6 +165,7 @@ public:
 private:
   // The KMS connector can be unavailable for roughly one second after a modeset.
   static constexpr uint64_t WINDOW_MS = 1800;
+  static constexpr uint64_t WAKE_MS = 5000;
   Owner m_owner;
   uint64_t m_recentUntil{};
   uint64_t m_deadline{};

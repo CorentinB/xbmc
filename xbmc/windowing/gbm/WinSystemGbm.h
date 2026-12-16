@@ -232,6 +232,10 @@ protected:
   std::pair<uint32_t, uint64_t> GuiConnectorEpoch() const;
   void TrackTVLedEdid(CTVLedEdidRecovery::Owner owner);
   bool TVLedEdidAbsent() const { return m_publishedEdidBlob == 0; }
+  bool TVLedEdidUnavailable() const
+  {
+    return TVLedEdidAbsent() || m_publishedEdidBlob == UINT64_MAX;
+  }
   CTVLedEdidRecovery::Result InspectTVLedEdid();
   CTVLedEdidRecovery m_tvLedEdidRecovery;
 #endif

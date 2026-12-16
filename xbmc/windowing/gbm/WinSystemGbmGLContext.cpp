@@ -2052,17 +2052,19 @@ bool CWinSystemGbmGLContext::WaitForCommittedTVLedEdid(const VideoPicture& pictu
 {
   using Recovery = CTVLedEdidRecovery;
   const auto owner = TVLedEdidOwner(picture);
-  if (!m_tvLedEdidRecovery.Matches(owner))
+  const bool authoredDV = picture.doviSourceInfo.profile ||
+                          picture.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION;
+  if (!m_tvLedEdidRecovery.Matches(owner) || picture.doviSourceInfo.profile == 20)
   {
     if (m_tvLedEdidRecovery.Active(Recovery::Cause::Committed) ||
-        m_tvLedEdidRecovery.Active(Recovery::Cause::Handoff))
+        m_tvLedEdidRecovery.Active(Recovery::Cause::Handoff) ||
+        m_tvLedEdidRecovery.PauseRecovery())
       m_tvLedEdidRecovery.Finish();
   }
   if (picture.doviSourceInfo.profile == 20)
     return false; // Profile 20 never negotiates a TV-led presentation.
 
-  if (TVLedEdidAbsent() &&
-      (picture.doviSourceInfo.profile || picture.hdrType == StreamHdrType::HDR_TYPE_DOLBYVISION) &&
+  if (TVLedEdidAbsent() && authoredDV &&
       owner.generation == CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration() &&
       DVBRIDGE::TransportForMode(DVBRIDGE::FrameOutputSettings().output) ==
           DVBRIDGE::OutputTransport::TVLed &&
@@ -2075,7 +2077,27 @@ bool CWinSystemGbmGLContext::WaitForCommittedTVLedEdid(const VideoPicture& pictu
   if (!m_tvLedEdidRecovery.Matches(owner))
     return false;
   const bool handoff = m_tvLedEdidRecovery.Active(Recovery::Cause::Handoff);
-  if (!handoff && !m_tvLedEdidRecovery.Active(Recovery::Cause::Committed))
+  if (!handoff && (m_tvLedEdidRecovery.PauseRecovery() ||
+                   (authoredDV && TVLedEdidUnavailable())))
+  {
+    if (!authoredDV || !m_dvState.Captured() ||
+        m_dvSelection.route != DVBRIDGE::OutputRoute::NativeDV ||
+        owner.generation != CServiceBroker::GetDataCacheCore().GetVideoProcessingGeneration())
+    {
+      if (m_tvLedEdidRecovery.PauseRecovery())
+        m_tvLedEdidRecovery.Finish();
+      return false;
+    }
+    const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
+    const bool paused = player && player->IsPausedPlayback();
+    if (m_tvLedEdidRecovery.UpdatePause(owner, paused, DVBRIDGE::DiagnosticNowMs()))
+    {
+      m_lldvEdidRefresh.Set(0ms);
+      CLog::Log(LOGINFO, "CB1 TV-led recovery: EDID absent on {}", paused ? "pause" : "resume");
+    }
+  }
+  const bool wake = m_tvLedEdidRecovery.PauseRecovery();
+  if (!handoff && !wake && !m_tvLedEdidRecovery.Active(Recovery::Cause::Committed))
   {
     if (!TVLedEdidAbsent() || !m_dvState.Captured() ||
         m_dvSelection.route != DVBRIDGE::OutputRoute::NativeDV ||
@@ -2097,11 +2119,12 @@ bool CWinSystemGbmGLContext::WaitForCommittedTVLedEdid(const VideoPicture& pictu
 
   m_tvLedEdidRecovery.Finish();
   CLog::Log(LOGINFO, "CB1 TV-led recovery: {} {}",
-            handoff ? "next admission" : "committed output",
+            handoff ? "next admission" : wake ? "paused output" : "committed output",
             result == Recovery::Result::Ready ? "resumed" : "unavailable");
   if (handoff)
     m_tvLedEdidRecovery = {};
-  if (result == Recovery::Result::Failed && !handoff && !TVLedEdidAbsent())
+  if (result == Recovery::Result::Failed && !handoff &&
+      !(wake ? TVLedEdidUnavailable() : TVLedEdidAbsent()))
   {
     // A changed sink must go through a fresh admission with its own transport.
     m_dvEndPending = true;
