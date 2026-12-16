@@ -4288,6 +4288,10 @@ bool CWinSystemGbmGLESContext::RecoverDVActivation()
       retryEDID = current && result == Recovery::Result::Ready;
     }
   }
+  // Rolling back the drawable does not discard the HDR metadata queued by
+  // the candidate. Restore it with the guard on the first ordinary flip.
+  if (m_hdrDeepColorPrevious && !m_hdrConversion)
+    m_failedHDR10SetupRestore = true;
   // Clear the accepted DP HDR metadata with the first restored framebuffer.
   if (drm && drm->StableDPHDR10Rejected())
     m_failedHDR10SetupRestore = true;
@@ -4297,6 +4301,10 @@ bool CWinSystemGbmGLESContext::RecoverDVActivation()
     m_dvActivationReason = DVBRIDGE::OutputReason::RestoreFailed;
     return false;
   }
+  // A fallback to ordinary playback has no converted flip to finish activation.
+  m_dvActivating = false;
+  if (drm)
+    drm->SetDVActivationPending(false);
   // Supersession retired the candidate and restored connector/session state,
   // but it was not an activation failure of either the old or the new target.
   if (superseded)
