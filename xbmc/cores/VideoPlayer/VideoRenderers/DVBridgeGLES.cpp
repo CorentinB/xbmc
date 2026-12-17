@@ -3115,7 +3115,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   // Capture the proven observation key before geometry or refresh rekeys work.
   dvbridge_renderer_set_l2_trims_disabled(m_renderer, preferences.L2TrimsDisabled(policy.mode, expansion));
   auto cmv40 = preferences.CMv40Options(policy.mode, expansion);
-  if (policy.mode == DVBRIDGE_MODE_PLAYER_LED) cmv40.tv_peak = policy.tv.peak_nits;
+  if (policy.mode == DVBRIDGE_MODE_PLAYER_LED || policy.mode == DVBRIDGE_MODE_HDR10_EXPERT)
+    cmv40.tv_peak = policy.tv.peak_nits;
   dvbridge_renderer_set_cmv40(m_renderer, &cmv40);
   const auto admissionIdentity = SelectionIdentity(base.binding, preferences,
       policy.mode);
