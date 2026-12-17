@@ -740,7 +740,7 @@
           <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>0</default>
           <dependencies><dependency type="visible"><or>
             <condition setting="dvbridge.outputmode" operator="is">0</condition>
-            <condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition>
+            <condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and>
           </or></dependency></dependencies>
           <constraints><options>
             <option label="231">0</option><option label="40982">1</option>
@@ -752,7 +752,7 @@
           <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>0</default>
           <dependencies>
             <dependency type="visible" setting="dvbridge.cmv40" operator="is">3</dependency>
-            <dependency type="visible"><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition></or></dependency>
+            <dependency type="visible"><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition><and><condition setting="dvbridge.outputmode" operator="is">1</condition><condition setting="dvbridge.hdr10method" operator="is">1</condition></and></or></dependency>
           </dependencies>
           <constraints><options>
             <option label="40988">0</option><option label="40989">1000</option>
@@ -764,7 +764,7 @@
           <requirement>HAVE_DVBRIDGE</requirement><level>2</level><default>20</default>
           <dependencies>
             <dependency type="visible" setting="dvbridge.cmv40" operator="is">4</dependency>
-            <dependency type="visible"><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition><condition setting="dvbridge.outputmode" operator="is">7</condition></or></dependency>
+            <dependency type="visible"><or><condition setting="dvbridge.outputmode" operator="is">0</condition><condition setting="dvbridge.outputmode" operator="is">4</condition></or></dependency>
           </dependencies>
           <constraints><minimum>0</minimum><maximum>50</maximum><step>1</step></constraints>
           <control type="edit" format="integer" />
