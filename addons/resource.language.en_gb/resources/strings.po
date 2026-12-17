@@ -26852,7 +26852,7 @@ msgid "Adds CM4 metadata without changing video pixels or removing L2 trims. TV 
 msgstr ""
 
 msgctxt "#42981"
-msgid "Adds CM4 metadata without changing video pixels or removing L2 trims. TV rendering may change. Applies to Reference, Master and Player Led."
+msgid "Adds neutral CM4 metadata. TV-led may render it differently. Auto 2 acts as Always on both LLDV outputs. L2 trims remain independent."
 msgstr ""
 
 msgctxt "#40982"
