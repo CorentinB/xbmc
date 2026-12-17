@@ -196,7 +196,7 @@ struct OutputPreferences
   cb1_cmv40_options CMv40Options(dvbridge_mode mode, bool hdr10AI = false) const
   {
     if (hdr10AI || (mode != DVBRIDGE_MODE_STANDARD && !dvbridge_mode_native_reference(mode) &&
-                    mode != DVBRIDGE_MODE_PLAYER_LED)) return {};
+                    mode != DVBRIDGE_MODE_PLAYER_LED && mode != DVBRIDGE_MODE_HDR10_EXPERT)) return {};
     return {static_cast<cb1_cmv40_mode>(cmv40Mode), static_cast<unsigned>(cmv40Trigger),
         static_cast<unsigned>(cmv40Headroom), peak};
   }
