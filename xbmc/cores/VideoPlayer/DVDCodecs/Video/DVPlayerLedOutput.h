@@ -44,25 +44,18 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
   unsigned groups = 0;
   if (family == l8)
   {
+    // The renderer knows which controls survived interpolation and target clipping.
     const unsigned applied = plan.l8_coverage.applied;
+    if (applied & 0x07u)
+      groups |= Trims::SOP;
+    if (applied & 0x18u)
+      groups |= Trims::Colour;
     if (applied & (1u << 5))
       groups |= Trims::Detail;
-
-    dvbridge_cm4_coefficients cm4{};
-    if (dvbridge_creative_cm4_coefficients(&cm4, &plan))
-    {
-      if (((applied & (1u << 0)) && cm4.sop[0] != 1) ||
-          ((applied & (1u << 1)) && cm4.sop[1] != 0) ||
-          ((applied & (1u << 2)) && cm4.sop[2] != 1))
-        groups |= Trims::SOP;
-      if (((applied & (1u << 3)) && cm4.chroma_base != 1) ||
-          ((applied & (1u << 4)) && cm4.saturation_gain != 1))
-        groups |= Trims::Colour;
-      if ((applied & (1u << 6)) && cm4.mid_exponent != 1)
-        groups |= Trims::Mid;
-      if ((applied & (1u << 7)) && cm4.clip_strength != 0)
-        groups |= Trims::Clip;
-    }
+    if (applied & (1u << 6))
+      groups |= Trims::Mid;
+    if (applied & (1u << 7))
+      groups |= Trims::Clip;
   }
   else if (family == l2)
   {
