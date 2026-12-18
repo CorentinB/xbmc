@@ -44,6 +44,7 @@ constexpr float MIN_WATER_LEVEL = 0.02f; // min buffer time to prevent underrun
 constexpr float MIN_WATER_LEVEL_RESAMPLE = 0.1f; // min buffer time in resample mode
 constexpr float BUFFER_LEVEL_INCREMENT = 0.0001f; // increment step for ramp-up
 constexpr double MAX_BUFFER_TIME = 0.1; // max time of a buffer in seconds;
+constexpr double TRUEHD_SYNC_ERROR_SCALE = 0.45;
 constexpr double MAX_LATE_START_MS = 500.0; // late start of audio left to the player's clock
 
 //! \brief Retry interval for a sink that will not open, doubling to a ceiling.
@@ -2242,7 +2243,7 @@ bool CActiveAE::RunStages()
         // underestimate error for TrueHD passthrough
         // oscillations should be less than frametime 40ms to avoid unnecessary a/v sync corrections
         if (isTrueHDPassthrough)
-          error *= 0.45;
+          error *= TRUEHD_SYNC_ERROR_SCALE;
 
         if (error > maxError)
         {
@@ -2742,6 +2743,8 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   }
   else if (stream->m_syncState == CAESyncInfo::AESyncState::SYNC_ADJUST)
   {
+    // Account for bursts in the same units as the sampled clock error.
+    const double scale = IsTrueHDPassthrough() ? TRUEHD_SYNC_ERROR_SCALE : 1.0;
     if (error > 0)
     {
       ret = m_silenceBuffers->GetFreeBuffer();
@@ -2767,8 +2770,9 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
           if (error > stream->m_format.m_streamInfo.GetDuration())
             ret->pkt->pause_burst_ms = stream->m_format.m_streamInfo.GetDuration();
 
-          stream->m_syncError.Correction(-ret->pkt->pause_burst_ms);
-          error -= ret->pkt->pause_burst_ms;
+          const double correction = ret->pkt->pause_burst_ms * scale;
+          stream->m_syncError.Correction(-correction);
+          error -= correction;
         }
         else
         {
@@ -2804,8 +2808,9 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
       {
         if (-error > stream->m_format.m_streamInfo.GetDuration() / 2)
         {
-          stream->m_syncError.Correction(stream->m_format.m_streamInfo.GetDuration());
-          error += stream->m_format.m_streamInfo.GetDuration();
+          const double correction = stream->m_format.m_streamInfo.GetDuration() * scale;
+          stream->m_syncError.Correction(correction);
+          error += correction;
           buf->pkt->nb_samples = 0;
         }
       }
