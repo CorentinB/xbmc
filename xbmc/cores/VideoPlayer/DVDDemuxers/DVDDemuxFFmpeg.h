@@ -245,6 +245,7 @@ protected:
   bool m_loggedOffsetMetadataMissing{false};
 
   XbmcThreads::EndTime<> m_timeout;
+  std::chrono::seconds m_readWaitBudget{0};
 
   // Due to limitations of ffmpeg, we only can detect a program change
   // with a packet. This struct saves the packet for the next read and

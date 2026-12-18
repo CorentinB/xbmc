@@ -532,6 +532,8 @@ protected:
   void FlushBuffers(double pts, bool accurate, bool sync);
 
   void HandleMessages();
+  bool OnReadWait();
+  void UpdateReadWaitTime();
   void HandlePlaySpeed();
   bool IsInMenuInternal() const;
   void SynchronizeDemuxer();
@@ -631,7 +633,7 @@ protected:
   uint64_t m_activeOpen{};
   bool m_dvStartupPlaybackPending{false};
 #endif
-  bool m_bAbortRequest;
+  std::atomic<bool> m_bAbortRequest{false};
   bool m_error;
   int m_errorDetail{0};
   bool m_bCloseRequest;

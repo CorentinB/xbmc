@@ -9,10 +9,13 @@
 #include "DVDInputStreamFile.h"
 
 #include "filesystem/File.h"
+#include "filesystem/FileCache.h"
 #include "filesystem/IFile.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
 #include "video/VideoFileItemClassify.h"
+
+#include <utility>
 
 using namespace KODI;
 using namespace XFILE;
@@ -84,6 +87,7 @@ void CDVDInputStreamFile::Close()
     delete m_pFile;
   }
 
+  m_readWaitBudget = std::chrono::seconds::zero();
   CDVDInputStream::Close();
   m_pFile = NULL;
   m_eof = true;
@@ -125,6 +129,19 @@ int64_t CDVDInputStreamFile::GetLength()
   if (m_pFile)
     return m_pFile->GetLength();
   return 0;
+}
+
+void CDVDInputStreamFile::SetReadWaitCallback(std::function<bool()> callback)
+{
+  if (!m_pFile || IsRealtime())
+    return;
+
+  auto* cache = dynamic_cast<CFileCache*>(m_pFile->GetImplementation());
+  if (cache && cache->CanResumeHTTP())
+  {
+    cache->SetReadWaitCallback(std::move(callback));
+    m_readWaitBudget = CFileCache::MAX_READ_WAIT;
+  }
 }
 
 bool CDVDInputStreamFile::GetCacheStatus(XFILE::SCacheStatus *status)

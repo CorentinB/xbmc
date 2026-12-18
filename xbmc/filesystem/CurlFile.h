@@ -21,6 +21,7 @@ struct curl_slist;
 
 namespace XFILE
 {
+  class CFileCache;
   class CCurlFile : public IFile
   {
     private:
@@ -112,6 +113,7 @@ namespace XFILE
           unsigned int m_overflowSize; // size of the overflow buffer
           int m_stillRunning; // Is background url fetch still in progress
           bool m_cancelled;
+          const CFileCache* m_cache{nullptr};
           int64_t m_fileSize;
           int64_t m_filePos;
           bool m_bFirstLoop;

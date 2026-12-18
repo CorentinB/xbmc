@@ -153,13 +153,17 @@ bool CFileCache::Open(const CURL& url)
   const unsigned int cacheMemSize =
       settings->GetInt(CSettings::SETTING_FILECACHE_MEMORYSIZE) * 1024 * 1024;
 
+  m_fileSize = m_source->GetLength();
+  m_seekPossible = m_source->IoControl(IOControl::SEEK_POSSIBLE, NULL);
+  m_canResumeHTTP = (m_flags & READ_AUDIO_VIDEO) && m_fileSize > 0 && m_seekPossible > 0 &&
+                    (url.IsProtocol("http") || url.IsProtocol("https"));
+  m_onReadWait = {};
   m_source->IoControl(IOControl::SET_CACHE, this);
 
-  bool retry = false;
-  m_source->IoControl(IOControl::SET_RETRY, &retry); // We already handle retrying ourselves
-
-  // check if source can seek
-  m_seekPossible = m_source->IoControl(IOControl::SEEK_POSSIBLE, NULL);
+  // The cache retries while it has data. Once empty, only the HTTP source
+  // can reconnect at the exact byte offset, including after a seek.
+  bool retry = m_canResumeHTTP;
+  m_source->IoControl(IOControl::SET_RETRY, &retry);
 
   // Determine the best chunk size we can use
   m_chunkSize = CFile::DetermineChunkSize(m_source->GetChunkSize(),
@@ -167,8 +171,6 @@ bool CFileCache::Open(const CURL& url)
   CLog::Log(LOGDEBUG,
             "CFileCache::{} - <{}> source chunk size is {}, setting cache chunk size to {}",
             __FUNCTION__, m_sourcePath, m_source->GetChunkSize(), m_chunkSize);
-
-  m_fileSize = m_source->GetLength();
 
   if (!m_pCache)
   {
@@ -565,8 +567,24 @@ retry:
       return -1;
     }
 
-    // just wait for some data to show up
-    iRc = m_pCache->WaitForData(1, 10s);
+    // Keep an incomplete demux packet intact. A timed wait on the circular
+    // cache can return zero even while the producer is still connected.
+    if (m_onReadWait)
+    {
+      const auto deadline = std::chrono::steady_clock::now() + MAX_READ_WAIT;
+      do
+      {
+        iRc = m_pCache->WaitForData(1, 50ms);
+        if (iRc > 0 || m_pCache->IsEndOfInput())
+          goto retry;
+        if ((iRc != 0 && iRc != CACHE_RC_TIMEOUT) || !m_sourcePositionValid ||
+            m_bStop || !m_onReadWait())
+          return -1;
+      } while (std::chrono::steady_clock::now() < deadline);
+      iRc = CACHE_RC_TIMEOUT;
+    }
+    else
+      iRc = m_pCache->WaitForData(1, 10s);
     if (iRc > 0)
       goto retry;
     if (!m_sourcePositionValid)
