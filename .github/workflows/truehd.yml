@@ -1,0 +1,21 @@
+name: TrueHD passthrough
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/truehd.yml'
+      - 'tools/test_truehd_*.py'
+      - 'xbmc/cores/AudioEngine/Utils/PackerMAT.*'
+      - 'xbmc/cores/AudioEngine/Engines/ActiveAE/ActiveAE*.cpp'
+      - 'xbmc/cores/AudioEngine/Engines/ActiveAE/ActiveAEStream.h'
+      - 'xbmc/cores/VideoPlayer/DVDCodecs/Audio/DVDAudioCodecPassthrough.*'
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libavutil-dev
+      - run: python3 -m unittest discover -v -s tools -p 'test_truehd_*.py'

@@ -415,6 +415,10 @@ int CDVDAudioCodecPassthrough::GetData(uint8_t** dst)
 void CDVDAudioCodecPassthrough::Reset()
 {
   m_trueHDoffset = 0;
+  // A seek starts a new timeline, even if the TrueHD timing counters happen to match.
+  if (m_packerMAT)
+    m_packerMAT = std::make_unique<CPackerMAT>();
+
   m_eac3Timestamps.clear();
   m_eac3InputBytes = 0;
   m_eac3FramesPerBurst = 0;
