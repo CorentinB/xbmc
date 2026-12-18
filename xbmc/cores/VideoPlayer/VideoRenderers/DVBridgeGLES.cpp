@@ -3130,6 +3130,17 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
       std::equal(std::begin(geometry.crop), std::end(geometry.crop), std::begin(m_sourceGeometry.crop)) &&
       std::equal(std::begin(geometry.placement), std::end(geometry.placement), std::begin(m_sourceGeometry.placement)) &&
       scalingMethod == m_spatialMethod;
+  if (curve)
+  {
+    const auto context = std::make_tuple(base.binding.stream, base.binding.revision,
+        preferences.revision, curve->revision, curve->profile_id, curve->profile_revision,
+        policy.mode, policy.lldv_edid_generation, policy.tv.peak_nits);
+    if (!sameGeometry || context != m_dynamicContext)
+    {
+      m_dynamicContext = context;
+      ++m_dynamicRevision;
+    }
+  }
   if ((m_geometryKnown && !sameGeometry) ||
       (policy.mode == DVBRIDGE_MODE_SDR && policy.sdr.gamut != m_sdrGamut) ||
       policy.lldv_edid_generation != m_lldvEdidGeneration)
@@ -3214,6 +3225,8 @@ CDVBridgeGLES::FrameStatus CDVBridgeGLES::PrepareFrame(const Layer& base, const 
   {
     activeCurve = *curve;
     activeCurve->revision = revision;
+    activeCurve->dynamic_revision = m_dynamicRevision;
+    dvbridge_geometry_source(geometry, activeCurve->dynamic_source_crop);
     m_pendingCurveInputHdr = activeCurve->source_hdr;
     m_pendingCurveName = curveName;
     m_pendingCurveId = activeCurve->profile_id;
