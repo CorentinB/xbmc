@@ -62,9 +62,15 @@ public:
   }
 #ifdef HAVE_DVBRIDGE
   bool BeginRender() override;
+  bool NativeVideoRoute() const override
+  {
+    return m_dvSelection.route == DVBRIDGE::OutputRoute::Vanilla;
+  }
   void BindNativePascalHDRFramebuffer();
   int GetOutputBitDepth() const override
   {
+    if (NativePacked422())
+      return 12;
     return m_pascalHDRMode != PascalHDRMode::None ? 10 :
                                                   CWinSystemGbmEGLContext::GetOutputBitDepth();
   }

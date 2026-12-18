@@ -92,9 +92,15 @@ public:
   bool NativeToneCurveWasAccepted(uint64_t generation, CB1::ToneCurves::CurveCircuit circuit,
                                   uint64_t id, uint64_t profileRevision, uint64_t resourceRevision = 0) const;
   bool RejectNativeToneCurve(uint64_t generation, uint64_t selectionRevision);
+  bool NativeVideoRoute() const override
+  {
+    return m_dvSelection.route == DVBRIDGE::OutputRoute::Vanilla;
+  }
   void BindNativePascalHDRFramebuffer();
   int GetOutputBitDepth() const override
   {
+    if (NativePacked422())
+      return 12;
     return m_pascalHDRMode != PascalHDRMode::None ? 10 :
                                                   CWinSystemGbmEGLContext::GetOutputBitDepth();
   }

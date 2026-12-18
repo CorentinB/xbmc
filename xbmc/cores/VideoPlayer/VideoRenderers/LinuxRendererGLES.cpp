@@ -509,7 +509,9 @@ bool CLinuxRendererGLES::ConfigureVideoOutput(const VideoPicture& picture)
   {
     CLog::Log(LOGWARNING, "LinuxRendererGLES::Configure: SetVideoOutput failed");
 #ifdef HAVE_DVBRIDGE
-    if (KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::DVBridgeRequested(&picture) ||
+    if ((picture.hdrType == StreamHdrType::HDR_TYPE_HDR10 &&
+         picture.color_transfer == AVCOL_TRC_SMPTE2084) ||
+        KODI::WINDOWING::GBM::CWinSystemGbmGLESContext::DVBridgeRequested(&picture) ||
         (window && window->HasPendingDVBridgeRestore()))
     {
       m_bConfigured = false;

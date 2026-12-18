@@ -1,0 +1,22 @@
+name: Native HDR10 HDMI
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-hdr10.yml'
+      - 'system/settings/settings.xml'
+      - 'tools/test_native_hdr10.py'
+      - 'xbmc/windowing/gbm/PascalHDR10Scanout.*'
+      - 'xbmc/windowing/gbm/WinSystemGbm*'
+      - 'xbmc/dialogs/DVPlaybackModes.cpp'
+      - 'xbmc/network/httprequesthandler/HTTPStudioHandler.cpp'
+
+permissions:
+  contents: read
+
+jobs:
+  carrier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri
+      - run: python3 tools/test_native_hdr10.py -v

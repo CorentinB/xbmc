@@ -2685,6 +2685,7 @@ constexpr auto SDR_HDMI_DEPTH_SETTING = "dvbridge.sdrhdmidepth";
 constexpr StudioSetting STUDIO_SETTINGS[] = {
     {"output-formats","dvbridge.outputtransport","next"},
     {"output-formats","dvbridge.masteroutput","live"},
+    {"output-formats","dvbridge.hdr10nativeformat","transport"},
     {"output-formats","dvbridge.hdr10reference42212","transport"},
     {"output-formats",SDR_HDMI_FORMAT_SETTING,"transport"},
     {"output-formats",SDR_HDMI_DEPTH_SETTING,"transport"},
@@ -2994,6 +2995,18 @@ StudioJson DefaultItem(const CSettings& settings, const StudioDefault& entry,
   return row;
 }
 
+bool HDR10NativeAvailable(unsigned selection)
+{
+  if (!selection)
+    return true;
+#ifdef HAVE_GBM
+  if (const auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmEGLContext*>(
+          CServiceBroker::GetWinSystem()))
+    return window->SupportsNativeHDR10Format(selection);
+#endif
+  return false;
+}
+
 bool IsSDRHDMISetting(std::string_view id)
 {
   return id==SDR_HDMI_FORMAT_SETTING || id==SDR_HDMI_DEPTH_SETTING;
@@ -3244,7 +3257,8 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
             defaults.transport != DVBRIDGE::OutputTransport::TVLed)
           continue;
         const bool displaySetting = std::string_view(entry.scope)=="display" ||
-            std::string_view(entry.id)=="dvbridge.hdr10reference42212" || IsSDRHDMISetting(entry.id);
+            settingId=="dvbridge.hdr10nativeformat" ||
+            settingId=="dvbridge.hdr10reference42212" || IsSDRHDMISetting(entry.id);
         auto row=NativeItem(settings,entry,playing && displaySetting ? "stop-playback-to-change-display" : blocked);
         if (!row.is_null() && playing)
         {
@@ -3270,6 +3284,17 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
         const auto id=row["id"].get<std::string>();
         if (id == "lldv.format")
           continue;
+        if (id=="dvbridge.hdr10nativeformat")
+        {
+          for (auto& option : row["options"])
+          {
+            const bool available = HDR10NativeAvailable(option["value"].get<unsigned>());
+            option["enabled"]=available;
+            if (!available)
+              option["reason"]=StudioStrings().Get(43913);
+          }
+          continue;
+        }
         if (IsSDRHDMISetting(id))
         {
           for (auto& option : row["options"])
@@ -3285,7 +3310,7 @@ StudioJson SettingsRead(const CSettings& settings,const std::string& context,
           continue;
         }
         const int label=id=="dvbridge.outputtransport" ? 43855 :
-            id=="dvbridge.hdr10reference42212" ? 43856 : 43857;
+            id=="dvbridge.hdr10reference42212" ? 40823 : 43857;
         row["labelId"]=label;
         row["label"]=StudioStrings().Get(label);
         if (id=="dvbridge.hdr10reference42212")
@@ -3500,12 +3525,15 @@ nlohmann::json CDVPlaybackModes::StudioSettingsRequest(const nlohmann::json& req
   const auto freshDisplay=ReadLldvConnector();
   if (SettingsContext(profile,freshDisplay)!=context) return StudioSettingError("stale-display");
   if (const auto blocked=SettingsBlocked();!blocked.empty()) return StudioSettingError(blocked);
-  if (item["scope"]=="display" || id=="dvbridge.hdr10reference42212" || IsSDRHDMISetting(id))
+  if (item["scope"]=="display" || id=="dvbridge.hdr10nativeformat" ||
+      id=="dvbridge.hdr10reference42212" || IsSDRHDMISetting(id))
   {
     const auto player=CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
     if (player && player->IsPlayingVideo())
       return StudioSettingError("stop-playback-to-change-display");
   }
+  if (id=="dvbridge.hdr10nativeformat" && !HDR10NativeAvailable(value.get<unsigned>()))
+    return StudioSettingError("hdr10-format-unavailable");
   if (IsSDRHDMISetting(id) && SDRHDMISettingUnavailableReason(*settings,id,value.get<unsigned>()))
     return StudioSettingError("sdr-format-unavailable");
   if (id=="sdr.gamut" && value==1 && SDRBT2020Unavailable())

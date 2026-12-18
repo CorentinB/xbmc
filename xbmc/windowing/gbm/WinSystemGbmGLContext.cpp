@@ -576,7 +576,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
       return;
     }
     if (!rendered) return;
-    const bool pascal = m_pascalHDRMode == PascalHDRMode::Native;
+    const bool pascal = NativePacked422() || m_pascalHDRMode == PascalHDRMode::Native;
     auto carrier = BlitNativePascalHDRFrame();
     if (pascal ? !carrier : !m_eglContext.TrySwapBuffers()) return;
     if (m_dvStopPending && !PrepareOrdinaryDVOutput(nullptr)) return;
@@ -587,7 +587,8 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
         (m_hdrDeepColorPrevious && !drm->AddProperty(drm->GetConnector(),
             "DVBRIDGE_HDR10_DEEP_COLOR",*m_hdrDeepColorPrevious)) ||
         !StageCB1ConnectorPreferences(true) || !RequeueOutputProperties() ||
-        (carrier && !StageNativePascalHDR10())) return;
+        (carrier && !NativePacked422() && !StageNativePascalHDR10()) ||
+        !StageNativeHDR10(true)) return;
     auto& surface = m_GBM->GetDevice().GetSurface();
     auto* bo = carrier ? surface.AdoptTransactionalBuffer(carrier.get(), carrier)
                        : surface.LockTransactionalBuffer();
@@ -599,7 +600,8 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
                                           drm->FlipPageTransactional(bo,true);
     CompleteCB1Mode(submitted,false);
     surface.CompleteTransactionalBuffer(submitted);
-    if (carrier && submitted) m_pascalHDRScanout->Presented();
+    if (carrier && submitted) (NativePacked422() ? m_packedHDR : m_pascalHDRScanout)->Presented();
+    if (submitted) CompleteNativeHDR10(true);
     if (!submitted)
     {
       DVBRIDGE::PlaybackNotification::OrdinaryOutputAccepted(false);
@@ -927,12 +929,12 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
     bool async = !videoLayer && m_eglFence;
     std::shared_ptr<gbm_bo> carrier;
 #ifdef HAVE_DVBRIDGE
-    const bool pascal = m_pascalHDRMode == PascalHDRMode::Native;
+    const bool pascal = NativePacked422() || m_pascalHDRMode == PascalHDRMode::Native;
     if (pascal)
     {
       if (!rendered || !m_videoSourceSideData) return;
       carrier = BlitNativePascalHDRFrame();
-      if (!carrier || !StageNativePascalHDR10()) return;
+      if (!carrier || (!NativePacked422() && !StageNativePascalHDR10())) return;
       async = false;
     }
 #endif
@@ -1020,7 +1022,7 @@ void CWinSystemGbmGLContext::PresentFrame(bool rendered, bool videoLayer)
 #endif
     const bool accepted = CWinSystemGbm::FlipPage(rendered, videoLayer, async, carrier);
 #ifdef HAVE_DVBRIDGE
-    if (carrier && accepted) m_pascalHDRScanout->Presented();
+    if (carrier && accepted) (NativePacked422() ? m_packedHDR : m_pascalHDRScanout)->Presented();
     if (auto drm=std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
       CompleteCB1Mode(accepted,false);
 #endif
@@ -3190,12 +3192,16 @@ void CWinSystemGbmGLContext::SelectPascalHDRMode(PascalHDRMode mode)
 
 void CWinSystemGbmGLContext::BindNativePascalHDRFramebuffer()
 {
-  if (m_pascalHDRMode == PascalHDRMode::Native)
+  if (NativePacked422())
+    glBindFramebuffer(GL_FRAMEBUFFER, m_packedHDR->Framebuffer());
+  else if (m_pascalHDRMode == PascalHDRMode::Native)
     glBindFramebuffer(GL_FRAMEBUFFER, m_pascalHDRScanout->Framebuffer());
 }
 
 std::shared_ptr<gbm_bo> CWinSystemGbmGLContext::BlitNativePascalHDRFrame()
 {
+  if (NativePacked422())
+    return m_packedHDR->Blit();
   return m_pascalHDRMode == PascalHDRMode::Native ? m_pascalHDRScanout->Blit() : nullptr;
 }
 
@@ -5008,6 +5014,7 @@ bool CWinSystemGbmGLContext::DestroyWindowSystem()
   if (!RetireDVContext()) return false;
   SelectPascalHDRMode(PascalHDRMode::None);
   m_pascalHDRScanout.reset();
+  m_packedHDR.reset();
   {
     std::lock_guard lock(m_dvCapabilityMutex);
     m_dvOutputTimings.clear();
@@ -5055,6 +5062,7 @@ bool CWinSystemGbmGLContext::DestroyWindow()
   m_deferredOrdinaryDraw = OrdinaryDraw::Deferred;
   SelectPascalHDRMode(PascalHDRMode::None);
   m_pascalHDRScanout.reset();
+  m_packedHDR.reset();
   if (!CWinSystemGbmEGLContext::DestroyWindow()) return false;
   ObserveDVImport({}, {}, false);
   return true;

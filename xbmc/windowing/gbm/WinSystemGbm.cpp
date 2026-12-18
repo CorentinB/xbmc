@@ -1541,6 +1541,13 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
     return false;
   }
 #ifdef HAVE_DVBRIDGE
+  if (rendered && !StageNativeHDR10())
+  {
+    if (atomic)
+      atomic->DiscardPendingColorRequest();
+    CompleteNativeHDR10(false);
+    return false;
+  }
   if (auto* connector = atomic ? atomic->GetConnector() : nullptr;
       connector && atomic->GuiHDRBaseline(connector, "HDR_OUTPUT_METADATA"))
   {
@@ -1586,6 +1593,10 @@ bool CWinSystemGbm::FlipPage(bool rendered, bool videoLayer, bool async,
     atomic->SetColorRangeTransition();
   }
   m_DRM->FlipPage(bo, rendered, videoLayer, transactional ? false : async);
+#ifdef HAVE_DVBRIDGE
+  if (rendered && atomic)
+    CompleteNativeHDR10(atomic->LastPageAccepted() && !atomic->LastCommitFellBack());
+#endif
   if (transactional)
   {
     auto& surface = m_GBM->GetDevice().GetSurface();
@@ -1647,6 +1658,10 @@ bool CWinSystemGbm::OrdinaryShaderLimitedColor()
 
 bool CWinSystemGbm::UseLimitedColor()
 {
+#ifdef HAVE_DVBRIDGE
+  if (NativeHDR10Yuv())
+    return false;
+#endif
   // The HDMI converter applies limited range for an explicit native YCbCr mode.
   if (m_nativeSDRVideo && ConnectorPreferencesAllowed() && SDRHDMIYcbcr(SDRHDMIOutputFormat(m_nativeSDRSource)))
     return false;
@@ -1829,7 +1844,10 @@ void CWinSystemGbm::SetColorimetryForOutput(const VideoPicture* videoPicture, bo
   }
 
   m_colorimetry = colorimetry;
-
+#ifdef HAVE_DVBRIDGE
+  if (NativeHDR10Yuv() && videoPicture && videoPicture->hdrType == StreamHdrType::HDR_TYPE_HDR10)
+    yuv = true;
+#endif
   ApplyColorspace(yuv);
 }
 
@@ -2162,6 +2180,11 @@ hdr_output_metadata MakeHDRMetadata(const VideoPicture& picture, KODI::UTILS::Eo
 
 bool CWinSystemGbm::CanKeepHDR10Signal(const VideoPicture& picture) const
 {
+#ifdef HAVE_DVBRIDGE
+  // The handoff can reuse a conventional RGB framebuffer only.
+  if (NativeHDR10Yuv())
+    return false;
+#endif
   const auto settingsComponent = CServiceBroker::GetSettingsComponent();
   const auto settings = settingsComponent ? settingsComponent->GetSettings() : nullptr;
   if (!settings || !settings->GetBool(SETTING_WINSYSTEM_IS_HDR_DISPLAY))
