@@ -408,10 +408,10 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
       if (*info.outputType == VideoOutputType::HDR10 && connector)
       {
         const auto mode = connector->ReadPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0);
-        if (mode == 2 || mode == 3)
+        if (mode == 2 || mode == 3 || mode == 4)
         {
           signal["linkFormat"] = mode == 3 ? "YCbCr 4:4:4" : "YCbCr 4:2:2";
-          signal["linkBits"] = mode == 3 ? 10 : 12;
+          signal["linkBits"] = mode == 2 && !window->PackedHDR10TenBit() ? 12 : 10;
         }
       }
       if (*info.outputType==VideoOutputType::SDR && connector)

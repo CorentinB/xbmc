@@ -113,11 +113,15 @@ protected:
   bool DestroyNvidiaWindowSystem();
   bool SetVideoOutputDepth(const VideoPicture* picture, std::optional<int> depth = std::nullopt);
 #ifdef HAVE_DVBRIDGE
-  enum class NativeLink { Off, Unavailable, Auto, Y444, Y422, Packed422 };
+  enum class NativeLink { Off, Unavailable, Auto, Y444, Y422, Y422_10, Packed422, Packed422_10 };
   bool StageNativeHDR10(bool force = false) override;
   void CompleteNativeHDR10(bool accepted) override;
   bool NativeHDR10Yuv() const override { return m_nativeLink >= NativeLink::Y444; }
-  bool NativePacked422() const { return m_nativeLink == NativeLink::Packed422 && m_packedHDR; }
+  bool UsesPacked422() const
+  {
+    return m_nativeLink == NativeLink::Packed422 || m_nativeLink == NativeLink::Packed422_10;
+  }
+  bool NativePacked422() const { return UsesPacked422() && m_packedHDR; }
   virtual bool NativeVideoRoute() const { return false; }
   std::unique_ptr<CPascalHDR10Scanout> m_packedHDR;
   virtual bool VideoOwnsOutput() const { return false; }

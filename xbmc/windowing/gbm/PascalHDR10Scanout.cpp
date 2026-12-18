@@ -39,7 +39,7 @@ struct FramebufferBindings
 
 // HDMI 4:2:2 transmits two 12-bit samples per pixel clock. Convert the final
 // full-range PQ composition once, before the byte-addressable carrier.
-GLuint CreatePack422Program()
+GLuint CreatePack422Program(unsigned bits)
 {
 #ifdef HAS_GLES
   constexpr auto version = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
@@ -69,16 +69,18 @@ GLuint CreatePack422Program()
       vec3 rgb = (l + 2.0 * a + b) * .25;
       float y = dot(odd ? b : a, k);
       float c = (odd ? rgb.r - dot(rgb, k) : rgb.b - dot(rgb, k)) / (odd ? 1.4746 : 1.8814);
-      uint Y = uint(256.5 + 3504.0 * clamp(y, 0.0, 1.0));
-      uint C = uint(2048.5 + 3584.0 * clamp(c, -.5, .5));
+      // Quantize once at the requested precision and left-align in HDMI's 12-bit slots.
+      uint Y = uint(0.5 + (256.0 + 3504.0 * clamp(y, 0.0, 1.0)) / quantum) * uint(quantum);
+      uint C = uint(0.5 + (2048.0 + 3584.0 * clamp(c, -.5, .5)) / quantum) * uint(quantum);
       carrier = vec4(vec3(C >> 4u, Y >> 4u, ((C & 15u) << 4u) | (Y & 15u)), 255.0) / 255.0;
     }
   )glsl";
   const auto program = glCreateProgram();
   const auto attach = [&](GLenum type, const char* text) {
     const auto shader = glCreateShader(type);
-    const GLchar* src[]{version, text};
-    glShaderSource(shader, 2, src, nullptr);
+    const GLchar* src[]{version, bits == 10 ? "const float quantum = 4.0;\n"
+                                          : "const float quantum = 1.0;\n", text};
+    glShaderSource(shader, 3, src, nullptr);
     glCompileShader(shader);
     glAttachShader(program, shader);
     glDeleteShader(shader);
@@ -145,17 +147,18 @@ std::unique_ptr<CPascalHDR10Scanout> CPascalHDR10Scanout::Create(
 }
 
 std::unique_ptr<CPascalHDR10Scanout> CPascalHDR10Scanout::CreatePacked422(
-    gbm_device* device, CDRMAtomic& drm, int width, int height)
+    gbm_device* device, CDRMAtomic& drm, int width, int height, unsigned bits)
 {
   auto* plane = drm.GetGuiPlane() ? drm.GetGuiPlane() : drm.GetVideoPlane();
   if (!device || !plane || !plane->SupportsFormat(DRM_FORMAT_XRGB8888) ||
-      width < 2 || width % 2 || height < 2)
+      width < 2 || width % 2 || height < 2 || (bits != 10 && bits != 12))
     return {};
 
   auto output = std::make_unique<CPascalHDR10Scanout>();
   output->m_width = width;
   output->m_height = height;
-  output->m_packProgram = CreatePack422Program();
+  output->m_packedBits = bits;
+  output->m_packProgram = CreatePack422Program(bits);
   glGenVertexArrays(1, &output->m_packVao);
   if (!output->m_packProgram || !output->m_packVao || !output->Init(device, drm, *plane, DRM_FORMAT_XRGB8888, true))
   {
@@ -225,6 +228,7 @@ bool CPascalHDR10Scanout::Probe422() const
   glBindFramebuffer(GL_FRAMEBUFFER, m_source);
   // A non-zero low nibble detects dithering and accidental eight-bit quantization.
   constexpr float grey = 1003.f / 3504;
+  const int expected = m_packedBits == 10 ? 1260 : 1259;
   const GLfloat pixel[]{grey, grey, grey, 1};
   glClearBufferfv(GL_COLOR, 0, pixel);
   bool ok = true;
@@ -234,17 +238,18 @@ bool CPascalHDR10Scanout::Probe422() const
     glBindFramebuffer(GL_READ_FRAMEBUFFER, buffer.framebuffer);
     GLubyte bytes[8]{};
     glReadPixels(0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, bytes);
-    if (bytes[0] != 128 || bytes[1] != (1259 >> 4) || bytes[2] != (1259 & 15))
-      CLog::Log(LOGERROR, "HDR10 Native: carrier bytes {} {} {}, expected 128 78 11", bytes[0], bytes[1], bytes[2]);
+    if (bytes[0] != 128 || bytes[1] != (expected >> 4) || bytes[2] != (expected & 15))
+      CLog::Log(LOGERROR, "HDR10 Native: carrier bytes {} {} {}, expected 128 78 {}",
+                bytes[0], bytes[1], bytes[2], expected & 15);
     for (int i : {0, 4})
-      ok &= bytes[i] == 128 && bytes[i+1] == (1259 >> 4) && bytes[i+2] == (1259 & 15);
+      ok &= bytes[i] == 128 && bytes[i+1] == (expected >> 4) && bytes[i+2] == (expected & 15);
   }
   glBindBuffer(GL_PIXEL_PACK_BUFFER, pack);
   glColorMask(mask[0], mask[1], mask[2], mask[3]);
   if (scissor)
     glEnable(GL_SCISSOR_TEST);
   if (!ok)
-    CLog::Log(LOGERROR, "HDR10 Native: packed 12-bit readback did not match");
+    CLog::Log(LOGERROR, "HDR10 Native: packed {}-bit readback did not match", m_packedBits);
   return ok && glGetError() == GL_NO_ERROR;
 }
 

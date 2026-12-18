@@ -137,6 +137,7 @@ public:
   int GetSDRHDMIFormatUnavailableReason(unsigned format, unsigned depth) const;
   DVBRIDGE::LldvConnectorStatus GetLldvConnectorStatus(bool snapshot = false) const;
   std::string GetStudioConnectorType() const;
+  bool PackedHDR10TenBit() const { return m_packedHDR10TenBit.load(); }
   std::string GetStudioDisplayModel(uint32_t connector, uint64_t generation) const;
   struct StudioDisplayEdid
   {
@@ -163,6 +164,8 @@ public:
 
 protected:
 #ifdef HAVE_DVBRIDGE
+  // Both payload precisions use the same HDMI 4:2:2 carrier.
+  std::atomic<bool> m_packedHDR10TenBit{false};
   virtual bool StageNativeHDR10(bool = false) { return true; }
   virtual void CompleteNativeHDR10(bool) {}
   virtual bool NativeHDR10Yuv() const { return false; }
