@@ -506,6 +506,10 @@ private:
   dvbridge_geometry m_sourceGeometry{};
   std::pair<ESCALINGMETHOD, ESCALINGMETHOD> m_spatialMethod{VS_SCALINGMETHOD_MAX, VS_SCALINGMETHOD_MAX};
   uint64_t m_geometryRevision{1};
+  // The DTM history follows the source and authored profile, not GUI transactions.
+  std::tuple<uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+             dvbridge_mode, uint64_t, double> m_dynamicContext{};
+  uint64_t m_dynamicRevision{1};
   uint64_t m_overlayRefreshRevision{};
   dvbridge_gamut m_sdrGamut{DVBRIDGE_GAMUT_UNSET};
   bool m_geometryKnown{};
