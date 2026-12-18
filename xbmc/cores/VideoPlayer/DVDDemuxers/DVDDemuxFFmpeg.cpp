@@ -24,6 +24,7 @@ extern "C"
 #include "DVDInputStreams/DVDInputStreamBluray.h"
 #endif
 #include "DVDInputStreams/DVDInputStreamFFmpeg.h"
+#include "DVDInputStreams/DVDInputStreamFile.h"
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "Util.h"
@@ -291,6 +292,10 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
     return false;
 
   m_pInput = pInput;
+  // A single packet can span several AVIO reads. The read following a
+  // successful cache refill must not be aborted by the packet timeout.
+  const auto* file = dynamic_cast<const CDVDInputStreamFile*>(pInput.get());
+  m_readWaitBudget = file ? file->GetReadWaitBudget() : 0s;
 #ifdef HAVE_LIBBLURAY
   m_blurayClips.clear();
   m_blurayPacketPositions.clear();
@@ -326,7 +331,7 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
   m_pFormatContext->interrupt_callback = int_cb;
 
   // try to abort after 30 seconds
-  m_timeout.Set(30s);
+  m_timeout.Set(30s + m_readWaitBudget);
 
   CURL url = m_pInput->GetURL();
   if (m_pInput->IsStreamType(DVDSTREAM_TYPE_FFMPEG))
@@ -1290,7 +1295,7 @@ DemuxPacket* CDVDDemuxFFmpeg::ReadInternal(bool keep)
         m_pkt.pkt.data = NULL;
 
         // timeout reads after 100ms
-        m_timeout.Set(20s);
+        m_timeout.Set(20s + m_readWaitBudget);
 #ifdef HAVE_DVBRIDGE
         m_pkt.result = m_blurayDovi ? ReadBlurayDovi(&m_pkt.pkt) :
             av_read_frame(m_pFormatContext, &m_pkt.pkt);

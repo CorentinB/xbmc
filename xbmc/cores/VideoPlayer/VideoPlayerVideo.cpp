@@ -519,6 +519,12 @@ void CVideoPlayerVideo::Process()
       if (iPriority)
         continue;
 
+      // During rebuffering the clock is stopped. Draining the decoder or
+      // queuing synthetic stills here displaces real frames on resume.
+      if (m_speed == DVD_PLAYSPEED_PAUSE && m_syncState == IDVDStreamPlayer::SYNC_INSYNC &&
+          !m_processInfo.IsFrameAdvance())
+        continue;
+
       //Okey, start rendering at stream fps now instead, we are likely in a stillframe
       if (!m_stalled)
       {

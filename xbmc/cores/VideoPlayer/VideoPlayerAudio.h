@@ -18,6 +18,7 @@
 #include "threads/Thread.h"
 #include "utils/BitstreamStats.h"
 
+#include <atomic>
 #include <list>
 #include <mutex>
 #include <utility>
@@ -99,7 +100,7 @@ protected:
   BitstreamStats m_audioStats;
 
   int m_speed;
-  bool m_stalled;
+  std::atomic<bool> m_stalled{true};
   bool m_paused;
   IDVDStreamPlayer::ESyncState m_syncState;
   XbmcThreads::EndTime<> m_syncTimer;

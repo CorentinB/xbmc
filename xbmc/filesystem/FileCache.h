@@ -15,7 +15,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
+#include <utility>
 
 class TestFileCache;
 
@@ -76,6 +78,16 @@ public:
 
     IFile *GetFileImp();
 
+    static constexpr std::chrono::seconds MAX_READ_WAIT{60};
+    bool CanResumeHTTP() const { return m_canResumeHTTP; }
+
+    // Called on the reader thread while a packet is waiting for more bytes.
+    void SetReadWaitCallback(std::function<bool()> callback)
+    {
+      m_onReadWait = std::move(callback);
+    }
+    bool IsStopping() const { return m_bStop; }
+
     const std::string GetProperty(XFILE::FileProperty type, const std::string &name = "") const override;
 
     const std::vector<std::string> GetPropertyValues(XFILE::FileProperty type, const std::string& name = "") const override
@@ -100,6 +112,8 @@ public:
     int m_seekPossible = 0;
     std::unique_ptr<IFileCacheSource> m_source;
     std::string m_sourcePath;
+    bool m_canResumeHTTP{false};
+    std::function<bool()> m_onReadWait;
     CEvent m_seekEvent;
     CEvent m_seekEnded;
     int64_t m_nSeekResult = 0;

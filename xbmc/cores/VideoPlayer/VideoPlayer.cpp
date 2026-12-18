@@ -37,6 +37,7 @@
 #include "DVDDemuxers/DVDFactoryDemuxer.h"
 #include "DVDInputStreams/DVDFactoryInputStream.h"
 #include "DVDInputStreams/DVDInputStream.h"
+#include "DVDInputStreams/DVDInputStreamFile.h"
 #include "network/NetworkFileItemClassify.h"
 #if defined(HAVE_LIBBLURAY)
 #include "DVDInputStreams/DVDInputStreamBluray.h"
@@ -1055,6 +1056,9 @@ bool CVideoPlayer::OpenInputStream()
               CURL::GetRedacted(m_item.GetPath()));
     return false;
   }
+
+  if (auto* file = dynamic_cast<CDVDInputStreamFile*>(m_pInputStream.get()))
+    file->SetReadWaitCallback([this] { return OnReadWait(); });
 
   // find any available external subtitles for non dvd files
   if (!m_pInputStream->IsStreamType(DVDSTREAM_TYPE_DVD) &&
@@ -2695,6 +2699,41 @@ bool CVideoPlayer::ShouldDeferSync(bool ready, std::chrono::steady_clock::time_p
     return false;
   }
   return true;
+}
+
+bool CVideoPlayer::OnReadWait()
+{
+  if (m_bAbortRequest)
+    return false;
+
+  if (!m_pDemuxer || m_caching != CACHESTATE_DONE || m_playSpeed != DVD_PLAYSPEED_NORMAL ||
+      m_pInputStream->IsRealtime())
+    return true;
+
+  // ReadPacket is still on the stack, so HandlePlaySpeed cannot see that
+  // the decoders have run dry. Pause the playback clock before it drifts.
+  if (((m_CurrentAudio.inited && m_VideoPlayerAudio->IsStalled()) ||
+       (m_CurrentVideo.inited && m_VideoPlayerVideo->IsStalled())) &&
+      m_VideoPlayerAudio->GetLevel() <= 50 && m_processInfo->GetLevelVQ() <= 50)
+    SetCaching(CACHESTATE_FULL);
+
+  UpdateReadWaitTime();
+  return true;
+}
+
+void CVideoPlayer::UpdateReadWaitTime()
+{
+  // Queued packets keep playing while the reader waits. Publish the clock
+  // without re-entering the demuxer through UpdatePlayState.
+  const double clock = GetCaughtUpClock();
+  const auto time = m_Edl.GetTimeWithoutCuts(
+      std::chrono::milliseconds{std::llrint(DVD_TIME_TO_MSEC(clock))});
+  m_processInfo->SetPlayTimes(m_State.startTime, time.count(), m_State.timeMin, m_State.timeMax);
+
+  std::unique_lock lock(m_StateSection);
+  m_State.time = time.count();
+  m_State.caching = m_caching == CACHESTATE_FULL;
+  m_stateClock = clock;
 }
 
 void CVideoPlayer::HandlePlaySpeed()

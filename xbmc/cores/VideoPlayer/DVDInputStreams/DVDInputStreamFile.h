@@ -10,6 +10,8 @@
 
 #include "DVDInputStream.h"
 
+#include <functional>
+
 class CDVDInputStreamFile : public CDVDInputStream
 {
 public:
@@ -25,9 +27,12 @@ public:
   int GetBlockSize() override;
   void SetReadRate(uint32_t rate) override;
   bool GetCacheStatus(XFILE::SCacheStatus *status) override;
+  void SetReadWaitCallback(std::function<bool()> callback);
+  std::chrono::seconds GetReadWaitBudget() const { return m_readWaitBudget; }
 
 protected:
   XFILE::CFile* m_pFile = nullptr;
   bool m_eof = false;
+  std::chrono::seconds m_readWaitBudget{0};
   unsigned int m_flags = 0;
 };

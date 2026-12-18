@@ -9,6 +9,7 @@
 #include "CurlFile.h"
 
 #include "File.h"
+#include "FileCache.h"
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "filesystem/SpecialProtocol.h"
@@ -1512,6 +1513,7 @@ int64_t CCurlFile::Seek(int64_t iFilePosition, int iWhence)
       m_oldState          = m_state;
       m_state             = new CReadState();
       m_state->m_fileSize = m_oldState->m_fileSize;
+      m_state->m_cache = m_oldState->m_cache;
       g_curlInterface.easy_acquire(url.GetProtocol().c_str(),
                                   url.GetHostName().c_str(),
                                   &m_state->m_easyHandle,
@@ -1771,7 +1773,7 @@ int8_t CCurlFile::CReadState::FillBuffer(unsigned int want)
   // doesn't exceed required size already
   while (m_buffer.getMaxReadSize() < want && m_buffer.getMaxWriteSize() > 0 )
   {
-    if (m_cancelled)
+    if (m_cancelled || (m_cache && m_cache->IsStopping()))
       return FILLBUFFER_NO_DATA;
 
     /* if there is data in overflow buffer, try to use that first */
@@ -1909,7 +1911,9 @@ int8_t CCurlFile::CReadState::FillBuffer(unsigned int want)
         g_curlInterface.multi_fdset(m_multiHandle, &fdread, &fdwrite, &fdexcep, &maxfd);
 
         long timeout = 0;
-        if (CURLM_OK != g_curlInterface.multi_timeout(m_multiHandle, &timeout) || timeout == -1 || timeout < 200)
+        // Poll cancellation even when curl has no pending timer.
+        if (m_cache || CURLM_OK != g_curlInterface.multi_timeout(m_multiHandle, &timeout) ||
+            timeout < 200)
           timeout = 200;
 
         XbmcThreads::EndTime<> endTime{std::chrono::milliseconds(timeout)};
@@ -2175,6 +2179,22 @@ int CCurlFile::IoControl(IOControl request, void* param)
 {
   if (request == IOControl::SEEK_POSSIBLE)
     return m_seekable ? 1 : 0;
+
+  if (request == IOControl::SET_CACHE)
+  {
+    const auto* cache = static_cast<const CFileCache*>(param);
+    m_state->m_cache = cache && cache->CanResumeHTTP() ? cache : nullptr;
+    if (m_state->m_cache)
+    {
+      // Keep a slow response alive before retrying the same range. Leave
+      // part of the reader's budget for a reconnect if the peer stays silent.
+      constexpr int lowSpeedTime = CFileCache::MAX_READ_WAIT.count() * 2 / 3;
+      m_lowspeedtime = std::max(m_lowspeedtime, lowSpeedTime);
+      g_curlInterface.easy_setopt(m_state->m_easyHandle, CURLOPT_LOW_SPEED_TIME,
+                                 static_cast<long>(m_lowspeedtime));
+    }
+    return 0;
+  }
 
   if (request == IOControl::SET_RETRY)
   {
