@@ -277,7 +277,8 @@ std::string LldvTrimText(unsigned levels, unsigned groups)
   using Trims = VideoProcessingInfo::PlayerLed;
   if (!groups)
     return {};
-  std::string text = levels & (1u << 8) ? "L8" : "L2";
+  const std::string family = levels & (1u << 8) ? "L8" : "L2";
+  std::string text = family;
   if (groups & Trims::SOP) text += " · SOP";
   if (groups & Trims::Colour) text += " · " + Text(41617);
   if (groups & Trims::Mid) text += " · " + Text(41682);
@@ -286,7 +287,7 @@ std::string LldvTrimText(unsigned levels, unsigned groups)
   {
     text += " · Tone Detail";
     if (!InfoValueFits(text))
-      return "L8 · Tone Detail +" + std::to_string(std::popcount(groups & ~Trims::Detail));
+      return family + " · Tone Detail +" + std::to_string(std::popcount(groups & ~Trims::Detail));
   }
   return text;
 }

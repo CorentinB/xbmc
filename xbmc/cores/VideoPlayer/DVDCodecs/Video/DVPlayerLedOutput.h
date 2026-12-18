@@ -64,6 +64,8 @@ inline std::optional<StreamSnapshot::Output> PlayerLedOutput(
       groups |= Trims::SOP;
     // The Expert L2 colour shader gates both controls on non-neutral saturation.
     if ((plan.l2_coverage.applied & 0x18u) && plan.codes[4] != 2048) groups |= Trims::Colour;
+    if (plan.l2_coverage.applied & (1u << 5))
+      groups |= Trims::Detail;
   }
 
   StreamSnapshot::Output output;
