@@ -19,6 +19,7 @@
 #include "drm/DVBridgeState.h"
 #include "GuiOutputPicture.h"
 #include "GuiOutputState.h"
+#include "PascalHDR10Scanout.h"
 #include "utils/DVBridgeLldv.h"
 #include "threads/Event.h"
 #endif
@@ -35,6 +36,7 @@ class CVaapiProxy;
 class CWinSystemGbmEGLContext : public KODI::WINDOWING::LINUX::CWinSystemEGL, public CWinSystemGbm
 {
 public:
+  bool SupportsNativeHDR10Format(unsigned selection) const;
   bool SupportsHDR10Reference42212() const { return HDR10Reference42212Depth() != 0; }
   ~CWinSystemGbmEGLContext() override;
 
@@ -86,6 +88,7 @@ protected:
   bool FloatOutputUsable() const;
   bool GuiHDRFloatUsable() const;
   unsigned HDR10Reference42212Depth() const;
+  unsigned HDR10Y422ScanoutDepth() const;
   bool RejectHDR10Reference42212(bool requested);
   std::optional<std::pair<uint64_t, std::string>> m_hdr10Reference42212Rejected;
   bool HasLldvRgb16Scanout() const override;
@@ -110,6 +113,13 @@ protected:
   bool DestroyNvidiaWindowSystem();
   bool SetVideoOutputDepth(const VideoPicture* picture, std::optional<int> depth = std::nullopt);
 #ifdef HAVE_DVBRIDGE
+  enum class NativeLink { Off, Unavailable, Auto, Y444, Y422, Packed422 };
+  bool StageNativeHDR10(bool force = false) override;
+  void CompleteNativeHDR10(bool accepted) override;
+  bool NativeHDR10Yuv() const override { return m_nativeLink >= NativeLink::Y444; }
+  bool NativePacked422() const { return m_nativeLink == NativeLink::Packed422 && m_packedHDR; }
+  virtual bool NativeVideoRoute() const { return false; }
+  std::unique_ptr<CPascalHDR10Scanout> m_packedHDR;
   virtual bool VideoOwnsOutput() const { return false; }
   void PrepareGuiOutput(bool gles);
   bool PresentGuiOutput(bool rendered, bool videoLayer);
@@ -126,6 +136,12 @@ protected:
   uint64_t m_priorOutputModifier{};
   bool m_priorOutputVideo{};
 #ifdef HAVE_DVBRIDGE
+  NativeLink NativeHDR10Link(const VideoPicture* picture) const;
+  NativeLink m_nativeLink{NativeLink::Off};
+  NativeLink m_priorNativeLink{NativeLink::Off};
+  CDVBridgeState m_nativeHDMIState;
+  bool m_nativeLinkPending{};
+  bool m_nativeLinkRefused{};
   std::shared_ptr<CDVBridgeGLES::Context> m_nativeDVRetirement;
   std::shared_ptr<void> m_nativeDVProperties;
   GuiOutputDisplay GuiDisplay() const;

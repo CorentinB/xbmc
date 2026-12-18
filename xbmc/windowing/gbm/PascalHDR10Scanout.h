@@ -22,8 +22,11 @@ class CPascalHDR10Scanout
 public:
   static std::unique_ptr<CPascalHDR10Scanout> Create(
       gbm_device* device, CDRMAtomic& drm, int width, int height, bool selectedPascal);
+  static std::unique_ptr<CPascalHDR10Scanout> CreatePacked422(
+      gbm_device* device, CDRMAtomic& drm, int width, int height);
   ~CPascalHDR10Scanout();
 
+  bool Matches(int width, int height) const { return m_width == width && m_height == height; }
   unsigned int Framebuffer() const { return m_source; }
   std::shared_ptr<gbm_bo> Blit();
   void Presented() { m_next = 1 - m_next; }
@@ -40,6 +43,10 @@ private:
             bool checkUpload);
   bool Probe(bool copyForReadback) const;
   std::array<Buffer, 2> m_buffers;
+  bool Pack422(unsigned int target) const;
+  bool Probe422() const;
+  unsigned int m_packProgram{};
+  unsigned int m_packVao{};
   unsigned int m_source{};
   unsigned int m_texture{};
   unsigned int m_next{};

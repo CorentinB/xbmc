@@ -163,6 +163,9 @@ public:
 
 protected:
 #ifdef HAVE_DVBRIDGE
+  virtual bool StageNativeHDR10(bool = false) { return true; }
+  virtual void CompleteNativeHDR10(bool) {}
+  virtual bool NativeHDR10Yuv() const { return false; }
   bool NativeSDRBT2020Committed() const { return m_nativeSDRSubmitted; }
   std::pair<uint64_t, std::string> SDRBT2020OutputKey() const;
   std::optional<uint64_t> ConvertedSDRBT2020Yuv422() const;

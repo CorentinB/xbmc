@@ -625,6 +625,17 @@
           <default>100</default>
           <constraints><minimum>80</minimum><maximum>150</maximum><step>1</step></constraints>
         </setting>
+        <setting id="dvbridge.hdr10nativeformat" type="integer" label="41310">
+          <requirement>HAVE_DVBRIDGE</requirement>
+          <level>3</level><visible>false</visible>
+          <default>0</default>
+          <constraints><options>
+            <option label="16316">0</option>
+            <option label="41207">1</option>
+            <option label="41204">2</option>
+          </options></constraints>
+          <control type="list" format="string" />
+        </setting>
         <setting id="dvbridge.hdr10reference42212" type="integer" label="43899" help="43850">
           <requirement>HAVE_DVBRIDGE</requirement>
           <level>3</level><visible>false</visible>

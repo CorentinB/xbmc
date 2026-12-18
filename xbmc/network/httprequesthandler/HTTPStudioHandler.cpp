@@ -405,6 +405,15 @@ Json StudioVideoInfo(const Json& player, const Json& observation)
       if (refresh > 0)
         signal["committedHz"] = refresh;
       const auto* connector=drm->GetConnector();
+      if (*info.outputType == VideoOutputType::HDR10 && connector)
+      {
+        const auto mode = connector->ReadPropertyValue("DVBRIDGE_HDR10_DEEP_COLOR").value_or(0);
+        if (mode == 2 || mode == 3)
+        {
+          signal["linkFormat"] = mode == 3 ? "YCbCr 4:4:4" : "YCbCr 4:2:2";
+          signal["linkBits"] = mode == 3 ? 10 : 12;
+        }
+      }
       if (*info.outputType==VideoOutputType::SDR && connector)
       {
         const auto mode=connector->ReadPropertyValue(

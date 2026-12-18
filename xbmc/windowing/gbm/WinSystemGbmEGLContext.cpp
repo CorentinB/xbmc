@@ -13,6 +13,10 @@
 #include "OptionalsReg.h"
 #ifdef HAVE_DVBRIDGE
 #include "ServiceBroker.h"
+#include "messaging/ApplicationMessenger.h"
+#include "dialogs/GUIDialogKaiToast.h"
+#include "resources/LocalizeStrings.h"
+#include "resources/ResourcesComponent.h"
 #include "application/ApplicationComponents.h"
 #include "application/ApplicationPlayer.h"
 #include "guilib/DirtyRegionSolvers.h"
@@ -111,7 +115,11 @@ bool CWinSystemGbmEGLContext::InitWindowSystemEGL(EGLint renderableType, EGLint 
 
 bool CWinSystemGbmEGLContext::ChooseEGLConfig(EGLint renderableType, int bitDepth)
 {
-  if (m_dvOutputSurface && bitDepth == 16)
+  if ((m_dvOutputSurface
+#ifdef HAVE_DVBRIDGE
+       || m_nativeLink == NativeLink::Y422
+#endif
+       ) && bitDepth == 16)
     return HasLldvRgb16Scanout() &&
         m_eglContext.ChooseConfig(renderableType, DRM_FORMAT_ABGR16161616, false, 16);
 
@@ -169,9 +177,14 @@ bool CWinSystemGbmEGLContext::HasLldvRgb10Scanout() const
 
 unsigned CWinSystemGbmEGLContext::HDR10Reference42212Depth() const
 {
+  return m_hdr10Reference42212Rejected == SDRBT2020OutputKey() ? 0 : HDR10Y422ScanoutDepth();
+}
+
+unsigned CWinSystemGbmEGLContext::HDR10Y422ScanoutDepth() const
+{
   auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
   const auto* display = GetDisplayInfo();
-  if (m_hdr10Reference42212Rejected == SDRBT2020OutputKey() || !connector ||
+  if (!connector ||
       !connector->IsConnected() || connector->GetType() != "HDMI-A" || !display ||
       !display->SupportsYCbCr422() ||
       !display->SupportsColorimetry(KODI::UTILS::Colorimetry::BT2020_YCC))
@@ -187,6 +200,105 @@ unsigned CWinSystemGbmEGLContext::HDR10Reference42212Depth() const
     return 8;
   return 0;
 }
+
+bool CWinSystemGbmEGLContext::SupportsNativeHDR10Format(unsigned selection) const
+{
+  if (!selection)
+    return true;
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  const auto* display = GetDisplayInfo();
+  if (!connector || !connector->IsConnected() || connector->GetType() != "HDMI-A" ||
+      !display || !GetDisplayHDRCapabilities().SupportsHDR10() ||
+      !display->SupportsColorimetry(KODI::UTILS::Colorimetry::BT2020_YCC) ||
+      !connector->GetPropertyEnumValue("Colorspace", "BT2020_YCC") ||
+      connector->IsPropertyImmutable("max bpc").value_or(true))
+    return false;
+
+  const auto limits = connector->GetRangePropertyLimits("max bpc");
+  if (!limits)
+    return false;
+  if (selection == 1)
+    return limits->first <= 10 && limits->second >= 10 && display->SupportsYCbCr444() &&
+           display->SupportsHDMI10Bit(true) &&
+           connector->GetPropertyEnumValue("DVBRIDGE_HDR10_DEEP_COLOR", "YCbCr 4:4:4 10 bits") == 3;
+  const unsigned depth = HDR10Y422ScanoutDepth();
+  const unsigned carrier = depth == 8 ? 8 : 12;
+  return selection == 2 && depth && limits->first <= carrier && carrier <= limits->second;
+}
+
+#ifdef HAVE_DVBRIDGE
+CWinSystemGbmEGLContext::NativeLink CWinSystemGbmEGLContext::NativeHDR10Link(
+    const VideoPicture* picture) const
+{
+  if (!picture || !NativeVideoRoute() || picture->hdrType != StreamHdrType::HDR_TYPE_HDR10 ||
+      picture->doviSourceInfo.profile || picture->color_transfer != AVCOL_TRC_SMPTE2084 ||
+      !GetDisplayHDRCapabilities().SupportsHDR10())
+    return NativeLink::Off;
+  auto* connector = m_DRM ? m_DRM->GetConnector() : nullptr;
+  const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+  if (!connector || !settings || !settings->GetBool(SETTING_WINSYSTEM_IS_HDR_DISPLAY))
+    return NativeLink::Off;
+
+  const auto selection = settings->GetInt("dvbridge.hdr10nativeformat");
+  if (!selection)
+    return connector->SupportsProperty("DVBRIDGE_HDR10_DEEP_COLOR") ? NativeLink::Auto : NativeLink::Off;
+  if (!SupportsNativeHDR10Format(selection))
+    return NativeLink::Unavailable;
+  if (selection == 1)
+    return NativeLink::Y444;
+  return HDR10Y422ScanoutDepth() == 8 ? NativeLink::Packed422 : NativeLink::Y422;
+}
+
+bool CWinSystemGbmEGLContext::StageNativeHDR10(bool force)
+{
+  if (m_nativeLink == NativeLink::Off || (!force && !m_nativeLinkPending))
+    return true;
+  const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+  auto* connector = drm ? drm->GetConnector() : nullptr;
+  if (!connector || GetEotf() != KODI::UTILS::Eotf::PQ || !RequeueOutputProperties())
+    return false;
+  drm->SetColorRangeTransition();
+  const bool y444 = m_nativeLink == NativeLink::Y444;
+  if (NativeHDR10Yuv())
+  {
+    const auto type = y444 ? "YUV 4:4:4" : NativePacked422() ? "RGB" : "YUV 4:2:2";
+    const auto format = connector->GetPropertyEnumValue("color format", type);
+    const auto ycc = connector->GetPropertyEnumValue("Colorspace", "BT2020_YCC");
+    const auto bpc = y444 ? 10 : NativePacked422() ? 8 : 12;
+    if (!ycc || !m_nativeHDMIState.CaptureColorPreferences(*drm, DefaultMaxBpc()) ||
+        (m_nativeHDMIState.Before("color format") && !format) ||
+        !m_nativeHDMIState.Stage(*drm, false, {}, format) ||
+        !drm->AddProperty(connector, "max bpc", bpc) ||
+        !drm->AddProperty(connector, "Colorspace", *ycc))
+      return false;
+  }
+  return drm->AddProperty(connector, "DVBRIDGE_HDR10_DEEP_COLOR",
+                          y444 ? 3 : NativeHDR10Yuv() ? 2 : 1);
+}
+
+void CWinSystemGbmEGLContext::CompleteNativeHDR10(bool accepted)
+{
+  if (!m_nativeLinkPending || m_nativeLink == NativeLink::Off)
+    return;
+  if (!accepted)
+  {
+    if (!m_nativeLinkRefused)
+    {
+      CLog::Log(LOGERROR, "HDR10 Native: HDMI mode refused, stopping before a depth downgrade");
+      const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+      CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning, strings.Get(41310), strings.Get(43913));
+      CServiceBroker::GetAppMessenger()->PostMsg(TMSG_MEDIA_STOP);
+      m_nativeLinkRefused = true;
+    }
+    return;
+  }
+  m_nativeLinkPending = false;
+  CLog::Log(LOGINFO, "HDR10 Native: accepted {}",
+            m_nativeLink == NativeLink::Y444 ? "YCbCr 4:4:4 10-bit" :
+            NativePacked422() ? "YCbCr 4:2:2 12-bit packed" :
+            m_nativeLink == NativeLink::Y422 ? "YCbCr 4:2:2 12-bit" : "Auto, minimum 10-bit");
+}
+#endif
 
 bool CWinSystemGbmEGLContext::RejectHDR10Reference42212(bool requested)
 {
@@ -894,8 +1006,39 @@ bool CWinSystemGbmEGLContext::SetVideoOutput(const VideoPicture* videoPicture)
 #ifdef HAVE_DVBRIDGE
   if (videoPicture && !LeaveGuiOutputForModeset())
     return false;
-#endif
+  const auto next = NativeHDR10Link(videoPicture);
+  if (next == NativeLink::Unavailable)
+  {
+    const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+    CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning, strings.Get(41310), strings.Get(43913));
+    return false;
+  }
+  m_priorNativeLink = m_nativeLink;
+  m_nativeLink = next;
+  if (!SetVideoOutputDepth(videoPicture))
+  {
+    if (next != NativeLink::Off)
+      CLog::Log(LOGERROR, "HDR10 Native: rejected scanout for mode {}", static_cast<int>(next));
+    m_nativeLink = m_priorNativeLink;
+    return false;
+  }
+  if (!NativePacked422() && !m_dvSurfacePending)
+    m_packedHDR.reset();
+  m_nativeLinkPending = next != NativeLink::Off;
+  m_nativeLinkRefused = false;
+  if (m_priorNativeLink != NativeLink::Off && next != m_priorNativeLink)
+  {
+    auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+    if (!drm || (m_nativeHDMIState.Captured() && !m_nativeHDMIState.Stage(*drm, true)) ||
+        !drm->AddProperty(drm->GetConnector(), "DVBRIDGE_HDR10_DEEP_COLOR", 0))
+      return false;
+    m_nativeHDMIState.Restored();
+    drm->SetColorRangeTransition();
+  }
+  return true;
+#else
   return SetVideoOutputDepth(videoPicture);
+#endif
 }
 
 bool CWinSystemGbmEGLContext::SetVideoOutputDepth(const VideoPicture* videoPicture,
@@ -960,7 +1103,29 @@ bool CWinSystemGbmEGLContext::SetVideoOutputDepth(const VideoPicture* videoPictu
   uint32_t currentFormat = m_eglContext.GetConfigAttrib(EGL_NATIVE_VISUAL_ID);
 
   bool separateScanout = false;
-  bool chosen = ChooseEGLConfig(m_renderableType, bitDepth);
+#ifdef HAVE_DVBRIDGE
+  if (m_nativeLink != NativeLink::Off)
+  {
+    bitDepth = m_nativeLink == NativeLink::Y422 ? 16 : 10;
+    if (m_nativeLink == NativeLink::Packed422)
+    {
+      const auto drm = std::dynamic_pointer_cast<CDRMAtomic>(m_DRM);
+      if (!drm || !ChooseEGLConfig(m_renderableType, 8))
+        return reject();
+      CLog::Log(LOGINFO, "HDR10 Native: packed output {}x{}", m_nWidth, m_nHeight);
+      if (!m_packedHDR || !m_packedHDR->Matches(m_nWidth, m_nHeight))
+      {
+        auto prepared = CPascalHDR10Scanout::CreatePacked422(
+            m_GBM->GetDevice().Get(), *drm, m_nWidth, m_nHeight);
+        if (!prepared)
+          return reject();
+        m_packedHDR = std::move(prepared);
+      }
+      separateScanout = true;
+    }
+  }
+#endif
+  bool chosen = separateScanout || ChooseEGLConfig(m_renderableType, bitDepth);
   if (!chosen && nativeDeepSDR)
   {
     m_nativeSDRDeepSurfaceBlocked = true;
@@ -1075,6 +1240,15 @@ void CWinSystemGbmEGLContext::CheckFloatOutput(bool accepted)
 bool CWinSystemGbmEGLContext::CompleteDVOutputSurface(bool submitted)
 {
   if (!m_dvSurfacePending) return true;
+#ifdef HAVE_DVBRIDGE
+  if (!submitted)
+  {
+    m_nativeLink = m_priorNativeLink;
+    m_nativeLinkPending = m_nativeLink != NativeLink::Off;
+  }
+  if (!NativePacked422())
+    m_packedHDR.reset();
+#endif
   // NVIDIA's GBM release callback still uses the EGL drawable's stream.
   // Rebind first on rollback, then release the discarded drawable's buffers
   // before EGL destroys it. GBM keeps the native window alive until after EGL.

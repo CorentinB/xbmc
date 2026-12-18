@@ -460,7 +460,9 @@ bool CLinuxRendererGL::ConfigureVideoOutput(const VideoPicture& picture)
 #ifdef HAVE_DVBRIDGE
     auto* window = dynamic_cast<KODI::WINDOWING::GBM::CWinSystemGbmDVContext*>(
         CServiceBroker::GetWinSystem());
-    if (KODI::WINDOWING::GBM::CWinSystemGbmDVContext::DVBridgeRequested(&picture) ||
+    if ((picture.hdrType == StreamHdrType::HDR_TYPE_HDR10 &&
+         picture.color_transfer == AVCOL_TRC_SMPTE2084) ||
+        KODI::WINDOWING::GBM::CWinSystemGbmDVContext::DVBridgeRequested(&picture) ||
         (window && window->HasPendingDVBridgeRestore()))
     {
       m_bConfigured = false;

@@ -1121,7 +1121,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     }
     if (!rendered) return;
     if (!CanPresentNativeCurve()) return;
-    const bool pascal = m_pascalHDRMode == PascalHDRMode::Native;
+    const bool pascal = NativePacked422() || m_pascalHDRMode == PascalHDRMode::Native;
     auto carrier = BlitNativePascalHDRFrame();
     const bool traceStopRestore = m_dvStopPending && DVBRIDGE::BetaExtensiveDiagnosticsEnabled();
     if (traceStopRestore)
@@ -1135,7 +1135,8 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
         (m_hdrDeepColorPrevious && !drm->AddProperty(drm->GetConnector(),
             "DVBRIDGE_HDR10_DEEP_COLOR",*m_hdrDeepColorPrevious)) ||
         !StageCB1ConnectorPreferences(true) || !RequeueOutputProperties() ||
-        (carrier && !StageNativePascalHDR10())) return;
+        (carrier && !NativePacked422() && !StageNativePascalHDR10()) ||
+        !StageNativeHDR10(true)) return;
     auto& surface = m_GBM->GetDevice().GetSurface();
     auto* bo = carrier ? surface.AdoptTransactionalBuffer(carrier.get(), carrier)
                        : surface.LockTransactionalBuffer();
@@ -1149,7 +1150,8 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     });
     CompleteCB1Mode(submitted,false);
     surface.CompleteTransactionalBuffer(submitted);
-    if (carrier && submitted) m_pascalHDRScanout->Presented();
+    if (carrier && submitted) (NativePacked422() ? m_packedHDR : m_pascalHDRScanout)->Presented();
+    if (submitted) CompleteNativeHDR10(true);
     if (!submitted)
     {
       if (!m_dvStopPending) CompleteNativeCurveFrame(false);
@@ -1663,12 +1665,12 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
           m_nativeCurveAccepted->resourceRevision != m_nativeCurveDraw->resourceRevision ||
           m_nativeCurveAccepted->pixelsChanged != m_nativeCurveDraw->pixelsChanged)));
     if (curveTransition) async = false;
-    const bool pascal = m_pascalHDRMode == PascalHDRMode::Native;
+    const bool pascal = NativePacked422() || m_pascalHDRMode == PascalHDRMode::Native;
     if (pascal)
     {
       if (!rendered || !m_videoSourceSideData) return;
       carrier = BlitNativePascalHDRFrame();
-      if (!carrier || !StageNativePascalHDR10()) return;
+      if (!carrier || (!NativePacked422() && !StageNativePascalHDR10())) return;
       async = false;
     }
 #endif
@@ -1795,7 +1797,7 @@ void CWinSystemGbmGLESContext::PresentFrame(bool rendered, bool videoLayer)
     const bool accepted = CWinSystemGbm::FlipPage(rendered, videoLayer, async, carrier);
 #endif
 #ifdef HAVE_DVBRIDGE
-    if (carrier && accepted) m_pascalHDRScanout->Presented();
+    if (carrier && accepted) (NativePacked422() ? m_packedHDR : m_pascalHDRScanout)->Presented();
     if (auto drm=std::dynamic_pointer_cast<CDRMAtomic>(m_DRM))
       CompleteCB1Mode(accepted,false);
 #endif
@@ -4569,12 +4571,16 @@ void CWinSystemGbmGLESContext::SelectPascalHDRMode(PascalHDRMode mode)
 
 void CWinSystemGbmGLESContext::BindNativePascalHDRFramebuffer()
 {
-  if (m_pascalHDRMode == PascalHDRMode::Native)
+  if (NativePacked422())
+    glBindFramebuffer(GL_FRAMEBUFFER, m_packedHDR->Framebuffer());
+  else if (m_pascalHDRMode == PascalHDRMode::Native)
     glBindFramebuffer(GL_FRAMEBUFFER, m_pascalHDRScanout->Framebuffer());
 }
 
 std::shared_ptr<gbm_bo> CWinSystemGbmGLESContext::BlitNativePascalHDRFrame()
 {
+  if (NativePacked422())
+    return m_packedHDR->Blit();
   return m_pascalHDRMode == PascalHDRMode::Native ? m_pascalHDRScanout->Blit() : nullptr;
 }
 
@@ -6796,6 +6802,7 @@ bool CWinSystemGbmGLESContext::DestroyWindowSystem()
   if (!RetireDVContext()) return false;
   SelectPascalHDRMode(PascalHDRMode::None);
   m_pascalHDRScanout.reset();
+  m_packedHDR.reset();
   {
     std::lock_guard lock(m_dvCapabilityMutex);
     m_dvOutputTimings.clear();
@@ -6854,6 +6861,7 @@ bool CWinSystemGbmGLESContext::DestroyWindow()
   m_deferredOrdinaryDraw = OrdinaryDraw::Deferred;
   SelectPascalHDRMode(PascalHDRMode::None);
   m_pascalHDRScanout.reset();
+  m_packedHDR.reset();
   if (!CWinSystemGbmEGLContext::DestroyWindow()) return false;
   m_preparedCapture = {};
   m_nativeTestImage.reset();
