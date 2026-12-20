@@ -198,7 +198,13 @@ protected:
   bool m_dispReset = false;
   XbmcThreads::EndTime<> m_dispResetTimer;
 #ifdef HAVE_DVBRIDGE
-  bool m_sinkRelink = false;
+  enum class SinkRelink
+  {
+    Idle,
+    WaitingForEdid,
+    Ready
+  };
+  SinkRelink m_sinkRelink = SinkRelink::Idle;
   unsigned int m_sinkRelinkAttempts = 0;
   XbmcThreads::EndTime<> m_sinkRelinkTimer;
 #endif
